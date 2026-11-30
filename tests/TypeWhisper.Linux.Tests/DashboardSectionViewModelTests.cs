@@ -764,6 +764,7 @@ public sealed class DashboardSectionViewModelTests : IDisposable
         Assert.True(sut.HasSetupAction);
         Assert.Equal("Crash Task", sut.SetupNextActionTitle);
         Assert.Contains("Device unreachable", sut.SetupNextActionSummary);
+        Assert.False(sut.CanRunDirectSetupAction);
     }
 
     [Fact]

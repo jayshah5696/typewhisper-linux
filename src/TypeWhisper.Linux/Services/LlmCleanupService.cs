@@ -72,7 +72,8 @@ public sealed class LlmCleanupService
         bool isDraft = false,
         TimeSpan? draftTimeout = null,
         string? referenceContext = null,
-        Action? referenceContextSent = null
+        Action? referenceContextSent = null,
+        Action? fellBackToLight = null
     )
     {
         ct.ThrowIfCancellationRequested();

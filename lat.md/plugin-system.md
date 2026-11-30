@@ -18,8 +18,10 @@ Critical invariants for the SDK boundary include:
 Speech recognition plugins convert PCM audio byte streams into raw transcript tokens with timestamps and confidence scores.
 
 Supported transcription plugins include:
-- **Local offline engines**: Needle Whistle, Sherpa-ONNX, Whisper.cpp, transcribe.cpp, Parakeet CTC, and Qwen3 STT.
+- **Local offline engines**: Needle Whistle, Sherpa-ONNX, Whisper.cpp, transcribe.cpp, Parakeet CTC, Qwen3 STT, and GigaAM for Russian.
 - **Cloud services**: Deepgram, AssemblyAI, Gladia, Soniox, Speechmatics, Google Cloud STT, and Cloudflare ASR.
+
+The [[src/TypeWhisper.Linux/Services/Plugins/TranscriptionWorkers/TranscriptionIsolation.cs|native worker policy]] isolates engines such as transcribe.cpp and GigaAM from the app process.
 
 ## LLM and Processing Providers
 

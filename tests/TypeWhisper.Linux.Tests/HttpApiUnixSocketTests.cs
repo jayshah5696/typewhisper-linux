@@ -10,6 +10,7 @@ using TypeWhisper.Core.Interfaces;
 using TypeWhisper.Core.Models;
 using TypeWhisper.Core.Services;
 using TypeWhisper.Linux.Services;
+using TypeWhisper.Linux.Services.ActiveWindow;
 using TypeWhisper.Linux.Services.Localization;
 using TypeWhisper.Linux.Services.Vocabulary;
 using TypeWhisper.Linux.Tests.Vocabulary;
@@ -665,6 +666,226 @@ public sealed class HttpApiUnixSocketTests
         Assert.Equal(HttpStatusCode.Unauthorized, status.StatusCode);
     }
 
+    [Theory]
+    [InlineData("chrome-extension://abcdefghijklmnopabcdefghijklmnop", HttpStatusCode.OK)]
+    [InlineData("moz-extension://8d1f0c2e-1111-2222-3333-444455556666", HttpStatusCode.OK)]
+    [InlineData("safari-web-extension://ABC", HttpStatusCode.Forbidden)]
+    [InlineData("https://example.com", HttpStatusCode.Forbidden)]
+    [InlineData("http://127.0.0.1:1", HttpStatusCode.Forbidden)]
+    [InlineData("null", HttpStatusCode.Forbidden)]
+    [InlineData("chrome-extension:abc", HttpStatusCode.Forbidden)]
+    public async Task BrowserExtensionOriginsMayCallTheApiButWebPagesMayNot(string origin, HttpStatusCode expected)
+    {
+        using var fixture = new ApiFixture();
+        fixture.Start();
+        using var client = fixture.CreateTcpClient(withBearer: true);
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/v1/status");
+        request.Headers.Add("Origin", origin);
+
+        using var response = await client.SendAsync(request);
+
+        Assert.Equal(expected, response.StatusCode);
+        // Extensions call with host permission and need no CORS headers, so none are sent.
+        Assert.False(response.Headers.Contains("Access-Control-Allow-Origin"));
+    }
+
+    [Fact]
+    public async Task BrowserExtensionOriginStillNeedsTheToken()
+    {
+        using var fixture = new ApiFixture();
+        fixture.Start();
+        using var client = fixture.CreateTcpClient(withBearer: false);
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/v1/status");
+        request.Headers.Add("Origin", "chrome-extension://abcdefghijklmnopabcdefghijklmnop");
+
+        using var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task StatusAndCapabilitiesReportBrowserContextSupport()
+    {
+        using var fixture = new ApiFixture();
+        fixture.Start();
+        using var client = fixture.CreateTcpClient(withBearer: true);
+
+        using var status = JsonDocument.Parse(await client.GetStringAsync("/v1/status"));
+        using var capabilities = JsonDocument.Parse(await client.GetStringAsync("/v1/capabilities"));
+
+        Assert.True(status.RootElement.GetProperty("supports_browser_context").GetBoolean());
+        Assert.True(capabilities.RootElement.GetProperty("supports_browser_context").GetBoolean());
+    }
+
+    [Fact]
+    public async Task BrowserContextReportIsStoredForTheWindowInFront()
+    {
+        var firefox = new ActiveWindowSnapshot("firefox", "Docs", "0x1", null, "xdotool", 4242);
+        var activeWindow = new Mock<IActiveWindowService>();
+        activeWindow
+            .Setup(service => service.GetActiveWindowSnapshotAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(firefox);
+        var store = new BrowserExtensionContextStore();
+        using var fixture = new ApiFixture(activeWindow: activeWindow.Object, browserContext: store);
+        fixture.Start();
+        using var client = fixture.CreateTcpClient(withBearer: true);
+
+        using var active = await PutBrowserContextAsync(
+            client,
+            """{"client_id":" ext-1 ","focused":true,"url":"https://docs.example.com/page","title":"Docs"}"""
+        );
+        Assert.Equal(HttpStatusCode.OK, active.StatusCode);
+        using (var body = JsonDocument.Parse(await active.Content.ReadAsStringAsync()))
+        {
+            Assert.Equal("active", body.RootElement.GetProperty("status").GetString());
+            Assert.Equal("firefox", body.RootElement.GetProperty("process_name").GetString());
+            Assert.Equal("https://docs.example.com/page", body.RootElement.GetProperty("url").GetString());
+        }
+
+        var report = store.Current(firefox);
+        Assert.NotNull(report);
+        Assert.Equal("ext-1", report.ClientId);
+        Assert.Equal("Docs", report.Title);
+
+        using var newTab = await PutBrowserContextAsync(
+            client,
+            """{"client_id":"ext-1","focused":true,"url":"chrome://newtab/","title":null}"""
+        );
+        using (var body = JsonDocument.Parse(await newTab.Content.ReadAsStringAsync()))
+        {
+            Assert.Equal("active", body.RootElement.GetProperty("status").GetString());
+            Assert.Equal(JsonValueKind.Null, body.RootElement.GetProperty("url").ValueKind);
+        }
+
+        Assert.Null(store.Current(firefox)!.Url);
+
+        using var cleared = await PutBrowserContextAsync(client, """{"client_id":"ext-1","focused":false}""");
+        using (var body = JsonDocument.Parse(await cleared.Content.ReadAsStringAsync()))
+        {
+            Assert.Equal("cleared", body.RootElement.GetProperty("status").GetString());
+        }
+
+        Assert.Null(store.Current(firefox));
+    }
+
+    [Fact]
+    public async Task ClearArrivingDuringTheForegroundLookupWinsOverTheEarlierReport()
+    {
+        var firefox = new ActiveWindowSnapshot("firefox", "Docs", "0x1", null, "xdotool", 4242);
+        var lookupStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseLookup = new TaskCompletionSource<ActiveWindowSnapshot?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var activeWindow = new Mock<IActiveWindowService>();
+        activeWindow
+            .Setup(service => service.GetActiveWindowSnapshotAsync(It.IsAny<CancellationToken>()))
+            .Returns(() =>
+            {
+                lookupStarted.TrySetResult();
+                return releaseLookup.Task;
+            });
+        var store = new BrowserExtensionContextStore();
+        using var fixture = new ApiFixture(activeWindow: activeWindow.Object, browserContext: store);
+        fixture.Start();
+        using var client = fixture.CreateTcpClient(withBearer: true);
+
+        var focusedTask = PutBrowserContextAsync(
+            client,
+            """{"client_id":"ext-1","focused":true,"url":"https://docs.example.com/"}"""
+        );
+        await lookupStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        using (var cleared = await PutBrowserContextAsync(client, """{"client_id":"ext-1","focused":false}"""))
+        {
+            Assert.Equal(HttpStatusCode.OK, cleared.StatusCode);
+        }
+
+        releaseLookup.SetResult(firefox);
+        using var focused = await focusedTask;
+
+        using var body = JsonDocument.Parse(await focused.Content.ReadAsStringAsync());
+        Assert.Equal("ignored", body.RootElement.GetProperty("status").GetString());
+        Assert.Null(store.Current(firefox));
+    }
+
+    [Fact]
+    public async Task BrowserContextReportIsIgnoredWithoutAWindowInFront()
+    {
+        var activeWindow = new Mock<IActiveWindowService>();
+        activeWindow
+            .Setup(service => service.GetActiveWindowSnapshotAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ActiveWindowSnapshot?)null);
+        using var fixture = new ApiFixture(
+            activeWindow: activeWindow.Object,
+            browserContext: new BrowserExtensionContextStore()
+        );
+        fixture.Start();
+        using var client = fixture.CreateTcpClient(withBearer: true);
+
+        using var response = await PutBrowserContextAsync(
+            client,
+            """{"client_id":"ext-1","focused":true,"url":"https://example.com/"}"""
+        );
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal("ignored", body.RootElement.GetProperty("status").GetString());
+    }
+
+    [Theory]
+    [InlineData("""{"client_id":"a","focused":true,"extra":1}""", "Unknown or duplicate JSON field")]
+    [InlineData("""{"client_id":"a","client_id":"b","focused":true}""", "Unknown or duplicate JSON field")]
+    [InlineData("""{"focused":true}""", "Missing or invalid client_id")]
+    [InlineData("""{"client_id":"   ","focused":true}""", "Missing or invalid client_id")]
+    [InlineData("""{"client_id":42,"focused":true}""", "Missing or invalid client_id")]
+    [InlineData("""{"client_id":"a"}""", "focused must be a boolean")]
+    [InlineData("""{"client_id":"a","focused":"true"}""", "focused must be a boolean")]
+    [InlineData("""{"client_id":"a","focused":true,"url":5}""", "url and title must be strings or null")]
+    [InlineData("""{"client_id":"a","focused":true,"title":[]}""", "url and title must be strings or null")]
+    [InlineData("""{"client_id":"\ud800","focused":true}""", "Invalid JSON string value")]
+    [InlineData("""{"client_id":"a","focused":true,"url":"\ud800"}""", "Invalid JSON string value")]
+    [InlineData("""{"client_id":"a","focused":true,"title":"x\udc00"}""", "Invalid JSON string value")]
+    [InlineData("[]", "Invalid JSON body")]
+    [InlineData("{", "Invalid JSON body")]
+    [InlineData("", "Invalid JSON body")]
+    public async Task BrowserContextRejectsInvalidBodies(string json, string error)
+    {
+        using var fixture = new ApiFixture(browserContext: new BrowserExtensionContextStore());
+        fixture.Start();
+        using var client = fixture.CreateTcpClient(withBearer: true);
+
+        using var response = await PutBrowserContextAsync(client, json);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal(error, body.RootElement.GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public async Task BrowserContextRejectsQueryParametersAndOtherMethods()
+    {
+        using var fixture = new ApiFixture(browserContext: new BrowserExtensionContextStore());
+        fixture.Start();
+        using var client = fixture.CreateTcpClient(withBearer: true);
+
+        using var withQuery = await PutBrowserContextAsync(
+            client,
+            """{"client_id":"a","focused":false}""",
+            "/v1/browser/context?x=1"
+        );
+        using var get = await client.GetAsync("/v1/browser/context");
+
+        Assert.Equal(HttpStatusCode.BadRequest, withQuery.StatusCode);
+        Assert.Equal(HttpStatusCode.MethodNotAllowed, get.StatusCode);
+        Assert.Equal("PUT", Assert.Single(get.Content.Headers.Allow));
+    }
+
+    private static Task<HttpResponseMessage> PutBrowserContextAsync(
+        HttpClient client,
+        string json,
+        string path = "/v1/browser/context"
+    )
+    {
+        return client.PutAsync(path, new StringContent(json, Encoding.UTF8, "application/json"));
+    }
+
     [Fact]
     public async Task RulesAliasProfilesForListingAndToggling()
     {
@@ -1083,25 +1304,27 @@ public sealed class HttpApiUnixSocketTests
     }
 
     [Theory]
-    [InlineData(PluginRequestFailureKind.Network, HttpStatusCode.ServiceUnavailable, "provider_unavailable")]
-    [InlineData(PluginRequestFailureKind.Timeout, HttpStatusCode.ServiceUnavailable, "provider_unavailable")]
-    [InlineData(PluginRequestFailureKind.ServerError, HttpStatusCode.ServiceUnavailable, "provider_unavailable")]
-    [InlineData(PluginRequestFailureKind.RateLimit, HttpStatusCode.ServiceUnavailable, "provider_rate_limited")]
-    [InlineData(PluginRequestFailureKind.Configuration, HttpStatusCode.ServiceUnavailable, "provider_not_configured")]
-    [InlineData(PluginRequestFailureKind.Authentication, HttpStatusCode.BadGateway, "provider_authentication_failed")]
-    [InlineData(PluginRequestFailureKind.Permission, HttpStatusCode.BadGateway, "provider_authentication_failed")]
-    [InlineData(PluginRequestFailureKind.InvalidRequest, HttpStatusCode.BadGateway, "provider_rejected_request")]
-    [InlineData(PluginRequestFailureKind.RequestTooLarge, HttpStatusCode.BadGateway, "provider_rejected_request")]
-    [InlineData(PluginRequestFailureKind.EmptyResponse, HttpStatusCode.BadGateway, "provider_failed")]
-    [InlineData(PluginRequestFailureKind.Unknown, HttpStatusCode.BadGateway, "provider_failed")]
+    [InlineData(PluginRequestFailureKind.Network, HttpStatusCode.ServiceUnavailable, "provider_unavailable", 3)]
+    [InlineData(PluginRequestFailureKind.Timeout, HttpStatusCode.ServiceUnavailable, "provider_unavailable", 3)]
+    [InlineData(PluginRequestFailureKind.ServerError, HttpStatusCode.ServiceUnavailable, "provider_unavailable", 3)]
+    [InlineData(PluginRequestFailureKind.RateLimit, HttpStatusCode.ServiceUnavailable, "provider_rate_limited", 3)]
+    [InlineData(PluginRequestFailureKind.Configuration, HttpStatusCode.ServiceUnavailable, "provider_not_configured", 1)]
+    [InlineData(PluginRequestFailureKind.Authentication, HttpStatusCode.BadGateway, "provider_authentication_failed", 1)]
+    [InlineData(PluginRequestFailureKind.Permission, HttpStatusCode.BadGateway, "provider_authentication_failed", 1)]
+    [InlineData(PluginRequestFailureKind.InvalidRequest, HttpStatusCode.BadGateway, "provider_rejected_request", 1)]
+    [InlineData(PluginRequestFailureKind.RequestTooLarge, HttpStatusCode.BadGateway, "provider_rejected_request", 1)]
+    [InlineData(PluginRequestFailureKind.EmptyResponse, HttpStatusCode.BadGateway, "provider_failed", 1)]
+    [InlineData(PluginRequestFailureKind.Unknown, HttpStatusCode.BadGateway, "provider_failed", 1)]
     public async Task LocalFileEndpointReportsProviderFailureInsteadOfInternalError(
-        PluginRequestFailureKind kind, HttpStatusCode expectedStatus, string expectedReason)
+        PluginRequestFailureKind kind, HttpStatusCode expectedStatus, string expectedReason, int expectedAttempts)
     {
         var dictionary = new Mock<IDictionaryService>();
         dictionary.Setup(service => service.GetEnabledTerms()).Returns([]);
+        // A zero Retry-After keeps the transient kinds' two retries instant.
+        var engine = new FailingTranscriptionEngine(
+            new PluginRequestException("Network error: Connection refused (127.0.0.1:19991)", kind, retryAfter: TimeSpan.Zero));
         using var fixture = new ApiFixture(
-            transcriptionEngine: new FailingTranscriptionEngine(
-                new PluginRequestException("Network error: Connection refused (127.0.0.1:19991)", kind)),
+            transcriptionEngine: engine,
             dictionary: dictionary.Object,
             audioProbeResult: new ProcessRunOutcome(
                 ProcessRunStatus.Exited, 0, [0, 1, 2, 3], [], ProcessOutputStatus.Complete, null));
@@ -1120,10 +1343,12 @@ public sealed class HttpApiUnixSocketTests
         Assert.Equal(
             "Network error: Connection refused (127.0.0.1:19991)",
             json.RootElement.GetProperty("error").GetString());
+        Assert.Equal(expectedAttempts, engine.Calls);
     }
 
     private sealed class FailingTranscriptionEngine(Exception failure) : ITranscriptionEngineRole
     {
+        public int Calls { get; private set; }
         public string PluginId => "test-failing";
         public string ProviderId => "test-failing";
         public string ProviderDisplayName => "Test failing";
@@ -1134,8 +1359,11 @@ public sealed class HttpApiUnixSocketTests
 
         public void SelectModel(string modelId) { }
         public Task<PluginTranscriptionResult> TranscribeAsync(
-            byte[] wavAudio, string? language, bool translate, string? prompt, CancellationToken ct) =>
-            Task.FromException<PluginTranscriptionResult>(failure);
+            byte[] wavAudio, string? language, bool translate, string? prompt, CancellationToken ct)
+        {
+            Calls++;
+            return Task.FromException<PluginTranscriptionResult>(failure);
+        }
     }
 
     [Fact]
@@ -2288,7 +2516,9 @@ public sealed class HttpApiUnixSocketTests
             IPostProcessingPipeline? pipeline = null,
             ITranslationService? translation = null,
             IReadOnlyList<ITranscriptionEngineRole>? transcriptionEngines = null,
-            bool vocabularyBoostingEnabled = false
+            bool vocabularyBoostingEnabled = false,
+            IActiveWindowService? activeWindow = null,
+            BrowserExtensionContextStore? browserContext = null
         )
         {
             Port = GetFreeTcpPort();
@@ -2376,7 +2606,9 @@ public sealed class HttpApiUnixSocketTests
                 new ApiDiscoveryFile(),
                 Path.Join(_tempDirectory, "secret-protection.key"),
                 SocketPath,
-                validateUnixPeer
+                validateUnixPeer,
+                activeWindow,
+                browserContext
             );
         }
 
@@ -2385,7 +2617,7 @@ public sealed class HttpApiUnixSocketTests
 
         internal ModelManagerService Models { get; }
 
-        internal int Port { get; }
+        internal int Port { get; private set; }
 
         internal string SocketPath { get; }
 
@@ -2404,6 +2636,14 @@ public sealed class HttpApiUnixSocketTests
         internal void Start()
         {
             Service.ApplySettings();
+            // GetFreeTcpPort releases the port before Kestrel binds it, so another process can take it first.
+            for (var retry = 0; retry < 3 && Service.StatusText.Contains("address already in use", StringComparison.OrdinalIgnoreCase); retry++)
+            {
+                Port = GetFreeTcpPort();
+                _current = _current with { ApiServerPort = Port };
+                Service.ApplySettings();
+            }
+
             Assert.StartsWith(
                 "Local API is running",
                 Service.StatusText,

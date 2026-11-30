@@ -20,6 +20,7 @@ internal sealed class TranscriptionIsolation
         "com.typewhisper.whisper-cpp",
         "com.typewhisper.sherpa-onnx",
         "com.typewhisper.transcribe-cpp",
+        "com.typewhisper.gigaam",
     ];
 
     private readonly ProcessCommand? _executable;

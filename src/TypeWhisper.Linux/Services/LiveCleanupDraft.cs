@@ -33,7 +33,8 @@ internal sealed class LiveCleanupDraft : IDisposable
             var result = await cleanup.CleanWithResultAsync(input, level, capture: capture,
                 ct: token, providerOverride: provider, preparedLightText: true,
                 isDraft: true, sourceLanguage: language, stylePreset: stylePreset).ConfigureAwait(false);
-            if (result.Outcome.FallbackReason is not null)
+            if (result.Outcome.FallbackReason is not null
+                || capture.Calls.All(call => string.IsNullOrWhiteSpace(call.ResponseReceived)))
             {
                 // A timed-out provider may still be running. Do not start another draft
                 // in this recording after failure, even if it ignores cancellation.

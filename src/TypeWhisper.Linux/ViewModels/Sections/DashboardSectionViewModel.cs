@@ -683,8 +683,7 @@ public partial class DashboardSectionViewModel : ObservableObject, IDisposable
                         nextTaskState = new SetupTaskState(
                             SetupTaskStatusKind.Failed,
                             ex.Message,
-                            Detail: ex.ToString(),
-                            ActionLabel: Loc.Instance["Common.OpenWizard"]
+                            Detail: ex.ToString()
                         );
                         break;
                     }
@@ -1095,6 +1094,7 @@ public sealed class DashboardRecentActivityRow
     public DateTime LocalTimestamp { get; }
     public string Preview => Record.Preview;
     public string? AppName => Record.AppName;
+    public bool HasText => !string.IsNullOrWhiteSpace(Record.FinalText);
 }
 
 public sealed class AppUsageInsightRow

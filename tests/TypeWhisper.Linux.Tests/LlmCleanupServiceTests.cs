@@ -209,6 +209,32 @@ public sealed partial class LlmCleanupServiceTests
         Assert.Equal(1, provider.ProcessCalls);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DraftFallback_ReportsFellBackToLight(bool deadline)
+    {
+        var provider = new FakeLlmProviderPlugin("unused");
+        if (deadline)
+        {
+            provider.Process = async token =>
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, token);
+                return "unreachable";
+            };
+        }
+        else
+        {
+            provider.ProcessException = new InvalidOperationException("Provider failed.");
+        }
+        var result = await CreateService([provider]).CleanWithResultAsync("uh hello", CleanupLevel.Medium,
+            isDraft: true, draftTimeout: TimeSpan.FromMilliseconds(50)).WaitAsync(TimeSpan.FromSeconds(2));
+
+        Assert.Equal("Hello", result.Text);
+        Assert.Equal(CleanupLevel.Light, result.Outcome.AppliedLevel);
+        Assert.Equal(deadline ? CleanupFallbackReason.TimedOut : CleanupFallbackReason.ProviderFailed, result.Outcome.FallbackReason);
+    }
+
     [Fact]
     public async Task CleanAsync_CallerCancelsUncooperativeProvider_ThrowsWithoutWaitingForProvider()
     {
@@ -647,7 +673,7 @@ public sealed partial class LlmCleanupServiceTests
 
     private static int GetClosedLoopbackPort()
     {
-        var listener = new TcpListener(IPAddress.Loopback, 0);
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         var port = ((IPEndPoint)listener.LocalEndpoint).Port;
         listener.Stop();

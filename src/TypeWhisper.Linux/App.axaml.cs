@@ -1656,6 +1656,27 @@ public class App : Application
                     var pluginManager = services.GetRequiredService<PluginManager>();
                     await pluginManager.InitializeAsync();
                     BootTrace.Stage("PluginManager.InitializeAsync");
+                    MigrateLlmSelections();
+                    // Again after a provider's catalog changes, e.g. when validating a key replaces its
+                    // models. On the UI thread, where settings edits commit.
+                    pluginManager.PluginStateChanged += (_, _) => Dispatcher.UIThread.Post(MigrateLlmSelections);
+                    return;
+
+                    void MigrateLlmSelections()
+                    {
+                        try
+                        {
+                            LlmSelectionMigration.Apply(
+                                pluginManager.LlmProviders,
+                                services.GetRequiredService<ISettingsService>()
+                            );
+                        }
+                        catch (Exception ex)
+                        {
+                            // A failed rewrite leaves the saved selections, which still resolve per request.
+                            Debug.WriteLine($"[App] LLM selection migration failed: {ex.Message}");
+                        }
+                    }
                 },
                 Required: false
             ),
@@ -1680,6 +1701,7 @@ public class App : Application
                 {
                     var modelManager = services.GetRequiredService<ModelManagerService>();
                     modelManager.MigrateSettings();
+                    ModelManagerService.MigrateProfiles(services.GetRequiredService<IProfileService>());
                     return Task.CompletedTask;
                 },
                 Required: false
@@ -1726,22 +1748,23 @@ public class App : Application
     }
 
     /// <summary>
-    ///     Once-per-day GitHub release check. Detached from the bootstrap task so a slow/
-    ///     unreachable network doesn't delay first-run onboarding (which awaits bootstrap).
+    ///     Daily GitHub release check for the app's lifetime. Detached from the bootstrap task so a
+    ///     slow/unreachable network doesn't delay first-run onboarding (which awaits bootstrap).
     ///     Failures are swallowed inside the service; a found update drives the banner via
-    ///     <c>UpdateCheckService.ResultChanged</c>.
+    ///     <c>UpdateCheckService.ResultChanged</c> and a one-time desktop notification.
     /// </summary>
     private static async Task RunStartupUpdateCheckAsync(IServiceProvider services)
     {
         try
         {
             var updateCheck = services.GetRequiredService<UpdateCheckService>();
-            await updateCheck.CheckOnStartupAsync();
-            BootTrace.Stage("UpdateCheckService.CheckOnStartupAsync");
+            var notifier = services.GetRequiredService<UpdateNotificationService>();
+            var dictation = services.GetRequiredService<DictationOrchestrator>();
+            await updateCheck.RunBackgroundChecksAsync(() => dictation.IsRecording, notifier.NotifyAsync);
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"[App] Startup update check failed: {ex.Message}");
+            Debug.WriteLine($"[App] Background update check failed: {ex.Message}");
         }
     }
 

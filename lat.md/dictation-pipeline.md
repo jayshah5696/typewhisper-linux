@@ -10,6 +10,8 @@ Continuous audio streaming relies on platform capture backends paired with voice
 
 The capture layer records 16 kHz mono PCM audio buffers. When voice activity begins, buffers accumulate into speech utterances. Silence detection triggers chunk finalization while avoiding mid-word audio clipping.
 
+[[src/TypeWhisper.Linux/Services/AudioRecordingService.cs|Audio capture]] reports the time to open the stream, the time to receive its first frame, and the length of leading silence. The final WAV uses the same session resampler as the preview.
+
 ## Speech to Text Routing
 
 Audio segments are routed to the active ASR provider chosen in user configuration or overridden for specific application profiles.
@@ -17,6 +19,10 @@ Audio segments are routed to the active ASR provider chosen in user configuratio
 Providers defined in [[plugin-system#ASR and Transcription Providers]] process the audio:
 - Local offline engines (such as Needle Whistle or Sherpa-ONNX) perform immediate on-device inference without external network calls.
 - Cloud providers (such as Deepgram, AssemblyAI, or Gladia) stream or upload audio over authenticated HTTPS endpoints.
+
+[[src/TypeWhisper.Linux/Services/TranscriptionRequestRetry.cs|Cloud request retries]] handle brief provider outages. [[src/TypeWhisper.Linux/Services/TranscriptionUploadSplitter.cs|Upload splitting]] handles requests rejected for their size. Both file transcription and dictation use these policies.
+
+[[src/TypeWhisper.Core/Services/VocabularyBoostingService.cs|Dictionary matching]] indexes candidates by token count and other properties before scoring. Spoken aliases for code and filenames can support the same replacement. Ambiguity is measured against the next distinct output.
 
 ## Streaming preview snapshots
 
@@ -38,15 +44,17 @@ Completed text is delivered to target applications using synthetic keypress simu
 On Linux desktops, input delivery interacts with the active display server:
 - On X11, the app places text onto the system clipboard and dispatches paste shortcuts via tools such as `xdotool` or `xclip`.
 - In [[src/TypeWhisper.Linux/Services/TextInsertionService.cs]], non-ASCII text falls back to clipboard paste when no Unicode-capable typing backend (`xdotool` or `wtype`) is available, avoiding dropped glyphs in `ydotool`.
-- Destination applications receive text without corrupting existing clipboard contents by restoring the prior clipboard payload after paste completion.
+- The Preserve clipboard content setting controls whether paste restores the prior clipboard payload or leaves the dictated text on the clipboard.
 
 [[src/TypeWhisper.Linux/Services/Insertion/RichClipboardWriter.cs|Rich clipboard restoration]] republishes captured X11 MIME payloads after Auto or Clipboard paste, and [[src/TypeWhisper.Linux/Services/Insertion/CompoundTextDecoder.cs|COMPOUND_TEXT decoding]] preserves clipboards whose X11 or Xwayland owner offers text only as `COMPOUND_TEXT`. [[src/TypeWhisper.Linux/Services/TextInsertionService.cs|Text insertion]] avoids `wtype` for XWayland targets and for GTK3 or unverifiable paste targets on Sway, and reports clipboard fallback when safe direct Unicode typing is unavailable.
+
+The orchestrator uses text around the caret when AT-SPI can read the target field. [[src/TypeWhisper.Core/Services/ProfileAutoEnterPolicy.cs|Profile auto Enter]] suppresses automatic submission after a processing or cleanup failure. A spoken Enter command is explicit and still applies.
 
 ## Dictation Recovery and History
 
 History and recovery retain completed transcripts when delivery fails, subject to the user's retention and recording settings. They do not guarantee recovery of every interrupted capture or failed recognition.
 
-If an application rejects simulated keypresses or loses focus during paste, the user can open the History window or click the recovery overlay to copy or re-insert the recognized speech. The recovery mechanism is verified end-to-end via [[verification#Virtual Audio and Needle Smoke]].
+If delivery fails, the recovery overlay opens the History entry where the user can copy the original or run cleanup again. History also summarizes transcription time and the provider, model, and time of recorded LLM calls. Detailed prompts and replies follow the separate provenance setting. See [[verification#Virtual Audio and Needle Smoke]].
 
 [[src/TypeWhisper.Linux/Services/SessionAudioFileService.cs|Capture retention]] uses zero to keep all captures forever, including unreferenced files. Positive day counts remove expired audio on startup and shutdown, even when History retains the transcript, and remove unreferenced captures when History is readable. Minus one deletes captures at shutdown. [[src/TypeWhisper.Core/Services/SettingsService.cs|Settings normalization]] and [[src/TypeWhisper.Linux/ViewModels/Sections/DictationSectionViewModel.cs|Dictation settings]] preserve these sentinel values.
 

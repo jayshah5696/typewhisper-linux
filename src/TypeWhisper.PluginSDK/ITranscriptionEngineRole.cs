@@ -59,6 +59,23 @@ public interface ITranscriptionEngineRole
     /// <summary>Whether this engine supports real-time streaming transcription via <see cref="IStreamingSession" />.</summary>
     bool SupportsStreaming => false;
 
+    /// <summary>
+    ///     Whether a streaming session opened with this dictation <paramref name="prompt" /> keeps everything in it, so
+    ///     the stream may supply the final text. The host asks at recording start, only when
+    ///     <see cref="SupportsStreaming" /> is true. Default: <see cref="SupportsStreaming" />.
+    /// </summary>
+    // ReSharper disable once UnusedParameter.Global
+    bool SupportsStreamingForPrompt(string? prompt) => SupportsStreaming;
+
+    /// <summary>
+    ///     Whether the host may stream a dictation whose prompt <see cref="SupportsStreamingForPrompt" /> rejects, only
+    ///     for live preview text. The host then opens the stream without the prompt and transcribes the complete
+    ///     recording with the prompt for the final text. Default false: such a dictation gets no streaming
+    ///     session. Hosts that predate this member never call it.
+    /// </summary>
+    // ReSharper disable once UnusedParameter.Global
+    bool SupportsStreamingPreviewForPrompt(string? prompt) => false;
+
     /// <summary>Limits for dictionary terms added by the host; null uses the SDK default budget.</summary>
     DictionaryTermsBudget? DictionaryTermsBudget => null;
 
@@ -75,6 +92,22 @@ public interface ITranscriptionEngineRole
     /// <summary>Whether the engine consumes every ordered language hint natively; otherwise the host sends the first hint only.</summary>
     // ReSharper disable once UnusedMember.Global
     bool SupportsLanguageHints => false;
+
+    /// <summary>
+    ///     Whether the host may send a whole batch transcription again after a transient failure (a rate limit,
+    ///     server error or network blip). Engines that create a remote job and then poll it return false: replaying
+    ///     the call would create, and bill, a second job. Default true.
+    /// </summary>
+    // ReSharper disable once UnusedMember.Global
+    bool SupportsHostRetry => true;
+
+    /// <summary>
+    ///     Whether the host may split a recording the provider rejected as too large into chunks, transcribe each
+    ///     separately and join their text. Return false while the output depends on the whole recording, for
+    ///     example speaker labels that each request numbers afresh. Default true.
+    /// </summary>
+    // ReSharper disable once UnusedMember.Global
+    bool SupportsHostSplitting => true;
 
     /// <summary>ISO language codes supported by this engine, or empty for all.</summary>
     IReadOnlyList<string> SupportedLanguages => [];
