@@ -14,3 +14,13 @@ The exports are int8-quantized ONNX conversions of the original NeMo checkpoints
 - **ONNX Runtime MIGraphX package** — downloaded on first use from AMD's ROCm 7.2.1 package index. ONNX Runtime is licensed under MIT. The package is pinned by SHA-256 in `SherpaMigraphxRuntimeInstaller.cs`.
 - **sherpa-onnx WebGPU build** — built from [k2-fsa/sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) v1.13.8 with `scripts/patches/sherpa-onnx-webgpu.patch`. sherpa-onnx is licensed under Apache-2.0. The build links against ONNX Runtime 1.24.4.
 - **ONNX Runtime WebGPU provider** — distributed in the [Microsoft.ML.OnnxRuntime.EP.WebGpu](https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime.EP.WebGpu/0.1.0) package, licensed under MIT. The build pins the package by SHA-256 and includes the Linux x64 provider library.
+
+## Vulkan runtime and GGUF models
+
+Neither the runtime nor the GGUF models are part of this package. When Vulkan is chosen as the acceleration, the plugin downloads them on the next Parakeet load and checks each download against its pinned size and SHA-256.
+
+- **transcribe.cpp 0.3.1** — the transcribe.cpp authors, [MIT](https://github.com/handy-computer/transcribe.cpp). The plugin downloads the `transcribe-native-0.3.1-linux-x86_64-cpu-vulkan` release archive and keeps its `.so` libraries, `contract.json` and the license texts in its `licenses` folder.
+- **ggml** (vendored in transcribe.cpp) — the ggml authors, [MIT](https://github.com/ggml-org/ggml).
+- **miniz** (vendored in transcribe.cpp) — Rich Geldreich, Tenacious Software LLC, RAD Game Tools and Valve Software, [MIT](https://github.com/richgel999/miniz).
+- **Parakeet TDT 0.6B GGUF** — NVIDIA's parakeet-tdt-0.6b-v3, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), converted to GGUF and quantized to Q8_0 by the transcribe.cpp project ([handy-computer/parakeet-tdt-0.6b-v3-gguf](https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v3-gguf), revision `90f082450fcbacdb54e5900c44ef697c9ea59622`).
+- **Parakeet Ultra 0.6B GGUF** — Moondream's parakeet-ultra, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), converted by upstream TypeWhisper from the same checkpoint as the ONNX export with transcribe.cpp 0.3.1's `convert-parakeet.py` and quantized to Q8_0 (GitHub `TypeWhisper/typewhisper-win`, release `model-parakeet-ultra-gguf-v1`).

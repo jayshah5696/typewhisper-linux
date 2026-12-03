@@ -50,6 +50,8 @@ The microphone preview follows changes to the system default input without resta
 
 [[src/TypeWhisper.Linux/Services/SigtermShutdown.cs|SIGTERM shutdown]] routes termination through normal teardown while [[src/TypeWhisper.Linux/Services/AudioDuckingService.cs|AudioDuckingService]] and [[src/TypeWhisper.Linux/Services/MediaPauseService.cs|MediaPauseService]] restore ducked volumes and paused media and refuse late changes, with a forced exit fallback if the UI thread is blocked.
 
+[[src/TypeWhisper.Linux/Services/AudioDuckingService.cs|Audio ducking]] watches for playback streams that start during a recording and respects manual volume changes. It saves the original volume before lowering a stream so the next launch can restore volumes left low after a crash.
+
 ## Interface language changes
 
 Changing the interface language refreshes displayed labels and status messages while preserving current operations and unsaved plugin settings.

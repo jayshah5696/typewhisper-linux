@@ -50,6 +50,8 @@ On Linux desktops, input delivery interacts with the active display server:
 
 The orchestrator uses text around the caret when AT-SPI can read the target field. [[src/TypeWhisper.Core/Services/ProfileAutoEnterPolicy.cs|Profile auto Enter]] suppresses automatic submission after a processing or cleanup failure. A spoken Enter command is explicit and still applies.
 
+When paste lock captured only the start window, [[src/TypeWhisper.Linux/Services/TextInsertionService.cs|text insertion]] checks that window's focus before pasting. X11 can restore focus to the window. On Wayland the window must still have focus.
+
 ## Dictation Recovery and History
 
 History and recovery retain completed transcripts when delivery fails, subject to the user's retention and recording settings. They do not guarantee recovery of every interrupted capture or failed recognition.
