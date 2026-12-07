@@ -46,11 +46,13 @@ On Linux desktops, input delivery interacts with the active display server:
 - In [[src/TypeWhisper.Linux/Services/TextInsertionService.cs]], non-ASCII text falls back to clipboard paste when no Unicode-capable typing backend (`xdotool` or `wtype`) is available, avoiding dropped glyphs in `ydotool`.
 - The Preserve clipboard content setting controls whether paste restores the prior clipboard payload or leaves the dictated text on the clipboard.
 
-[[src/TypeWhisper.Linux/Services/Insertion/RichClipboardWriter.cs|Rich clipboard restoration]] republishes captured X11 MIME payloads after Auto or Clipboard paste, and [[src/TypeWhisper.Linux/Services/Insertion/CompoundTextDecoder.cs|COMPOUND_TEXT decoding]] preserves clipboards whose X11 or Xwayland owner offers text only as `COMPOUND_TEXT`. [[src/TypeWhisper.Linux/Services/TextInsertionService.cs|Text insertion]] avoids `wtype` for XWayland targets and for GTK3 or unverifiable paste targets on Sway, and reports clipboard fallback when safe direct Unicode typing is unavailable.
+[[src/TypeWhisper.Linux/Services/Insertion/RichClipboardWriter.cs|Rich clipboard restoration]] republishes captured X11 MIME payloads after Auto or Clipboard paste. On Wayland, [[src/TypeWhisper.Linux/Services/Insertion/WaylandDataControlClipboard.cs|clipboard restoration]] uses the compositor's data control protocol when available and checks that the app still owns the clipboard before restoring it. [[src/TypeWhisper.Linux/Services/Insertion/CompoundTextDecoder.cs|COMPOUND_TEXT decoding]] preserves clipboards whose X11 or Xwayland owner offers text only as `COMPOUND_TEXT`.
+
+[[src/TypeWhisper.Linux/Services/TextInsertionService.cs|Text insertion]] avoids `wtype` for XWayland targets and for GTK3 or unverifiable paste targets on Sway. When it types with `wtype`, it splits the text into runs that avoid keycodes Chromium interprets as Escape or Backspace. The app reports clipboard fallback when safe direct Unicode typing is unavailable.
 
 The orchestrator uses text around the caret when AT-SPI can read the target field. [[src/TypeWhisper.Core/Services/ProfileAutoEnterPolicy.cs|Profile auto Enter]] suppresses automatic submission after a processing or cleanup failure. A spoken Enter command is explicit and still applies.
 
-When paste lock captured only the start window, [[src/TypeWhisper.Linux/Services/TextInsertionService.cs|text insertion]] checks that window's focus before pasting. X11 can restore focus to the window. On Wayland the window must still have focus.
+At dictation start, [[src/TypeWhisper.Linux/Services/DictationOrchestrator.cs|the orchestrator]] checks that the tracked editable field still has focus before locking it. When paste lock captured only the start window, [[src/TypeWhisper.Linux/Services/TextInsertionService.cs|text insertion]] checks that window's focus before pasting. X11 can restore focus to the window. On Wayland the window must still have focus.
 
 ## Dictation Recovery and History
 

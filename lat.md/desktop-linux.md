@@ -14,7 +14,7 @@ Differences across display environments:
 
 [[src/TypeWhisper.Core/Models/ActiveWindowSnapshot.cs|Active-window snapshots]] carry the owning window `ProcessId` across X11, GNOME, Hyprland, Sway, and KWin, with `ProcessIdUnresolved` failing closed when KWin cannot read a PID. [[src/TypeWhisper.Linux/Services/ActiveWindow/AtSpiUrlExtractor.cs|AT-SPI URL extraction]] and screen-context capture reject mismatched or unresolved browser instances instead of borrowing another instance's URL or context, and [[src/TypeWhisper.Linux/Services/ActiveWindowService.cs|ActiveWindowService]] keeps explicit single-label intranet URLs from Chromium.
 
-[[src/TypeWhisper.Linux/Services/ActiveWindow/BrowserExtensionContextStore.cs|Browser extension reports]] supply active tab URLs for website profiles. When a browser has URL profiles, dictation defers reference capture until profile matching can honor the final profile's screen and clipboard settings.
+[[src/TypeWhisper.Linux/Services/ActiveWindow/BrowserExtensionContextStore.cs|Browser extension reports]] supply active tab URLs for website profiles. The [[src/TypeWhisper.Linux/ViewModels/Sections/ProfilesSectionViewModel.cs|profile editor]] allows website rules without browser accessibility. When a browser has URL profiles, dictation defers reference capture until profile matching can honor the final profile's screen and clipboard settings.
 
 ## Global Hotkeys and Short Cuts
 
