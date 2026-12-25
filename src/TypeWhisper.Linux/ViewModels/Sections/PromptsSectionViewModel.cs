@@ -84,15 +84,21 @@ public partial class PromptsSectionViewModel : ObservableObject
     [ObservableProperty]
     private bool _showEditor;
 
+    private readonly UndoBarViewModel? _undoBar;
+
+    public HotkeyService Hotkeys => _hotkeys;
+
     public PromptsSectionViewModel(
         IPromptActionService prompts,
         IProfileService profiles,
         HotkeyService hotkeys,
         PluginManager pluginManager,
         ISettingsService settings,
-        IErrorLogService? errorLog = null
+        IErrorLogService? errorLog = null,
+        UndoBarViewModel? undoBar = null
     )
     {
+        _undoBar = undoBar;
         _prompts = prompts;
         _profiles = profiles;
         _hotkeys = hotkeys;
@@ -618,10 +624,16 @@ public partial class PromptsSectionViewModel : ObservableObject
             return;
         }
 
-        if (!TryMutate(() => _prompts.DeleteAction(SelectedAction.Id), "delete a prompt action"))
+        var action = SelectedAction;
+        if (!TryMutate(() => _prompts.DeleteAction(action.Id), "delete a prompt action"))
         {
             return;
         }
+
+        _undoBar?.OfferDeleted(
+            action.Name,
+            () => TryMutate(() => _prompts.AddAction(action), "restore a prompt action")
+        );
 
         RefreshActions();
         SelectedAction = null;

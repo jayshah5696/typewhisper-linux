@@ -1,15 +1,30 @@
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
 using TypeWhisper.Core.Models;
+using TypeWhisper.Linux.Services;
+using TypeWhisper.Linux.Services.Localization;
 
 namespace TypeWhisper.Linux.Views;
 
+/// <summary>What the user decided about a finished result.</summary>
+public enum PromptResultChoice
+{
+    Discard,
+    Copy,
+    Replace,
+}
+
+/// <summary>
+///     Picks a prompt, or takes a one-off instruction, then streams the result and lets the user
+///     review it before it replaces the selected text.
+/// </summary>
 public partial class PromptPaletteWindow : Window
 {
     private IReadOnlyList<PromptAction> _allActions = [];
-    private List<PromptAction> _filteredActions = [];
     private TaskCompletionSource<PromptAction?>? _resultSource;
+    private TaskCompletionSource<PromptResultChoice>? _reviewSource;
     private bool _closed;
     private bool _running;
     private CancellationTokenSource? _runCts;
@@ -38,23 +53,30 @@ public partial class PromptPaletteWindow : Window
         return _resultSource.Task;
     }
 
-    /// <summary>Shows a status message and locks the UI while the host runs the picked action.</summary>
-    private void ShowStatus(string text)
-    {
-        StatusText.Text = text;
-        StatusBorder.IsVisible = true;
-        ActionListBox.IsEnabled = false;
-        SearchBox.IsEnabled = false;
-    }
-
-    /// <summary>Locks the UI, shows a status line, and reveals the result area
-    ///     for streamed tokens after an action is picked.</summary>
-    private void BeginRunning(string actionName)
+    /// <summary>Swaps the list for the result area, where streamed text appears.</summary>
+    private void BeginRunning()
     {
         _running = true;
-        ShowStatus($"Running '{actionName}'… (Esc to cancel)");
-        ResultText.Text = string.Empty;
-        ResultBorder.IsVisible = true;
+        SearchBox.IsEnabled = false;
+        ActionListBox.IsVisible = false;
+        ResultScrollViewer.IsVisible = true;
+        StatusText.Text = Loc.Instance["PromptPalette.Running"];
+    }
+
+    /// <summary>Shows the finished result and waits until the user replaces, copies or discards it.</summary>
+    public Task<PromptResultChoice> ReviewAsync(string result)
+    {
+        if (_closed)
+        {
+            return Task.FromResult(PromptResultChoice.Discard);
+        }
+
+        _reviewSource = new TaskCompletionSource<PromptResultChoice>();
+        ResultText.Text = result;
+        StatusText.IsVisible = false;
+        ReviewButtons.IsVisible = true;
+        ReplaceButton.Focus();
+        return _reviewSource.Task;
     }
 
     /// <summary>
@@ -100,13 +122,7 @@ public partial class PromptPaletteWindow : Window
 
     private void OnOpened(object? sender, EventArgs e)
     {
-        if (!string.IsNullOrWhiteSpace(SourceText))
-        {
-            SourcePreviewText.Text =
-                SourceText.Length > 120 ? SourceText[..120] + "..." : SourceText;
-            SourcePreviewBorder.IsVisible = true;
-        }
-
+        SourcePreviewText.Text = SourceText.ReplaceLineEndings(" ").Trim();
         Activate();
         SearchBox.Focus();
     }
@@ -130,6 +146,7 @@ public partial class PromptPaletteWindow : Window
 
         // Safety net: unblock any awaiting caller if the OS closed the window first.
         _resultSource?.TrySetResult(null);
+        _reviewSource?.TrySetResult(PromptResultChoice.Discard);
     }
 
     private void OnWindowKeyDown(object? sender, KeyEventArgs e)
@@ -156,13 +173,9 @@ public partial class PromptPaletteWindow : Window
         switch (e.Key)
         {
             case Key.Down:
-                if (ActionListBox.SelectedIndex < _filteredActions.Count - 1)
+                if (ActionListBox.SelectedIndex < ActionListBox.ItemCount - 1)
                 {
                     ActionListBox.SelectedIndex++;
-                }
-                else if (ActionListBox.SelectedIndex == -1 && _filteredActions.Count > 0)
-                {
-                    ActionListBox.SelectedIndex = 0;
                 }
 
                 if (ActionListBox.SelectedItem is not null)
@@ -186,7 +199,11 @@ public partial class PromptPaletteWindow : Window
                 e.Handled = true;
                 break;
             case Key.Enter:
-                Complete(ActionListBox.SelectedItem as PromptAction);
+                if (ActionListBox.SelectedItem is PromptAction chosen)
+                {
+                    Complete(chosen);
+                }
+
                 e.Handled = true;
                 break;
             case Key.Escape:
@@ -210,19 +227,17 @@ public partial class PromptPaletteWindow : Window
 
     private void ApplyFilter(string query)
     {
-        _filteredActions = string.IsNullOrWhiteSpace(query)
-            ? _allActions.ToList()
-            : _allActions
-                .Where(action =>
-                    action.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
-                    || action.SystemPrompt.Contains(query, StringComparison.OrdinalIgnoreCase)
-                )
-                .ToList();
-
-        ActionListBox.ItemsSource = _filteredActions;
-        EmptyText.IsVisible = _filteredActions.Count == 0;
-        ActionListBox.SelectedIndex = _filteredActions.Count > 0 ? 0 : -1;
+        ActionListBox.ItemsSource = PromptPaletteChoices.For(_allActions, query);
+        ActionListBox.SelectedIndex = 0;
     }
+
+    private void Replace_Click(object? sender, RoutedEventArgs e) =>
+        _reviewSource?.TrySetResult(PromptResultChoice.Replace);
+
+    private void Copy_Click(object? sender, RoutedEventArgs e) =>
+        _reviewSource?.TrySetResult(PromptResultChoice.Copy);
+
+    private void Cancel_Click(object? sender, RoutedEventArgs e) => ClosePalette();
 
     private void Complete(PromptAction? action)
     {
@@ -241,6 +256,6 @@ public partial class PromptPaletteWindow : Window
 
         // Keep the window open and locked so the host can stream the result;
         // the service calls ClosePalette once the run finishes.
-        BeginRunning(action.Name);
+        BeginRunning();
     }
 }

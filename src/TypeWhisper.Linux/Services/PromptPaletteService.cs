@@ -21,6 +21,7 @@ public sealed class PromptPaletteService
     private readonly PromptProcessingService _processing;
     private readonly IPromptActionService _promptActions;
     private readonly IServiceProvider _services;
+    private readonly ISettingsService _settings;
     private readonly TextInsertionService _textInsertion;
 
     internal static string NoProviderMessage =>
@@ -38,7 +39,8 @@ public sealed class PromptPaletteService
         ActiveWindowService activeWindow,
         ActionPluginExecutionHost actionPluginExecutionHost,
         DictationOrchestrator dictation,
-        SystemCommandAvailabilityService commands
+        SystemCommandAvailabilityService commands,
+        ISettingsService settings
     )
     {
         _services = services;
@@ -50,6 +52,7 @@ public sealed class PromptPaletteService
         _actionPluginExecutionHost = actionPluginExecutionHost;
         _dictation = dictation;
         _commands = commands;
+        _settings = settings;
     }
 
     /// <summary>True from selection capture until the result is delivered: the clipboard is in use.</summary>
@@ -101,7 +104,7 @@ public sealed class PromptPaletteService
             );
             if (string.IsNullOrWhiteSpace(captured))
             {
-                await ShowWarningAsync("TypeWhisper", "Select text before running a correction.");
+                await ShowWarningAsync("TypeWhisper", Loc.Instance["PromptPalette.SelectTextFirst"]);
                 return;
             }
 
@@ -117,11 +120,8 @@ public sealed class PromptPaletteService
 
     private async Task OpenPaletteAsync()
     {
+        // With no saved prompt the palette still runs a typed instruction.
         var actions = _promptActions.EnabledActions;
-        if (actions.Count == 0)
-        {
-            return;
-        }
 
         // Capture the target window before the palette steals focus, so the paste
         // can re-activate it and land in the editor even while the palette streamed.
@@ -130,13 +130,19 @@ public sealed class PromptPaletteService
             TextInsertionService.IsTerminalApp(targetSnapshot?.ProcessName)
         );
 
+        if (string.IsNullOrWhiteSpace(capturedText))
+        {
+            await ShowWarningAsync("TypeWhisper", Loc.Instance["PromptPalette.SelectTextFirst"]);
+            return;
+        }
+
         PromptAction? selectedAction = null;
         PromptPaletteWindow? window = null;
         await Dispatcher.UIThread.InvokeAsync(async () =>
         {
             window = _services.GetRequiredService<PromptPaletteWindow>();
             window.SourceText = capturedText;
-            window.SetActions(actions);
+            window.SetActions(PromptPaletteChoices.LastUsedFirst(actions, _settings.Current.LastPromptActionId));
             selectedAction = await window.ShowAndWaitAsync();
         });
 
@@ -147,11 +153,9 @@ public sealed class PromptPaletteService
             return;
         }
 
-        if (string.IsNullOrWhiteSpace(capturedText))
+        if (selectedAction.Id != PromptPaletteChoices.OneOffId)
         {
-            await CloseWindowAsync(window);
-            await ShowWarningAsync("TypeWhisper", "Select text before running a correction.");
-            return;
+            _settings.Update(settings => settings with { LastPromptActionId = selectedAction.Id });
         }
 
         await ExecuteActionAsync(selectedAction, capturedText, window, targetSnapshot, null);
@@ -185,11 +189,18 @@ public sealed class PromptPaletteService
         }
 
         string result;
+        var choice = PromptResultChoice.Replace;
         try
         {
             result = await RunActionAsync(action, capturedText, window, memorySourceId, userCts.Token);
 
-            // Don't paste a result the user aborted while it was being finalized.
+            // A prompt that hands its result to a plugin has nothing to replace, so it needs no review.
+            if (window is not null && string.IsNullOrWhiteSpace(action.TargetActionPluginId))
+            {
+                choice = await Dispatcher.UIThread.InvokeAsync(() => window.ReviewAsync(result));
+            }
+
+            // Don't paste a result the user aborted while it was being finalized or reviewed.
             userCts.Token.ThrowIfCancellationRequested();
         }
         catch (Exception ex) when (
@@ -211,7 +222,7 @@ public sealed class PromptPaletteService
         {
             await CloseWindowAsync(window);
             Debug.WriteLine($"[PromptPalette] Prompt processing failed: {ex}");
-            await ShowWarningAsync("TypeWhisper", $"Prompt processing failed: {ex.Message}");
+            await ShowWarningAsync("TypeWhisper", Loc.Instance.GetString("PromptPalette.Failed", ex.Message));
             return;
         }
 
@@ -223,6 +234,17 @@ public sealed class PromptPaletteService
             // Close the palette BEFORE inserting so focus returns to the target
             // app and the paste lands where the user selected the text.
             await CloseWindowAsync(window);
+
+            if (choice == PromptResultChoice.Copy)
+            {
+                var copied = await _textInsertion.InsertTextAsync(result, autoPaste: false);
+                if (copied != InsertionResult.CopiedToClipboard)
+                {
+                    await ShowWarningAsync("TypeWhisper", Loc.Instance["PromptPalette.CorrectionCopyFailed"], result);
+                }
+
+                return;
+            }
 
             var actionPlugin = ResolveActionPlugin(action);
             await RouteActionDeliveryAsync(
@@ -271,7 +293,7 @@ public sealed class PromptPaletteService
         catch (Exception ex)
         {
             Debug.WriteLine($"[PromptPalette] Prompt processing failed: {ex}");
-            await ShowWarningAsync("TypeWhisper", $"Prompt processing failed: {ex.Message}");
+            await ShowWarningAsync("TypeWhisper", Loc.Instance.GetString("PromptPalette.Failed", ex.Message));
         }
     }
 
@@ -333,16 +355,16 @@ public sealed class PromptPaletteService
     {
         InsertionResult.Pasted or InsertionResult.Typed or InsertionResult.ActionHandled => null,
         InsertionResult.CopiedToClipboard =>
-            "Corrected text was copied to the clipboard, but it did not replace the selection. Paste it manually.",
+            Loc.Instance["PromptPalette.CopiedNotReplaced"],
         InsertionResult.MissingClipboardTool =>
-            "TypeWhisper could not replace the selected text because no clipboard tool is available.",
+            Loc.Instance["PromptPalette.NoClipboardTool"],
         InsertionResult.MissingPasteTool =>
-            "TypeWhisper could not replace the selected text because no paste tool is available.",
+            Loc.Instance["PromptPalette.NoPasteTool"],
         InsertionResult.ActionFailed
             or InsertionResult.ActionUnavailable
             or InsertionResult.Failed
             or InsertionResult.NoText
-            or _ => "The correction was not applied because TypeWhisper could not replace the selected text.",
+            or _ => Loc.Instance["PromptPalette.NotReplaced"],
     };
 
     private static async Task<ActiveWindowSnapshot?> CaptureWindowSnapshotAsync(

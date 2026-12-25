@@ -79,6 +79,31 @@ public sealed class SessionAudioFileService
         return GetAudioPath(audioFileName) is not null;
     }
 
+    /// <summary>The capture's bytes, or null when there is none or it cannot be read.</summary>
+    public byte[]? ReadAudio(string? audioFileName)
+    {
+        try
+        {
+            return GetAudioPath(audioFileName) is { } path ? File.ReadAllBytes(path) : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Writes back a capture that <see cref="ReadAudio" /> returned before its record was deleted.</summary>
+    public void RestoreAudio(string audioFileName, byte[] wav)
+    {
+        if (Path.GetFileName(audioFileName) != audioFileName)
+        {
+            throw new ArgumentException("A capture name must not contain a path.", nameof(audioFileName));
+        }
+
+        Directory.CreateDirectory(_audioDirectory);
+        File.WriteAllBytes(Path.Join(_audioDirectory, audioFileName), wav);
+    }
+
     /// <summary>
     ///     Deletes captures older than <paramref name="days" />, plus any capture no history record
     ///     still points at. <c>-1</c> is the "keep nothing" sentinel and deletes every capture;

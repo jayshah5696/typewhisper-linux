@@ -120,8 +120,11 @@ public sealed class UpdateBannerTests(UiSession ui)
                 .ToList();
             // The header needs to make room for the banner before the section begins.
             var banner = window.FindControl<Border>("UpdateBanner")!;
-            var header = Assert.IsType<Grid>(banner.Parent);
-            if (banner.Bounds.Top < 0 || banner.Bounds.Bottom > header.Bounds.Height)
+            var header = (Control)banner.Parent!;
+            var page = window.FindControl<Control>("PageHost")!;
+            if (banner.Bounds.Top < 0 || banner.Bounds.Bottom > header.Bounds.Height
+                || banner.TranslatePoint(new Point(0, banner.Bounds.Height), window)!.Value.Y
+                > page.TranslatePoint(default, window)!.Value.Y)
                 problems.Add($"{language}/{sizeName}: the banner does not fit the header row");
 
             // A trimmed label still has to name the version, or the banner doesn't say what it offers.

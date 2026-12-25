@@ -6,95 +6,112 @@
         x:DataType="vm:RecentTranscriptionsPaletteViewModel"
         Title="{loc:Str RecentTranscriptions.Title}"
         Width="640"
-        Height="700"
+        Height="600"
         WindowStartupLocation="CenterScreen"
         WindowDecorations="None"
         CanResize="False"
         Topmost="True"
         ShowInTaskbar="False"
         Background="Transparent">
-    <Border CornerRadius="8"
+    <Border CornerRadius="10"
             Background="{DynamicResource TwPaletteBackgroundBrush}"
             BorderBrush="{DynamicResource TwBorderStrongBrush}"
             BorderThickness="1"
             Padding="14">
-        <Grid RowDefinitions="Auto,Auto,150,*,Auto">
-            <TextBlock Text="{loc:Str RecentTranscriptions.Title}"
-                       FontSize="14"
-                       FontWeight="SemiBold"
-                       Margin="2,0,0,10" />
-
+        <Grid RowDefinitions="Auto,*,Auto,Auto">
             <TextBox x:Name="SearchBox"
-                     Grid.Row="1"
                      Text="{Binding SearchQuery}"
                      AutomationProperties.Name="{loc:Str RecentTranscriptions.SearchPlaceholder}"
                      PlaceholderText="{loc:Str RecentTranscriptions.SearchPlaceholder}"
                      Margin="0,0,0,10" />
 
-            <Grid Grid.Row="2">
-                <ListBox x:Name="EntriesList"
-                         ItemsSource="{Binding FilteredEntries}"
-                         SelectedItem="{Binding SelectedItem}"
-                         AutomationProperties.Name="{loc:Str RecentTranscriptions.Title}"
-                         Background="Transparent"
-                         BorderThickness="0">
-                    <ListBox.Styles>
-                        <Style Selector="ListBoxItem" x:DataType="vm:RecentTranscriptionPaletteItem">
-                            <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}" />
-                        </Style>
-                    </ListBox.Styles>
-                    <ListBox.ItemTemplate>
-                        <DataTemplate x:DataType="vm:RecentTranscriptionPaletteItem">
-                            <Border Padding="10,8"
-                                    Background="Transparent"
-                                    PointerReleased="Entry_PointerReleased">
+            <ListBox x:Name="EntriesList"
+                     Grid.Row="1"
+                     ItemsSource="{Binding FilteredEntries}"
+                     SelectedItem="{Binding SelectedItem}"
+                     AutomationProperties.Name="{loc:Str RecentTranscriptions.Title}"
+                     Background="Transparent"
+                     BorderThickness="0">
+                <ListBox.Styles>
+                    <Style Selector="ListBoxItem" x:DataType="vm:RecentTranscriptionPaletteItem">
+                        <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}" />
+                        <Setter Property="Padding" Value="0" />
+                    </Style>
+                </ListBox.Styles>
+                <ListBox.ItemTemplate>
+                    <DataTemplate x:DataType="vm:RecentTranscriptionPaletteItem">
+                        <Border Padding="10,7"
+                                Background="Transparent"
+                                PointerReleased="Entry_PointerReleased"
+                                DoubleTapped="Entry_DoubleTapped">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
                                 <StackPanel>
                                     <TextBlock Text="{Binding FinalText}"
                                                Foreground="{DynamicResource TwTextStrongBrush}"
-                                               FontSize="13"
-                                               FontWeight="SemiBold"
-                                               TextWrapping="Wrap"
-                                               MaxHeight="42" />
-                                    <TextBlock Text="{Binding Subtitle}"
-                                               Foreground="{DynamicResource TwTextSecondaryBrush}"
-                                               FontSize="11"
-                                               Margin="0,3,0,0" />
+                                               FontSize="{DynamicResource TwFontBody}"
+                                               MaxLines="1"
+                                               TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Classes="card-subtitle" Text="{Binding Subtitle}" Margin="0,2,0,0" />
                                 </StackPanel>
-                            </Border>
-                        </DataTemplate>
-                    </ListBox.ItemTemplate>
-                </ListBox>
+                                <Panel Grid.Column="1" VerticalAlignment="Center"
+                                       IsVisible="{Binding $parent[ListBox].((vm:RecentTranscriptionsPaletteViewModel)DataContext).NumberKeysActive}">
+                                    <Border Classes="kbd"
+                                            IsVisible="{Binding NumberKey, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                                        <TextBlock Text="{Binding NumberKey}" FontSize="{DynamicResource TwFontCaption}" />
+                                    </Border>
+                                </Panel>
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
 
-                <TextBlock Text="{loc:Str RecentTranscriptions.Empty}"
-                           Foreground="{DynamicResource TwTextSecondaryBrush}"
-                           FontSize="13"
-                           HorizontalAlignment="Center"
-                           VerticalAlignment="Center"
-                           IsVisible="{Binding !HasFilteredEntries}" />
+            <TextBlock Grid.Row="1"
+                       Text="{loc:Str RecentTranscriptions.Empty}"
+                       Foreground="{DynamicResource TwTextSecondaryBrush}"
+                       FontSize="{DynamicResource TwFontBody}"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center"
+                       IsVisible="{Binding !HasFilteredEntries}" />
+
+            <Expander Grid.Row="2" x:Name="Details" Margin="0,10,0,10"
+                      Header="{loc:Str RecentTranscriptions.Details}"
+                      IsEnabled="{Binding HasFilteredEntries}">
+                <ScrollViewer MaxHeight="300">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="{Binding SelectedCleanupStatus}" TextWrapping="Wrap"
+                                   IsVisible="{Binding SelectedCleanupStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                   Foreground="{DynamicResource TwWarningTextBrush}" />
+                        <TextBlock Classes="field-label" Text="{loc:Str Recovery.PreviousResult}" Margin="0" />
+                        <TextBox Text="{Binding SelectedFinalText, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="90"
+                                 AutomationProperties.Name="{loc:Str Recovery.PreviousResult}" />
+                        <TextBlock Classes="field-label" Text="{loc:Str Recovery.Original}" Margin="0" />
+                        <TextBox Text="{Binding SelectedOriginalText, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="90"
+                                 AutomationProperties.Name="{loc:Str Recovery.Original}" />
+                        <WrapPanel ItemSpacing="8" LineSpacing="6">
+                            <Button Content="{loc:Str Recovery.CopyOriginal}" Command="{Binding CopyOriginalCommand}" />
+                            <Button Content="{loc:Str Recovery.CleanAgain}" Command="{Binding CleanAgainCommand}"
+                                    ToolTip.Tip="{loc:Str Recovery.ProviderHint}" />
+                        </WrapPanel>
+                        <TextBlock Text="{Binding RecoveryStatus}" TextWrapping="Wrap"
+                                   IsVisible="{Binding RecoveryStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                   Foreground="{DynamicResource TwWarningTextBrush}" />
+                        <StackPanel Spacing="8"
+                                    IsVisible="{Binding RecoveryText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                            <TextBlock Classes="field-label" Text="{loc:Str Recovery.NewResult}" Margin="0" />
+                            <TextBox Text="{Binding RecoveryText, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="90"
+                                     AutomationProperties.Name="{loc:Str Recovery.NewResult}" />
+                            <Button Content="{loc:Str Recovery.CopyResult}" Command="{Binding CopyRecoveryCommand}" HorizontalAlignment="Left" />
+                        </StackPanel>
+                    </StackPanel>
+                </ScrollViewer>
+            </Expander>
+
+            <Grid Grid.Row="3" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                <TextBlock Classes="row-hint" Text="{loc:Str RecentTranscriptions.KeysHint}" Margin="2,0,0,0" VerticalAlignment="Center" />
+                <Button Grid.Column="1" Classes="accent" Content="{loc:Str Recovery.InsertSelected}" Click="InsertSelected_Click"
+                        IsEnabled="{Binding HasFilteredEntries}" />
             </Grid>
-            <ScrollViewer Grid.Row="3" Margin="0,10,0,10">
-                <StackPanel Spacing="6">
-                    <TextBlock Text="{Binding SelectedCleanupStatus}" TextWrapping="Wrap" Foreground="#FFD18B" />
-                    <TextBlock Text="{loc:Str Recovery.PreviousResult}" />
-                    <TextBox Text="{Binding SelectedFinalText, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" MinHeight="40" MaxHeight="70"
-                             AutomationProperties.Name="{loc:Str Recovery.PreviousResult}" />
-                    <TextBlock Text="{loc:Str Recovery.Original}" />
-                    <TextBox Text="{Binding SelectedOriginalText, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" MinHeight="40" MaxHeight="70"
-                             AutomationProperties.Name="{loc:Str Recovery.Original}" />
-                    <WrapPanel>
-                        <Button Content="{loc:Str Recovery.CopyOriginal}" Command="{Binding CopyOriginalCommand}" Margin="0,0,8,6" />
-                        <Button Content="{loc:Str Recovery.CleanAgain}" Command="{Binding CleanAgainCommand}" Margin="0,0,0,6" />
-                    </WrapPanel>
-                    <TextBlock Text="{loc:Str Recovery.ProviderHint}" TextWrapping="Wrap" Foreground="#8A9AAE" FontSize="11" />
-                    <TextBlock Text="{Binding RecoveryStatus}" TextWrapping="Wrap" Foreground="#FFD18B" />
-                    <TextBlock Text="{loc:Str Recovery.NewResult}" />
-                    <TextBox Text="{Binding RecoveryText, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" MinHeight="40" MaxHeight="90"
-                             AutomationProperties.Name="{loc:Str Recovery.NewResult}" />
-                    <Button Content="{loc:Str Recovery.CopyResult}" Command="{Binding CopyRecoveryCommand}" HorizontalAlignment="Left" />
-                </StackPanel>
-            </ScrollViewer>
-            <Button Grid.Row="4" Content="{loc:Str Recovery.InsertSelected}" Click="InsertSelected_Click"
-                    IsEnabled="{Binding HasFilteredEntries}" HorizontalAlignment="Right" />
         </Grid>
     </Border>
 </Window>

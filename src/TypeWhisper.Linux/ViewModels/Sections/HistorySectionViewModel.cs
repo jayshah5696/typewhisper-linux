@@ -35,6 +35,8 @@ public partial class HistorySectionViewModel : ObservableObject
     private const int PageSize = 40;
     private readonly AudioPlaybackService _audioPlayback;
     private readonly IDictionaryService _dictionary;
+    private readonly IProfileService? _profiles;
+    private readonly Func<string, string, CancellationToken, Task<TextProcessingResult>>? _tryProfile;
     private readonly List<TranscriptionRecord> _filtered = [];
     private readonly IHistoryService _history;
     private readonly Func<string, CancellationToken, Task<TranscriptionRecord>>? _retry;
@@ -44,12 +46,17 @@ public partial class HistorySectionViewModel : ObservableObject
     private readonly Action<Action> _postToUi;
     private readonly ISettingsService _settings;
     private readonly SpeechFeedbackService? _speech;
+    private readonly UndoBarViewModel? _undoBar;
     private readonly Func<TranscriptionRecord, CancellationToken, Task<CleanupResult>>? _cleanAgain;
     private HistoryRecordRow? _readingRow;
     private HistoryRecordRow? _revealedRow;
     private IManualReadback? _readback;
     private readonly TimeZoneInfo _timeZone;
     private readonly Func<DateTime> _utcNow;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasOpenRow))]
+    private HistoryRecordRow? _openRow;
 
     [ObservableProperty]
     private bool _isSelecting;
@@ -83,7 +90,9 @@ public partial class HistorySectionViewModel : ObservableObject
         AudioPlaybackService audioPlayback,
         SpeechFeedbackService speech,
         DictationOrchestrator? recovery = null,
-        LlmCleanupService? cleanup = null
+        LlmCleanupService? cleanup = null,
+        UndoBarViewModel? undoBar = null,
+        IProfileService? profiles = null
     )
         : this(
             history,
@@ -100,7 +109,10 @@ public partial class HistorySectionViewModel : ObservableObject
                 (record.CleanupOutcome?.RequestedLevel ?? record.CleanupLevelUsed) == CleanupLevel.High
                     ? CleanupLevel.High : CleanupLevel.Medium,
                 timeout: TimeSpan.FromSeconds(Math.Clamp(settings.Current.CleanupTimeoutSeconds, 0, 120)),
-                ct: token, sourceLanguage: record.Language)
+                ct: token, sourceLanguage: record.Language),
+            undoBar: undoBar,
+            profiles: profiles,
+            tryProfile: recovery is null ? null : recovery.TryProfileAsync
         ) { }
 
     internal HistorySectionViewModel(
@@ -114,10 +126,16 @@ public partial class HistorySectionViewModel : ObservableObject
         Func<string, CancellationToken, Task<TranscriptionRecord>>? retry = null,
         SpeechFeedbackService? speech = null,
         Func<TranscriptionRecord, CancellationToken, Task<CleanupResult>>? cleanAgain = null,
-        Action<Action>? postToUi = null
+        Action<Action>? postToUi = null,
+        UndoBarViewModel? undoBar = null,
+        IProfileService? profiles = null,
+        Func<string, string, CancellationToken, Task<TextProcessingResult>>? tryProfile = null
     )
     {
+        _profiles = profiles;
+        _tryProfile = tryProfile;
         _history = history;
+        _undoBar = undoBar;
         _speech = speech;
         _cleanAgain = cleanAgain;
         _postToUi = postToUi ?? (action => Dispatcher.UIThread.Post(action));
@@ -133,9 +151,17 @@ public partial class HistorySectionViewModel : ObservableObject
         {
             if (!_suppressRefresh)
             {
-                Dispatcher.UIThread.Post(Refresh);
+                _postToUi(Refresh);
             }
         };
+        if (_profiles is not null)
+        {
+            _profiles.ProfilesChanged += () => _postToUi(() =>
+            {
+                foreach (var row in _rows.Values) row.NotifyProfilesToTryChanged();
+            });
+        }
+
         _audioPlayback.PlaybackStateChanged += () => Dispatcher.UIThread.Post(RefreshPlaybackState);
         // "All apps" and the date-group headers are computed text; the app filter also compares
         // against "All apps", so a stale label would stop matching after a language change.
@@ -148,6 +174,14 @@ public partial class HistorySectionViewModel : ObservableObject
     internal bool CanCleanAgain => _cleanAgain is not null;
     internal Task<CleanupResult> CleanAgainAsync(TranscriptionRecord record, CancellationToken token) =>
         _cleanAgain!(record, token);
+
+    /// <summary>The profiles an entry can be tried with; empty when trying is not available.</summary>
+    internal IReadOnlyList<Profile> ProfilesToTry => _tryProfile is null || _profiles is null
+        ? []
+        : _profiles.Profiles.Where(profile => profile.IsEnabled).ToList();
+
+    internal Task<TextProcessingResult> TryProfileAsync(string recordId, string profileId, CancellationToken token) =>
+        _tryProfile!(recordId, profileId, token);
 
     public void CancelRecovery()
     {
@@ -527,6 +561,21 @@ public partial class HistorySectionViewModel : ObservableObject
         }
     }
 
+    public bool HasOpenRow => OpenRow is not null;
+
+    /// <summary>The reading pane shows the expanded entry, but only while the list still holds it.</summary>
+    internal void UpdateOpenRow() =>
+        OpenRow = Groups.SelectMany(group => group.Entries).FirstOrDefault(entry => entry.IsExpanded);
+
+    /// <summary>Fills the reading pane when the page opens, so it never starts empty.</summary>
+    internal void OpenNewestIfNoneOpen()
+    {
+        if (OpenRow is null && Groups.FirstOrDefault()?.Entries.FirstOrDefault() is { } newest)
+        {
+            newest.IsExpanded = true;
+        }
+    }
+
     // False when no orchestrator was injected (design-time, tests); rows then hide the button
     // rather than offering a retry that cannot run.
     internal bool CanRetry => _retry is not null;
@@ -582,13 +631,13 @@ public partial class HistorySectionViewModel : ObservableObject
         SelectedAppFilter = Loc.Instance["History.AllApps"];
     }
 
-    public Action? NavigateToDictationAction { get; set; }
+    public Action? StartDictationAction { get; set; }
     public Action? NavigateToFileTranscriptionAction { get; set; }
 
     [RelayCommand]
-    private void GoToDictation()
+    private void StartDictation()
     {
-        NavigateToDictationAction?.Invoke();
+        StartDictationAction?.Invoke();
     }
 
     [RelayCommand]
@@ -608,10 +657,33 @@ public partial class HistorySectionViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void DeleteRecord(HistoryRecordRow record)
+    private void DeleteRecord(HistoryRecordRow row)
     {
-        StopReadAloud(record);
-        _history.DeleteRecord(record.Record.Id);
+        StopReadAloud(row);
+        var record = row.Record;
+        // Deleting removes the recording from disk at once. Undo writes it back from memory, so
+        // nothing the user deleted waits on disk for an offer to expire.
+        var audio = _sessionAudioFiles.ReadAudio(record.AudioFileName);
+        if (ReferenceEquals(row, OpenRow))
+        {
+            // The reading pane moves on to the next entry, or the one before the last.
+            var entries = Groups.SelectMany(group => group.Entries).ToList();
+            var index = entries.IndexOf(row);
+            entries.ElementAtOrDefault(index + 1 < entries.Count ? index + 1 : index - 1)?.OpenCommand.Execute(null);
+        }
+
+        _history.DeleteRecord(record.Id);
+        _undoBar?.Offer(Loc.Instance["History.EntryDeleted"], () =>
+        {
+            if (audio is not null)
+            {
+                _sessionAudioFiles.RestoreAudio(record.AudioFileName!, audio);
+            }
+
+            _history.AddRecord(record);
+            Groups.SelectMany(group => group.Entries).FirstOrDefault(entry => entry.Record.Id == record.Id)
+                ?.OpenCommand.Execute(null);
+        });
     }
 
     [RelayCommand]
@@ -761,6 +833,7 @@ public partial class HistorySectionViewModel : ObservableObject
 
         Groups.Clear();
         AppendNextPage();
+        UpdateOpenRow();
         NotifySelectionChanged();
 
         UpdateSummary();
@@ -780,7 +853,7 @@ public partial class HistorySectionViewModel : ObservableObject
     private void UpdateSummary()
     {
         Summary = Loc.Instance.GetString(
-            "History.Summary",
+            _history.Records.Count == 1 ? "History.SummaryOne" : "History.Summary",
             _history.Records.Count,
             _history.TotalWords
         );
@@ -889,6 +962,9 @@ public partial class HistoryRecordRow : ObservableObject
     private string _recoveryText = "";
 
     [ObservableProperty]
+    private string _recoveryTitle = "";
+
+    [ObservableProperty]
     private string _recoveryStatus = "";
 
     [ObservableProperty]
@@ -897,38 +973,91 @@ public partial class HistoryRecordRow : ObservableObject
 
     public bool HasOriginalTranscript => !Record.IsSpokenCommand && !string.IsNullOrWhiteSpace(Record.RawText);
     public bool HasRecoveryPreview => !string.IsNullOrWhiteSpace(RecoveryText);
+    public bool RecoveryFailed => !IsRecovering && !HasRecoveryPreview;
     public bool ShowRecoveryPanel => IsRecovering || HasRecoveryPreview || !string.IsNullOrEmpty(RecoveryStatus);
+    public bool CanTryProfile => !Record.IsSpokenCommand && (HasOriginalTranscript || HasSessionAudio)
+        && ProfilesToTry.Count > 0;
+
+    /// <summary>Read when the menu opens, so it follows changes on the Profiles page.</summary>
+    public IReadOnlyList<ProfileToTry> ProfilesToTry => _owner.ProfilesToTry
+        .Select(profile => new ProfileToTry(profile.Name, new AsyncRelayCommand(() => TryProfileAsync(profile))))
+        .ToList();
+
+    internal void NotifyProfilesToTryChanged()
+    {
+        OnPropertyChanged(nameof(ProfilesToTry));
+        OnPropertyChanged(nameof(CanTryProfile));
+    }
+
     private bool CanCleanAgain() => HasOriginalTranscript && _owner.CanCleanAgain && !IsRecovering;
 
     partial void OnRecoveryTextChanged(string value)
     {
         OnPropertyChanged(nameof(HasRecoveryPreview));
+        OnPropertyChanged(nameof(RecoveryFailed));
         OnPropertyChanged(nameof(ShowRecoveryPanel));
     }
     partial void OnRecoveryStatusChanged(string value) => OnPropertyChanged(nameof(ShowRecoveryPanel));
-    partial void OnIsRecoveringChanged(bool value) => OnPropertyChanged(nameof(ShowRecoveryPanel));
+
+    partial void OnIsRecoveringChanged(bool value)
+    {
+        OnPropertyChanged(nameof(RecoveryFailed));
+        OnPropertyChanged(nameof(ShowRecoveryPanel));
+    }
 
     [RelayCommand(CanExecute = nameof(CanCleanAgain))]
-    private async Task CleanAgainAsync()
+    private Task CleanAgainAsync() => PreviewAsync(
+        Loc.Instance["Recovery.NewResult"],
+        Loc.Instance["Recovery.Cleaning"],
+        async token =>
+        {
+            var result = await _owner.CleanAgainAsync(Record, token);
+            return (result.Text, result.Outcome.FallbackReason is { } reason
+                ? CleanupOutcomeText.ForFallback(reason) : Loc.Instance["Recovery.Ready"]);
+        },
+        _ => Loc.Instance["Recovery.Failed"]);
+
+    private Task TryProfileAsync(Profile profile) => PreviewAsync(
+        Loc.Instance.GetString("History.TryProfileResult", profile.Name),
+        Loc.Instance.GetString("History.TryProfileRunning", profile.Name),
+        async token =>
+        {
+            var result = await _owner.TryProfileAsync(Record.Id, profile.Id, token);
+            return (result.Text, result.CleanupOutcome?.FallbackReason is { } reason
+                ? CleanupOutcomeText.ForFallback(reason) : Loc.Instance["History.TryProfileReady"]);
+        },
+        ex => Loc.Instance.GetString("History.TryProfileFailed",
+            FailureMessageSanitizer.Sanitize(ex.Message, Record.RawText, Record.FinalText)
+            ?? Loc.Instance["Common.UnknownError"]));
+
+    /// <summary>Shows a second result under the entry. Closing it, or starting another, stops the work.</summary>
+    private async Task PreviewAsync(
+        string title, string busy, Func<CancellationToken, Task<(string Text, string Status)>> run,
+        Func<Exception, string> describeFailure)
     {
+        DismissRecovery();
+        RecoveryTitle = title;
         using var cts = new CancellationTokenSource();
         _recoveryCts = cts;
-        RecoveryText = "";
-        RecoveryStatus = Loc.Instance["Recovery.Cleaning"];
+        RecoveryStatus = busy;
         IsRecovering = true;
         try
         {
-            var result = await _owner.CleanAgainAsync(Record, cts.Token);
+            var (text, status) = await run(cts.Token);
             if (cts.IsCancellationRequested || !ReferenceEquals(_recoveryCts, cts)) return;
-            RecoveryText = result.Text;
-            RecoveryStatus = result.Outcome.FallbackReason is { } reason
-                ? CleanupOutcomeText.ForFallback(reason) : Loc.Instance["Recovery.Ready"];
+            RecoveryText = text;
+            RecoveryStatus = status;
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested) { }
-        catch (Exception)
+        catch (OperationCanceledException)
+        {
+            // The cancel shortcut stopped it.
+            if (ReferenceEquals(_recoveryCts, cts)) RecoveryStatus = "";
+        }
+        catch (Exception ex)
         {
             if (!cts.IsCancellationRequested && ReferenceEquals(_recoveryCts, cts))
-                RecoveryStatus = Loc.Instance["Recovery.Failed"];
+                RecoveryStatus = describeFailure(ex);
         }
         finally
         {
@@ -961,6 +1090,12 @@ public partial class HistoryRecordRow : ObservableObject
 
     [ObservableProperty]
     private bool _isInspectorVisible;
+
+    // "What changed" shows the word diff in place of the final text.
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowReadOnlyText))]
+    [NotifyPropertyChangedFor(nameof(ShowChanges))]
+    private bool _isShowingChanges;
 
     [ObservableProperty]
     private TranscriptionRecord _record;
@@ -1067,7 +1202,10 @@ public partial class HistoryRecordRow : ObservableObject
         IsReadingAloud ? Loc.Instance["History.StopReading"] : Loc.Instance["History.ReadAloud"];
     public string PlaybackButtonText =>
         IsPlaying ? Loc.Instance["History.Stop"] : Loc.Instance["History.Play"];
-    public bool ShowReadOnlyText => IsExpanded && !IsEditing;
+    public bool ShowReadOnlyText => IsExpanded && !IsEditing && !ShowChanges;
+    public bool ShowChanges => IsExpanded && !IsEditing && IsShowingChanges && ShowRawVsFinal;
+    public string WordCountLabel => Loc.Instance.GetString(
+        Record.WordCount == 1 ? "History.OneWord" : "History.WordsCount", Record.WordCount);
     public bool ShowEditPanel => IsExpanded && IsEditing;
     public bool ShowExpandedMeta => IsExpanded && !IsEditing;
 
@@ -1120,6 +1258,7 @@ public partial class HistoryRecordRow : ObservableObject
         OnPropertyChanged(nameof(ShowRetry));
         OnPropertyChanged(nameof(ShowRetryPanel));
         OnPropertyChanged(nameof(DurationLabel));
+        OnPropertyChanged(nameof(WordCountLabel));
         OnPropertyChanged(nameof(ProcessingDetails));
         LocalTimestamp = _owner.ToLocalPresentationTime(value.Timestamp);
         _rawVsFinalDiffCache = null;
@@ -1217,9 +1356,11 @@ public partial class HistoryRecordRow : ObservableObject
             ReadAloudError = "";
             IsEditing = false;
             IsInspectorVisible = false;
+            IsShowingChanges = false;
             CorrectionSuggestions.Clear();
         }
 
+        _owner.UpdateOpenRow();
         NotifyExpansionStateChanged();
     }
 
@@ -1233,10 +1374,11 @@ public partial class HistoryRecordRow : ObservableObject
         OnPropertyChanged(nameof(ShowInspector));
     }
 
+    /// <summary>Shows this entry in the reading pane, in place of the one that was open.</summary>
     [RelayCommand]
-    private void ToggleExpand()
+    private void Open()
     {
-        IsExpanded = !IsExpanded;
+        IsExpanded = true;
     }
 
     [RelayCommand]
@@ -1329,6 +1471,7 @@ public partial class HistoryRecordRow : ObservableObject
     private void NotifyExpansionStateChanged()
     {
         OnPropertyChanged(nameof(ShowReadOnlyText));
+        OnPropertyChanged(nameof(ShowChanges));
         OnPropertyChanged(nameof(ShowEditPanel));
         OnPropertyChanged(nameof(ShowExpandedMeta));
         OnPropertyChanged(nameof(ShowExpandedActions));
@@ -1338,6 +1481,9 @@ public partial class HistoryRecordRow : ObservableObject
         OnPropertyChanged(nameof(ShowInspector));
     }
 }
+
+/// <summary>One entry of the "Try another profile" menu.</summary>
+public sealed record ProfileToTry(string Name, IAsyncRelayCommand Command);
 
 public sealed record HistoryDetailRow(string Label, string Value);
 

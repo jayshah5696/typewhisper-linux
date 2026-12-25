@@ -25,11 +25,8 @@ public partial class AppearanceSectionViewModel : ObservableObject
         AppSettings.DefaultPreviewBubbleAutoHideMilliseconds / 1000d;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(PreviewLeftIsIndicator))]
-    [NotifyPropertyChangedFor(nameof(PreviewLeftIsWaveform))]
-    [NotifyPropertyChangedFor(nameof(PreviewLeftIsText))]
-    [NotifyPropertyChangedFor(nameof(PreviewLeftText))]
-    private OverlayWidgetOption? _selectedLeftWidget;
+    [NotifyPropertyChangedFor(nameof(PreviewIsFull))]
+    private OverlaySizeOption? _selectedOverlaySize;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(OverlayPositionHint))]
@@ -51,11 +48,7 @@ public partial class AppearanceSectionViewModel : ObservableObject
     private InterfaceThemeOption? _selectedTheme;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(PreviewRightIsIndicator))]
-    [NotifyPropertyChangedFor(nameof(PreviewRightIsWaveform))]
-    [NotifyPropertyChangedFor(nameof(PreviewRightIsText))]
-    [NotifyPropertyChangedFor(nameof(PreviewRightText))]
-    private OverlayWidgetOption? _selectedRightWidget;
+    private int _selectedTextSize = 100;
 
     // post marshals refreshes onto the UI thread; it is injected rather than calling
     // Dispatcher.UIThread directly because that dispatcher binds to whichever thread touches it
@@ -105,6 +98,9 @@ public partial class AppearanceSectionViewModel : ObservableObject
         new(InterfaceTheme.Light, "Appearance.ThemeLight"),
         new(InterfaceTheme.Dark, "Appearance.ThemeDark"),
     ];
+
+    /// <summary>Text sizes in percent; the view adds the percent sign.</summary>
+    public IReadOnlyList<int> TextSizes { get; } = [90, 100, 110, 125, 150];
 
     public IReadOnlyList<OverlayPositionOption> OverlayPositions { get; } =
     [
@@ -157,17 +153,17 @@ public partial class AppearanceSectionViewModel : ObservableObject
     public string LiveTextPreviewButtonText =>
         Loc.Instance[IsLiveTextPreviewActive ? "Appearance.LiveTextStopPreview" : "Appearance.LiveTextPreview"];
 
-    public IReadOnlyList<OverlayWidgetOption> OverlayWidgets { get; } =
+    public IReadOnlyList<OverlaySizeOption> OverlaySizes { get; } =
     [
-        new(OverlayWidget.None, "Appearance.WidgetNone"),
-        new(OverlayWidget.Indicator, "Appearance.WidgetIndicator"),
-        new(OverlayWidget.Timer, "Appearance.WidgetTimer"),
-        new(OverlayWidget.Waveform, "Appearance.WidgetWaveform"),
-        new(OverlayWidget.Clock, "Appearance.WidgetClock"),
-        new(OverlayWidget.Profile, "Appearance.WidgetProfile"),
-        new(OverlayWidget.HotkeyMode, "Appearance.WidgetHotkeyMode"),
-        new(OverlayWidget.AppName, "Appearance.WidgetAppName"),
+        new(OverlaySize.Full, "Appearance.OverlaySizeFull"),
+        new(OverlaySize.Compact, "Appearance.OverlaySizeCompact"),
     ];
+
+    public bool PreviewIsFull => SelectedOverlaySize?.Value != OverlaySize.Compact;
+
+    /// <summary>Sound levels for the preview's waveform.</summary>
+    public IReadOnlyList<float> PreviewLevels { get; } =
+        [.. Enumerable.Range(0, 40).Select(i => (float)(0.18 + 0.32 * Math.Abs(Math.Sin(i * 0.55) * Math.Cos(i * 0.21))))];
 
     public string PreviewBubbleAutoHideSecondsText =>
         Loc.Instance.GetString("Appearance.AutoHideSecondsValue", $"{PreviewBubbleAutoHideSeconds:0.##}");
@@ -185,16 +181,6 @@ public partial class AppearanceSectionViewModel : ObservableObject
             ? Loc.Instance.GetString("Appearance.CustomPositionStatus", (int)Math.Round(left), (int)Math.Round(top))
             : Loc.Instance.GetString("Appearance.DockedPosition", SelectedOverlayPosition?.DisplayName ?? "",
                 _settings.Current.OverlayScreenName ?? Loc.Instance["Appearance.PrimaryDisplay"]);
-
-    public bool PreviewLeftIsIndicator => SelectedLeftWidget?.Value == OverlayWidget.Indicator;
-    public bool PreviewLeftIsWaveform => SelectedLeftWidget?.Value == OverlayWidget.Waveform;
-    public bool PreviewLeftIsText => IsTextWidget(SelectedLeftWidget?.Value);
-    public string PreviewLeftText => SampleText(SelectedLeftWidget?.Value);
-
-    public bool PreviewRightIsIndicator => SelectedRightWidget?.Value == OverlayWidget.Indicator;
-    public bool PreviewRightIsWaveform => SelectedRightWidget?.Value == OverlayWidget.Waveform;
-    public bool PreviewRightIsText => IsTextWidget(SelectedRightWidget?.Value);
-    public string PreviewRightText => SampleText(SelectedRightWidget?.Value);
 
     [RelayCommand]
     private void ResetOverlayPosition()
@@ -258,7 +244,7 @@ public partial class AppearanceSectionViewModel : ObservableObject
             option.RefreshDisplayName();
         }
 
-        foreach (var option in OverlayWidgets)
+        foreach (var option in OverlaySizes)
         {
             option.RefreshDisplayName();
         }
@@ -276,8 +262,6 @@ public partial class AppearanceSectionViewModel : ObservableObject
         OnPropertyChanged(nameof(OverlayPositionHint));
         OnPropertyChanged(nameof(LiveTextWindowPositionStatusText));
         OnPropertyChanged(nameof(LiveTextPreviewButtonText));
-        OnPropertyChanged(nameof(PreviewLeftText));
-        OnPropertyChanged(nameof(PreviewRightText));
     }
 
     // Saves happen on whichever thread called them — the dictation path and the model-storage
@@ -326,15 +310,13 @@ public partial class AppearanceSectionViewModel : ObservableObject
         SelectedTheme =
             Themes.FirstOrDefault(option => option.Value == settings.InterfaceTheme)
             ?? Themes.First(option => option.Value == InterfaceTheme.Dark);
+        SelectedTextSize = TextSizes.MinBy(size => Math.Abs(size - settings.InterfaceTextSizePercent));
         SelectedOverlayPosition =
             OverlayPositions.FirstOrDefault(option => option.Value == settings.OverlayPosition)
             ?? OverlayPositions[0];
-        SelectedLeftWidget =
-            OverlayWidgets.FirstOrDefault(option => option.Value == settings.OverlayLeftWidget)
-            ?? OverlayWidgets[0];
-        SelectedRightWidget =
-            OverlayWidgets.FirstOrDefault(option => option.Value == settings.OverlayRightWidget)
-            ?? OverlayWidgets[0];
+        SelectedOverlaySize =
+            OverlaySizes.FirstOrDefault(option => option.Value == settings.OverlaySize)
+            ?? OverlaySizes[0];
         PreviewBubbleAutoHideSeconds =
             AppSettings.NormalizePreviewBubbleAutoHideMilliseconds(
                 settings.PreviewBubbleAutoHideMilliseconds) / 1000d;
@@ -352,40 +334,8 @@ public partial class AppearanceSectionViewModel : ObservableObject
         OnPropertyChanged(nameof(OverlayPositionStatusText));
         ResetOverlayPositionCommand.NotifyCanExecuteChanged();
 
-        // Mode changes elsewhere don't flip the selected widget, but HotkeyMode
-        // preview text and the notification body preview still need to refresh.
-        OnPropertyChanged(nameof(PreviewLeftText));
-        OnPropertyChanged(nameof(PreviewRightText));
+        // The notification body names the recording mode, which is set elsewhere.
         OnPropertyChanged(nameof(NotificationBodyPreview));
-    }
-
-    private static bool IsTextWidget(OverlayWidget? widget)
-    {
-        return widget
-            is OverlayWidget.Timer
-            or OverlayWidget.Clock
-            or OverlayWidget.Profile
-            or OverlayWidget.HotkeyMode
-            or OverlayWidget.AppName;
-    }
-
-    private string SampleText(OverlayWidget? widget)
-    {
-        return widget switch
-        {
-            OverlayWidget.Timer => "0:05",
-            OverlayWidget.Clock => "10:24",
-            OverlayWidget.Profile => Loc.Instance["Appearance.SampleProfile"],
-            OverlayWidget.HotkeyMode => _settings.Current.Mode switch
-            {
-                RecordingMode.Toggle => Loc.Instance["Common.ModeToggle"],
-                RecordingMode.PushToTalk => Loc.Instance["Common.ModePushToTalk"],
-                RecordingMode.Hybrid => Loc.Instance["Common.ModeHybrid"],
-                _ => "",
-            },
-            OverlayWidget.AppName => Loc.Instance["Appearance.SampleAppName"],
-            _ => "",
-        };
     }
 
     partial void OnSelectedThemeChanged(InterfaceThemeOption? value)
@@ -396,6 +346,15 @@ public partial class AppearanceSectionViewModel : ObservableObject
         }
 
         _settings.Update(current => current with { InterfaceTheme = value.Value });
+    }
+
+    partial void OnSelectedTextSizeChanged(int value)
+    {
+        // A combo box clears its selection to 0 while its items are replaced.
+        if (!_hydratingFromSettings && value > 0 && _settings.Current.InterfaceTextSizePercent != value)
+        {
+            _settings.Update(current => current with { InterfaceTextSizePercent = value });
+        }
     }
 
     partial void OnShowFloatingControlChanged(bool value)
@@ -456,24 +415,14 @@ public partial class AppearanceSectionViewModel : ObservableObject
         _settings.Update(current => current with { LiveTextWindowHeight = height });
     }
 
-    partial void OnSelectedLeftWidgetChanged(OverlayWidgetOption? value)
+    partial void OnSelectedOverlaySizeChanged(OverlaySizeOption? value)
     {
-        if (_hydratingFromSettings || value is null || _settings.Current.OverlayLeftWidget == value.Value)
+        if (_hydratingFromSettings || value is null || _settings.Current.OverlaySize == value.Value)
         {
             return;
         }
 
-        _settings.Update(current => current with { OverlayLeftWidget = value.Value });
-    }
-
-    partial void OnSelectedRightWidgetChanged(OverlayWidgetOption? value)
-    {
-        if (_hydratingFromSettings || value is null || _settings.Current.OverlayRightWidget == value.Value)
-        {
-            return;
-        }
-
-        _settings.Update(current => current with { OverlayRightWidget = value.Value });
+        _settings.Update(current => current with { OverlaySize = value.Value });
     }
 
     partial void OnPreviewBubbleAutoHideSecondsChanged(double value)
@@ -520,12 +469,12 @@ public sealed class OverlayPositionOption(OverlayPosition value, string displayN
     public void RefreshDisplayName() => OnPropertyChanged(nameof(DisplayName));
 }
 
-public sealed class OverlayWidgetOption(OverlayWidget value, string displayNameKey)
+public sealed class OverlaySizeOption(OverlaySize value, string displayNameKey)
     : ObservableObject
 {
     public override string ToString() => DisplayName;
 
-    public OverlayWidget Value { get; } = value;
+    public OverlaySize Value { get; } = value;
     public string DisplayName => Loc.Instance[displayNameKey];
 
     public void RefreshDisplayName() => OnPropertyChanged(nameof(DisplayName));

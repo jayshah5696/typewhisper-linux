@@ -249,7 +249,10 @@ public sealed class GlobalHotkeySetupTask : ISetupTask
                     ? Loc.Instance["Setup.AdminAuthCancelled"]
                     : Loc.Instance["Setup.GlobalHotkeyAccessFailed"],
                 Loc.Instance.GetString("Setup.RunInTerminalInstead", manual)
-            );
+            )
+            {
+                Cancelled = install.Cancelled,
+            };
         }
 
         // A failed re-probe doesn't prove logind is absent (udev may still be
@@ -319,7 +322,10 @@ public sealed class GlobalHotkeySetupTask : ISetupTask
                 false,
                 Loc.Instance["Setup.AdminAuthCancelled"],
                 Loc.Instance.GetString("Setup.YouCanAlsoRun", manual)
-            );
+            )
+            {
+                Cancelled = true,
+            };
         }
 
         return new SetupActionOutcome(

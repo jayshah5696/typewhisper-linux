@@ -1,8 +1,10 @@
+using TypeWhisper.Core.Interfaces;
 using System.Runtime.Serialization;
 using TypeWhisper.Core.Models;
 using TypeWhisper.Core.Services;
 using TypeWhisper.Linux.Services;
 using TypeWhisper.Linux.Services.Localization;
+using TypeWhisper.Linux.ViewModels;
 using TypeWhisper.Linux.ViewModels.Sections;
 using TypeWhisper.PluginSDK;
 using TypeWhisper.Tests;
@@ -85,6 +87,46 @@ public sealed class HistorySectionViewModelTests : IDisposable
         Assert.Equal("Basic result", row.RecoveryText);
         Assert.Equal(CleanupOutcomeText.ForFallback(CleanupFallbackReason.TimedOut), row.RecoveryStatus);
         Assert.Equal("Previous", row.Record.FinalText);
+    }
+
+    [Fact]
+    public async Task TryProfile_ShowsTheResultBesideTheEntryAndOffersEnabledProfilesOnly()
+    {
+        var profiles = new ProfileService(Path.Join(_tempDir, "profiles.json"));
+        profiles.AddProfile(new Profile { Id = "mail", Name = "Mail", IsEnabled = true });
+        profiles.AddProfile(new Profile { Id = "off", Name = "Off", IsEnabled = false });
+        (string Record, string Profile)? asked = null;
+        var owner = CreateViewModel(CreateHistoryService(), CreateDictionaryService(), profiles: profiles,
+            tryProfile: (record, profile, _) =>
+            {
+                asked = (record, profile);
+                return Task.FromResult(new TextProcessingResult("Dear team", "dear team", "en", profile, "Mail",
+                    CleanupLevel.None, null, null, [], []));
+            });
+        var record = CreateRecord("Previous");
+        var row = new HistoryRecordRow(record, owner) { IsExpanded = true };
+
+        var choice = Assert.Single(row.ProfilesToTry);
+        await choice.Command.ExecuteAsync(null);
+
+        Assert.Equal((record.Id, "mail"), asked);
+        Assert.Equal("Dear team", row.RecoveryText);
+        Assert.Contains("Mail", row.RecoveryTitle, StringComparison.Ordinal);
+        Assert.Equal("Previous", row.Record.FinalText);
+    }
+
+    [Fact]
+    public async Task TryProfile_StoppedByTheCancelShortcutClosesThePanel()
+    {
+        var profiles = new ProfileService(Path.Join(_tempDir, "profiles.json"));
+        profiles.AddProfile(new Profile { Id = "mail", Name = "Mail", IsEnabled = true });
+        var owner = CreateViewModel(CreateHistoryService(), CreateDictionaryService(), profiles: profiles,
+            tryProfile: (_, _, _) => Task.FromException<TextProcessingResult>(new OperationCanceledException()));
+        var row = new HistoryRecordRow(CreateRecord("Previous"), owner) { IsExpanded = true };
+
+        await Assert.Single(row.ProfilesToTry).Command.ExecuteAsync(null);
+
+        Assert.False(row.ShowRecoveryPanel);
     }
 
     private static readonly TimeSpan s_readbackGuard = TimeSpan.FromSeconds(5);
@@ -868,6 +910,55 @@ public sealed class HistorySectionViewModelTests : IDisposable
     }
 
     [Fact]
+    public void DeleteThenUndo_BringsBackTheEntryAndItsRecording()
+    {
+        var history = CreateHistoryService();
+        var record = CreateRecord("keep me") with { AudioFileName = "keep.wav" };
+        history.AddRecord(record);
+        var audioPath = Path.Join(_tempDir, "audio", "keep.wav");
+        Directory.CreateDirectory(Path.GetDirectoryName(audioPath)!);
+        File.WriteAllBytes(audioPath, [1, 2, 3]);
+        var undoBar = new UndoBarViewModel(Task.Delay);
+        var sut = CreateViewModel(history, CreateDictionaryService(), undoBar: undoBar);
+
+        Assert.Single(Assert.Single(sut.Groups).Entries).DeleteCommand.Execute(null);
+
+        Assert.Empty(history.Records);
+        Assert.False(File.Exists(audioPath));
+        Assert.True(undoBar.IsVisible);
+
+        undoBar.UndoCommand.Execute(null);
+
+        Assert.Equal(record, Assert.Single(history.Records));
+        Assert.Equal([1, 2, 3], File.ReadAllBytes(audioPath));
+        Assert.False(undoBar.IsVisible);
+        Assert.Equal(record.Id, sut.OpenRow?.Record.Id);
+    }
+
+    [Fact]
+    public void ReadingPane_FollowsTheOpenEntry_AndMovesOnWhenItIsDeleted()
+    {
+        var history = CreateHistoryService();
+        history.AddRecord(CreateRecord("older") with { Timestamp = DateTime.UtcNow.AddMinutes(-5) });
+        history.AddRecord(CreateRecord("newer"));
+        var sut = CreateViewModel(history, CreateDictionaryService(), postToUi: action => action());
+        Assert.False(sut.HasOpenRow);
+
+        sut.OpenNewestIfNoneOpen();
+        Assert.Equal("newer", sut.OpenRow!.Record.FinalText);
+
+        var older = sut.Groups.SelectMany(group => group.Entries).Single(row => row.Record.FinalText == "older");
+        older.OpenCommand.Execute(null);
+        Assert.Same(older, sut.OpenRow);
+        Assert.Single(sut.Groups.SelectMany(group => group.Entries), row => row.IsExpanded);
+
+        older.DeleteCommand.Execute(null);
+        Assert.Equal("newer", sut.OpenRow?.Record.FinalText);
+        sut.OpenRow!.DeleteCommand.Execute(null);
+        Assert.Null(sut.OpenRow);
+    }
+
+    [Fact]
     public void RevealRecord_KeepsTheOpenEntrysUnsavedEdit()
     {
         var history = CreateHistoryService();
@@ -875,7 +966,7 @@ public sealed class HistorySectionViewModelTests : IDisposable
         history.AddRecord(record);
         var sut = CreateViewModel(history, CreateDictionaryService());
         var row = Assert.Single(Assert.Single(sut.Groups).Entries);
-        row.ToggleExpandCommand.Execute(null);
+        row.OpenCommand.Execute(null);
         row.StartEditCommand.Execute(null);
         row.EditText = "unsaved";
 
@@ -1024,10 +1115,10 @@ public sealed class HistorySectionViewModelTests : IDisposable
         var dictationNavigated = false;
         var fileNavigated = false;
 
-        sut.NavigateToDictationAction = () => dictationNavigated = true;
+        sut.StartDictationAction = () => dictationNavigated = true;
         sut.NavigateToFileTranscriptionAction = () => fileNavigated = true;
 
-        sut.GoToDictationCommand.Execute(null);
+        sut.StartDictationCommand.Execute(null);
         Assert.True(dictationNavigated);
 
         sut.GoToFileTranscriptionCommand.Execute(null);
@@ -1071,7 +1162,10 @@ public sealed class HistorySectionViewModelTests : IDisposable
         Func<string, CancellationToken, Task<TranscriptionRecord>>? retry = null,
         SpeechFeedbackService? speech = null,
         Func<TranscriptionRecord, CancellationToken, Task<CleanupResult>>? cleanAgain = null,
-        Action<Action>? postToUi = null
+        Action<Action>? postToUi = null,
+        UndoBarViewModel? undoBar = null,
+        IProfileService? profiles = null,
+        Func<string, string, CancellationToken, Task<TextProcessingResult>>? tryProfile = null
     ) =>
         new(
             history,
@@ -1089,7 +1183,10 @@ public sealed class HistorySectionViewModelTests : IDisposable
             retry,
             speech,
             cleanAgain,
-            postToUi
+            postToUi,
+            undoBar,
+            profiles,
+            tryProfile
         );
 #pragma warning restore SYSLIB0050
 

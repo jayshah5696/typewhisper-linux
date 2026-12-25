@@ -1,35 +1,21 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:TypeWhisper.Linux.ViewModels.Sections"
+             xmlns:icons="using:FluentIcons.Avalonia"
              xmlns:models="using:TypeWhisper.Core.Models"
              xmlns:loc="using:TypeWhisper.Linux.Services.Localization"
              x:Class="TypeWhisper.Linux.Views.Sections.SnippetsSection"
              x:DataType="vm:SnippetsSectionViewModel">
     <UserControl.Styles>
-        <Style Selector="Border.panel">
-            <Setter Property="Background" Value="{DynamicResource TwSurfaceBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource TwBorderSubtleBrush}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="14" />
-        </Style>
-        <Style Selector="Border.badge">
-            <Setter Property="Background" Value="{DynamicResource TwSurfaceRaisedBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource TwBorderBrush}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="999" />
-            <Setter Property="Padding" Value="8,3" />
-            <Setter Property="Margin" Value="0,0,6,0" />
-        </Style>
         <Style Selector="Button.toolbar-button">
-            <Setter Property="Padding" Value="14,10" />
-            <Setter Property="MinWidth" Value="88" />
-            <Setter Property="MinHeight" Value="44" />
+            <Setter Property="MinWidth" Value="80" />
             <Setter Property="HorizontalContentAlignment" Value="Center" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
         </Style>
     </UserControl.Styles>
 
-    <Grid Margin="28"
+    <Grid Margin="28,10,28,28"
+                    MaxWidth="{DynamicResource TwPageMaxWidth}"
           RowDefinitions="Auto,Auto,*">
         <Border Grid.Row="0"
                 Classes="panel"
@@ -38,34 +24,30 @@
             <Grid ColumnDefinitions="*,Auto,Auto,Auto"
                   ColumnSpacing="8">
                 <StackPanel Margin="0,0,18,0">
-                    <TextBlock Text="{loc:Str Snippets.Title}"
-                               FontSize="16"
-                               FontWeight="SemiBold"
-                               Margin="0,0,0,4" />
                     <TextBlock Text="{Binding SummaryText}"
-                               FontSize="12"
+                               FontSize="{DynamicResource TwFontCaption}"
                                Foreground="{DynamicResource TwTextSecondaryBrush}"
                                Margin="0,0,0,4" />
                     <TextBlock
                         Text="{loc:Str Snippets.PlaceholdersHint}"
-                        FontSize="11.5"
+                        FontSize="{DynamicResource TwFontCaption}"
                         Foreground="{DynamicResource TwTextSecondaryBrush}"
                         TextWrapping="Wrap"
                         Margin="0,0,0,4" />
                     <TextBlock Text="{loc:Str Snippets.EditHint}"
-                               FontSize="11.5"
+                               FontSize="{DynamicResource TwFontCaption}"
                                Foreground="{DynamicResource TwTextSecondaryBrush}"
                                TextWrapping="Wrap" />
 
                     <Border Background="{DynamicResource TwErrorSubtleBrush}"
                             BorderBrush="{DynamicResource TwErrorBorderBrush}"
                             BorderThickness="1"
-                            CornerRadius="8"
+                            CornerRadius="6"
                             Padding="10"
                             Margin="0,10,0,0"
                             IsVisible="{Binding HasError}">
                         <TextBlock Text="{Binding ErrorText}"
-                                   FontSize="12"
+                                   FontSize="{DynamicResource TwFontCaption}"
                                    TextWrapping="Wrap"
                                    Foreground="{DynamicResource TwErrorTextBrush}" />
                     </Border>
@@ -80,12 +62,9 @@
                         Content="{loc:Str Common.Export}"
                         Click="OnExport" />
                 <Button Grid.Column="3"
-                        Classes="toolbar-button"
+                        Classes="toolbar-button accent"
                         Content="{loc:Str Common.New}"
-                        Command="{Binding BeginCreateCommand}"
-                        Background="{DynamicResource TwAccentBrush}"
-                        BorderBrush="{DynamicResource TwAccentBrush}"
-                        Foreground="{DynamicResource TwOnAccentBrush}" />
+                        Command="{Binding BeginCreateCommand}" />
             </Grid>
         </Border>
 
@@ -97,7 +76,7 @@
             <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto">
                 <TextBlock Grid.Row="0"
                            Text="{Binding EditorTitle}"
-                           FontSize="14"
+                           FontSize="{DynamicResource TwFontTitle}"
                            FontWeight="SemiBold"
                            Margin="0,0,0,12" />
 
@@ -147,11 +126,8 @@
                                 HorizontalAlignment="Right">
                         <Button Content="{Binding EditorSaveText}"
                                 Command="{Binding SaveSnippetCommand}"
-                                Background="{DynamicResource TwAccentBrush}"
-                                BorderBrush="{DynamicResource TwAccentBrush}"
-                                Foreground="{DynamicResource TwOnAccentBrush}"
                                 MinWidth="118"
-                                Padding="14,8" />
+                                Padding="14,8" Classes="accent" />
                         <Button Content="{loc:Str Common.Cancel}"
                                 Command="{Binding CancelEditCommand}"
                                 MinWidth="82"
@@ -163,17 +139,17 @@
                         Background="{DynamicResource TwSurfaceSunkenBrush}"
                         BorderBrush="{DynamicResource TwBorderBrush}"
                         BorderThickness="1"
-                        CornerRadius="8"
+                        CornerRadius="6"
                         Padding="10"
                         Margin="0,12,0,0"
                         IsVisible="{Binding ShowPreview}">
                     <StackPanel Spacing="5">
                         <TextBlock Text="{loc:Str Snippets.Preview}"
-                                   FontSize="11"
+                                   FontSize="{DynamicResource TwFontCaption}"
                                    FontWeight="SemiBold"
                                    Foreground="{DynamicResource TwTextSecondaryBrush}" />
                         <TextBlock Text="{Binding PreviewText}"
-                                   FontSize="12.5"
+                                   FontSize="{DynamicResource TwFontBody}"
                                    TextWrapping="Wrap"
                                    Foreground="{DynamicResource TwAccentSubtleTextBrush}" />
                     </StackPanel>
@@ -183,12 +159,12 @@
                         Background="{DynamicResource TwWarningSubtleBrush}"
                         BorderBrush="{DynamicResource TwWarningBorderBrush}"
                         BorderThickness="1"
-                        CornerRadius="8"
+                        CornerRadius="6"
                         Padding="10"
                         Margin="0,10,0,0"
                         IsVisible="{Binding HasConflictWarning}">
                     <TextBlock Text="{Binding ConflictWarningText}"
-                               FontSize="12"
+                               FontSize="{DynamicResource TwFontCaption}"
                                TextWrapping="Wrap"
                                Foreground="{DynamicResource TwWarningTextBrush}" />
                 </Border>
@@ -206,7 +182,7 @@
                           ColumnSpacing="10">
                         <TextBlock Grid.Column="0"
                                    Text="{loc:Str Snippets.TagFilter}"
-                                   FontSize="12"
+                                   FontSize="{DynamicResource TwFontCaption}"
                                    Foreground="{DynamicResource TwTextSecondaryBrush}"
                                    VerticalAlignment="Center" />
                         <ComboBox Grid.Column="1"
@@ -228,34 +204,14 @@
                 </Border>
 
                 <Grid Grid.Row="1">
-                    <StackPanel HorizontalAlignment="Center"
-                                VerticalAlignment="Center"
-                                MaxWidth="420"
-                                IsVisible="{Binding ShowEmptyState}">
-                        <TextBlock Text="♪"
-                                   FontSize="38"
-                                   Foreground="{DynamicResource TwTextSecondaryBrush}"
-                                   HorizontalAlignment="Center"
-                                   Margin="0,0,0,12" />
-                        <TextBlock Text="{loc:Str Snippets.EmptyTitle}"
-                                   FontSize="16"
-                                   FontWeight="SemiBold"
-                                   HorizontalAlignment="Center"
-                                   Margin="0,0,0,8" />
-                        <TextBlock
-                            Text="{loc:Str Snippets.EmptySubtitle}"
-                            FontSize="12.5"
-                            Foreground="{DynamicResource TwTextSecondaryBrush}"
-                            TextAlignment="Center"
-                            TextWrapping="Wrap"
-                            Margin="0,0,0,18" />
+                    <StackPanel Classes="empty-state" IsVisible="{Binding ShowEmptyState}">
+                        <icons:SymbolIcon Symbol="TextQuote" FontSize="28" HorizontalAlignment="Center"
+                                          Foreground="{DynamicResource TwTextTertiaryBrush}" />
+                        <TextBlock Classes="section-title" Text="{loc:Str Snippets.EmptyTitle}" />
+                        <TextBlock Text="{loc:Str Snippets.EmptySubtitle}" />
                         <Button Content="{loc:Str Snippets.CreateFirst}"
                                 Command="{Binding BeginCreateCommand}"
-                                HorizontalAlignment="Center"
-                                Padding="16,8"
-                                Background="{DynamicResource TwAccentBrush}"
-                                BorderBrush="{DynamicResource TwAccentBrush}"
-                                Foreground="{DynamicResource TwOnAccentBrush}" />
+                                Classes="accent" />
                     </StackPanel>
 
                     <ScrollViewer VerticalScrollBarVisibility="Auto"
@@ -273,47 +229,47 @@
                                                     Background="{DynamicResource TwAccentSubtleBrush}"
                                                     BorderBrush="{DynamicResource TwBorderAccentSubtleBrush}"
                                                     BorderThickness="1"
-                                                    CornerRadius="7"
+                                                    CornerRadius="6"
                                                     Padding="9,4"
                                                     VerticalAlignment="Top">
                                                 <TextBlock Text="{Binding Trigger}"
-                                                           FontSize="12"
+                                                           FontSize="{DynamicResource TwFontCaption}"
                                                            FontWeight="SemiBold"
                                                            Foreground="{DynamicResource TwAccentTextBrush}" />
                                             </Border>
 
                                             <TextBlock Grid.Column="1"
-                                                       Text="->"
-                                                       FontSize="12"
+                                                       Text="→"
+                                                       FontSize="{DynamicResource TwFontCaption}"
                                                        Foreground="{DynamicResource TwTextSecondaryBrush}"
                                                        Margin="0,4,0,0" />
 
                                             <StackPanel Grid.Column="2"
                                                         Margin="0,0,14,0">
                                                 <TextBlock Text="{Binding Replacement}"
-                                                           FontSize="13"
+                                                           FontSize="{DynamicResource TwFontBody}"
                                                            TextTrimming="CharacterEllipsis" />
                                                 <WrapPanel Margin="0,7,0,0">
                                                     <Border Classes="badge"
                                                             IsVisible="{Binding CaseSensitive}">
                                                         <TextBlock Text="Aa"
-                                                                   FontSize="10"
+                                                                   FontSize="{DynamicResource TwFontCaption}"
                                                                    Foreground="{DynamicResource TwTextPrimaryBrush}" />
                                                     </Border>
                                                     <Border Classes="badge">
                                                         <TextBlock Text="{Binding TriggerMode, Converter={x:Static loc:LocEnumConverter.Instance}, ConverterParameter=Snippets.TriggerMode}"
-                                                                   FontSize="10"
+                                                                   FontSize="{DynamicResource TwFontCaption}"
                                                                    Foreground="{DynamicResource TwTextPrimaryBrush}" />
                                                     </Border>
                                                     <Border Classes="badge">
                                                         <TextBlock Text="{Binding UsageCount, StringFormat='{}{0}x'}"
-                                                                   FontSize="10"
+                                                                   FontSize="{DynamicResource TwFontCaption}"
                                                                    Foreground="{DynamicResource TwTextPrimaryBrush}" />
                                                     </Border>
                                                     <Border Classes="badge"
                                                             IsVisible="{Binding Tags, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
                                                         <TextBlock Text="{Binding Tags}"
-                                                                   FontSize="10"
+                                                                   FontSize="{DynamicResource TwFontCaption}"
                                                                    Foreground="{DynamicResource TwTextPrimaryBrush}" />
                                                     </Border>
                                                 </WrapPanel>

@@ -211,7 +211,7 @@ public sealed class YdotoolSetupHelperTests
         Assert.Equal(foreignContent, File.ReadAllText(env.ModulesLoadPath));
         Assert.False(File.Exists(env.UdevRulePath));
         Assert.Contains(env.ModulesLoadPath, result.Message);
-        Assert.Contains("move or rename", result.Detail);
+        Assert.Contains("rename it", result.Detail);
     }
 
     [Fact]
@@ -235,7 +235,7 @@ public sealed class YdotoolSetupHelperTests
         Assert.Equal(foreignModulesContent, File.ReadAllText(env.ModulesLoadPath));
         Assert.Equal(foreignRuleContent, File.ReadAllText(env.UdevRulePath));
         Assert.Contains(env.UdevRulePath, result.Message);
-        Assert.Contains("move or rename", result.Detail);
+        Assert.Contains("rename it", result.Detail);
     }
 
     [Fact]

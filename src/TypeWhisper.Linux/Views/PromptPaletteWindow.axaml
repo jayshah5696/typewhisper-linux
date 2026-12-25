@@ -1,113 +1,102 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:models="using:TypeWhisper.Core.Models"
         xmlns:loc="using:TypeWhisper.Linux.Services.Localization"
-        mc:Ignorable="d"
         x:Class="TypeWhisper.Linux.Views.PromptPaletteWindow"
         x:DataType="models:PromptAction"
         Title="{loc:Str PromptPalette.Title}"
-        Width="400"
-        Height="400"
-        MinWidth="400"
-        MinHeight="400"
+        Width="520"
+        Height="460"
         WindowStartupLocation="CenterScreen"
+        WindowDecorations="None"
         Topmost="True"
         ShowInTaskbar="False"
-        CanResize="False">
-    <Grid RowDefinitions="Auto,*,Auto" Margin="10">
-        <TextBox Grid.Row="0"
-                 x:Name="SearchBox"
-                 PlaceholderText="{loc:Str PromptPalette.SearchPlaceholder}"
-                 TextChanged="SearchBox_OnTextChanged"
-                 KeyDown="SearchBox_OnKeyDown" />
+        CanResize="False"
+        Background="Transparent">
+    <Border CornerRadius="10"
+            Background="{DynamicResource TwPaletteBackgroundBrush}"
+            BorderBrush="{DynamicResource TwBorderStrongBrush}"
+            BorderThickness="1"
+            Padding="14">
+        <Grid RowDefinitions="Auto,Auto,*,Auto">
+            <!-- The selected text the prompt will work on. -->
+            <Border Margin="0,0,0,10"
+                    Padding="10,8"
+                    CornerRadius="6"
+                    Background="{DynamicResource TwSurfaceRaisedBrush}">
+                <TextBlock x:Name="SourcePreviewText"
+                           TextWrapping="Wrap"
+                           MaxLines="2"
+                           TextTrimming="CharacterEllipsis"
+                           FontSize="{DynamicResource TwFontCaption}"
+                           Foreground="{DynamicResource TwTextSecondaryBrush}" />
+            </Border>
 
-        <!-- Overlaid below the search box (top margin ≈ search box height)
-             to show a snippet of the selected text that will be processed.
-             Hidden until SourceText is set by the caller. -->
-        <Border Grid.Row="0"
-                x:Name="SourcePreviewBorder"
-                Margin="0,44,0,6"
-                Padding="10,6"
-                CornerRadius="6"
-                Background="{DynamicResource ControlFillColorSecondaryBrush}"
-                IsVisible="False">
-            <TextBlock x:Name="SourcePreviewText"
-                       TextWrapping="Wrap"
-                       MaxHeight="36"
-                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-        </Border>
+            <TextBox Grid.Row="1"
+                     x:Name="SearchBox"
+                     PlaceholderText="{loc:Str PromptPalette.SearchPlaceholder}"
+                     AutomationProperties.Name="{loc:Str PromptPalette.SearchPlaceholder}"
+                     TextChanged="SearchBox_OnTextChanged"
+                     KeyDown="SearchBox_OnKeyDown" />
 
-        <Border Grid.Row="1"
-                Margin="0,8,0,0"
-                CornerRadius="8"
-                BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
-                BorderThickness="1">
-            <ListBox x:Name="ActionListBox"
+            <ListBox Grid.Row="2"
+                     x:Name="ActionListBox"
+                     Margin="0,10,0,0"
+                     Background="Transparent"
+                     AutomationProperties.Name="{loc:Str PromptPalette.Title}"
                      SelectionChanged="ActionListBox_OnSelectionChanged"
                      DoubleTapped="ActionListBox_OnDoubleTapped">
                 <ListBox.Styles>
                     <Style Selector="ListBoxItem" x:DataType="models:PromptAction">
                         <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
+                        <Setter Property="Padding" Value="8,7" />
                     </Style>
                 </ListBox.Styles>
                 <ListBox.ItemTemplate>
                     <DataTemplate x:DataType="models:PromptAction">
-                        <Grid Margin="0,2" ColumnDefinitions="32,*">
-                            <TextBlock Grid.Column="0"
-                                       Text="{Binding Icon}"
-                                       FontSize="16"
+                        <Grid ColumnDefinitions="32,*">
+                            <TextBlock Text="{Binding Icon}"
+                                       FontSize="{DynamicResource TwFontTitle}"
                                        HorizontalAlignment="Center"
                                        VerticalAlignment="Center" />
                             <TextBlock Grid.Column="1"
                                        Text="{Binding Name}"
-                                       FontWeight="SemiBold"
+                                       TextTrimming="CharacterEllipsis"
                                        VerticalAlignment="Center" />
                         </Grid>
                     </DataTemplate>
                 </ListBox.ItemTemplate>
             </ListBox>
-        </Border>
 
-        <TextBlock Grid.Row="1"
-                   x:Name="EmptyText"
-                   Text="{loc:Str PromptPalette.NoActions}"
-                   HorizontalAlignment="Center"
-                   VerticalAlignment="Center"
-                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                   IsVisible="False" />
-
-        <!-- Streamed LLM result. Declared after the list so it renders on top and
-             covers it while the picked action runs. Hidden until BeginRunning. -->
-        <Border Grid.Row="1"
-                x:Name="ResultBorder"
-                Margin="0,8,0,0"
-                Padding="10,8"
-                CornerRadius="8"
-                Background="{DynamicResource ControlFillColorSecondaryBrush}"
-                BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
-                BorderThickness="1"
-                IsVisible="False">
-            <ScrollViewer x:Name="ResultScrollViewer"
-                          VerticalScrollBarVisibility="Auto"
+            <!-- The result, first as it streams in and then for review. -->
+            <ScrollViewer Grid.Row="2"
+                          x:Name="ResultScrollViewer"
+                          Margin="0,10,0,0"
+                          IsVisible="False"
                           HorizontalScrollBarVisibility="Disabled">
-                <TextBlock x:Name="ResultText"
-                           TextWrapping="Wrap"
-                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                <SelectableTextBlock x:Name="ResultText"
+                                     TextWrapping="Wrap"
+                                     Margin="4,0,12,0"
+                                     Foreground="{DynamicResource TwTextPrimaryBrush}" />
             </ScrollViewer>
-        </Border>
 
-        <Border Grid.Row="2"
-                x:Name="StatusBorder"
-                Margin="0,8,0,0"
-                Padding="10,6"
-                CornerRadius="6"
-                Background="{DynamicResource ControlFillColorSecondaryBrush}"
-                IsVisible="False">
-            <TextBlock x:Name="StatusText"
-                       HorizontalAlignment="Center"
-                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-        </Border>
-    </Grid>
+            <TextBlock Grid.Row="3"
+                       x:Name="StatusText"
+                       Classes="row-hint"
+                       Margin="4,10,0,0"
+                       Text="{loc:Str PromptPalette.KeysHint}" />
+
+            <WrapPanel Grid.Row="3"
+                       x:Name="ReviewButtons"
+                       Margin="0,10,0,0"
+                       ItemSpacing="8"
+                       LineSpacing="6"
+                       HorizontalAlignment="Right"
+                       IsVisible="False">
+                <Button Content="{loc:Str Common.Cancel}" Click="Cancel_Click" />
+                <Button Content="{loc:Str Common.Copy}" Click="Copy_Click" />
+                <Button x:Name="ReplaceButton" Classes="accent" Content="{loc:Str PromptPalette.Replace}" Click="Replace_Click" />
+            </WrapPanel>
+        </Grid>
+    </Border>
 </Window>

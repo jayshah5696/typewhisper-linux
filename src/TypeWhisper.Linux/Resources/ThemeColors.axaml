@@ -1,5 +1,5 @@
 <!-- App palette for the Light and Dark theme variants. Views reference these keys with
-     DynamicResource so a theme change applies to open windows without a restart.
+     dynamic resource so a theme change applies to open windows without a restart.
      The dictation overlay and learned-correction toast stay Dark in every theme and keep
      their own colors. -->
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
@@ -28,12 +28,12 @@
             <SolidColorBrush x:Key="TwTextStrongBrush" Color="#F2F6FA" />
             <SolidColorBrush x:Key="TwTextPrimaryBrush" Color="#D6DEE9" />
             <SolidColorBrush x:Key="TwTextBodyBrush" Color="#C6D2E0" />
-            <SolidColorBrush x:Key="TwTextMutedBrush" Color="#9BAABC" />
-            <SolidColorBrush x:Key="TwTextSecondaryBrush" Color="#8A9AAE" />
-            <SolidColorBrush x:Key="TwTextTertiaryBrush" Color="#7D8796" />
+            <SolidColorBrush x:Key="TwTextMutedBrush" Color="#A6B4C5" />
+            <SolidColorBrush x:Key="TwTextSecondaryBrush" Color="#98A7BA" />
+            <SolidColorBrush x:Key="TwTextTertiaryBrush" Color="#8994A3" />
             <SolidColorBrush x:Key="TwTextDisabledBrush" Color="#566273" />
 
-            <SolidColorBrush x:Key="TwAccentBrush" Color="#1593F5" />
+            <SolidColorBrush x:Key="TwAccentBrush" Color="#0F72C8" />
             <SolidColorBrush x:Key="TwOnAccentBrush" Color="#FFFFFF" />
             <SolidColorBrush x:Key="TwAccentForegroundBrush" Color="#1593F5" />
             <SolidColorBrush x:Key="TwAccentTextBrush" Color="#8FC0FF" />
@@ -106,7 +106,7 @@
             <SolidColorBrush x:Key="TwTextBodyBrush" Color="#2F3B48" />
             <SolidColorBrush x:Key="TwTextMutedBrush" Color="#4F5B69" />
             <SolidColorBrush x:Key="TwTextSecondaryBrush" Color="#5A6676" />
-            <SolidColorBrush x:Key="TwTextTertiaryBrush" Color="#6B7684" />
+            <SolidColorBrush x:Key="TwTextTertiaryBrush" Color="#616C7A" />
             <SolidColorBrush x:Key="TwTextDisabledBrush" Color="#8A94A0" />
 
             <SolidColorBrush x:Key="TwAccentBrush" Color="#0F72C8" />

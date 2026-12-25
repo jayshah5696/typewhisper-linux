@@ -313,6 +313,8 @@ public class App : Application
             var dictation = services.GetRequiredService<DictationOrchestrator>();
             dictation.Initialize();
             tray.DictationToggleRequested += (_, _) => _ = dictation.ToggleAsync();
+            services.GetRequiredService<OverlayCoordinator>().PresentationChanged += (_, e) =>
+                tray.ShowActivity(TrayIconService.ActivityOf(e.State));
             BootTrace.Stage("dictation.Initialize");
 
             var sessionResults = services.GetRequiredService<DictationSessionResultStore>();
@@ -446,6 +448,8 @@ public class App : Application
             // instead. No-op on desktop environments, which keep the overlay.
             services.GetRequiredService<RecordingNotificationService>().Initialize();
             BootTrace.Stage("recordingNotification.Initialize");
+
+            FireAndForget(EnableMotionAsync(services.GetRequiredService<MotionPreference>(), main));
 
             var errorLog = services.GetRequiredService<IErrorLogService>();
             var promptActions = services.GetRequiredService<IPromptActionService>();
@@ -738,13 +742,7 @@ public class App : Application
             // seconds; the shortcut backend raises this on its key-reader thread,
             // which must stay free for the remaining shortcuts (including Cancel).
             hotkey.ReadLastTranscriptionRequested += (_, _) => _ = Task.Run(readback.Toggle);
-            readback.FeedbackRequested += (message, isError) =>
-                RouteRecentTranscriptionFeedback(
-                    dictation.TryPublishTransientFeedback,
-                    errorLog,
-                    message,
-                    isError
-                );
+            readback.FeedbackRequested += (message, isError) => dictation.TryPublishTransientFeedback(message, isError);
             hotkey.TransformSelectionRequested += (_, _) => _ = transformSelection.ToggleAsync();
 
             if (Program.StartMinimized)
@@ -821,6 +819,14 @@ public class App : Application
         BootTrace.Stage("OnFrameworkInitializationCompleted end (about to call base)");
         base.OnFrameworkInitializationCompleted();
         BootTrace.Stage("base.OnFrameworkInitializationCompleted returned");
+    }
+
+    private static async Task EnableMotionAsync(MotionPreference preference, MainWindow main)
+    {
+        if (await preference.AllowsMotionAsync())
+        {
+            main.EnableMotion();
+        }
     }
 
     internal sealed record DynamicHotkeyRejectionTransition(

@@ -6,6 +6,7 @@
         xmlns:loc="using:TypeWhisper.Linux.Services.Localization"
         xmlns:vm="using:TypeWhisper.Linux.ViewModels"
         xmlns:icons="using:FluentIcons.Avalonia"
+        xmlns:controls="using:TypeWhisper.Linux.Controls"
         mc:Ignorable="d"
         x:Class="TypeWhisper.Linux.Views.DictationOverlayWindow"
         x:DataType="vm:DictationOverlayViewModel"
@@ -19,7 +20,27 @@
         CanResize="False"
         Focusable="False"
         SizeToContent="WidthAndHeight">
+    <Window.Resources>
+        <DataTemplate x:Key="OverlayChoiceTemplate" x:DataType="vm:OverlayChoice">
+            <Button Classes="overlay-action choice" HorizontalAlignment="Stretch"
+                    Command="{Binding #OverlayRoot.((vm:DictationOverlayViewModel)DataContext).ChooseCommand}"
+                    CommandParameter="{Binding}" AutomationProperties.Name="{Binding Name}">
+                <DockPanel HorizontalSpacing="8">
+                    <icons:SymbolIcon DockPanel.Dock="Right" Symbol="Checkmark" FontSize="14" IsVisible="{Binding IsCurrent}" />
+                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                </DockPanel>
+            </Button>
+        </DataTemplate>
+    </Window.Resources>
     <Window.Styles>
+        <Style Selector="TextBlock.overlay-text">
+            <Setter Property="Foreground" Value="White" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="TextBlock.overlay-text.quiet">
+            <Setter Property="Foreground" Value="#B3FFFFFF" />
+        </Style>
         <Style Selector="Button.overlay-action">
             <Setter Property="Focusable" Value="False" />
             <Setter Property="Foreground" Value="White" />
@@ -35,6 +56,30 @@
         <Style Selector="Button.overlay-action:pointerover /template/ ContentPresenter">
             <Setter Property="Background" Value="#484848" />
         </Style>
+        <Style Selector="Button.overlay-action:disabled /template/ ContentPresenter">
+            <Setter Property="Background" Value="#262626" />
+            <Setter Property="Foreground" Value="#B3FFFFFF" />
+        </Style>
+        <Style Selector="Button.overlay-action.round">
+            <Setter Property="Width" Value="26" />
+            <Setter Property="Height" Value="26" />
+            <Setter Property="MinWidth" Value="26" />
+            <Setter Property="MinHeight" Value="26" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="Button.overlay-action.chip">
+            <Setter Property="MinHeight" Value="24" />
+            <Setter Property="Padding" Value="10,2" />
+            <Setter Property="FontSize" Value="12" />
+        </Style>
+        <Style Selector="Button.overlay-action.choice">
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Padding" Value="10,4" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        </Style>
         <Style Selector="Path.finishing-spinner.active">
             <Style.Animations>
                 <Animation Duration="0:0:1" IterationCount="Infinite">
@@ -48,7 +93,7 @@
          haze on NVIDIA + XWayland (the compositor mis-composites the window's
          clear pixels), so the window hugs the pill exactly. The overlay is
          already inset from the screen edge by PositionOverlay. -->
-    <Grid Cursor="SizeAll" IsVisible="{Binding HasVisibleContent}">
+    <Grid x:Name="OverlayRoot" Cursor="SizeAll" IsVisible="{Binding HasVisibleContent}">
         <Border Background="#F0181818" CornerRadius="20" Padding="4"
                 IsVisible="{Binding ShowLauncher}">
             <Grid>
@@ -85,58 +130,102 @@
                        TextWrapping="Wrap" MaxWidth="200" IsVisible="{Binding IsDockPreviewVisible}" />
             </Grid>
         </Border>
+        <!-- No BorderBrush: the translucent-white 1px stroke reads as jagged
+             white on the rounded caps under NVIDIA + XWayland, where the
+             anti-aliased curved edge is mis-composited. The dark fill alone
+             gives a clean pill. -->
         <Border Background="#F0181818" CornerRadius="18" Padding="7,5"
-                IsVisible="{Binding ShowCompactWorkflow}">
-            <StackPanel Spacing="4">
-            <StackPanel Orientation="{Binding ControlOrientation}" Spacing="6"
-                        HorizontalAlignment="Center" VerticalAlignment="Center">
-                <StackPanel Orientation="{Binding ControlOrientation}" Spacing="5"
-                            HorizontalAlignment="Center" VerticalAlignment="Center"
-                            IsVisible="{Binding ShowRecordingControls}">
-                    <StackPanel Orientation="Horizontal" Spacing="2" Height="18"
-                                HorizontalAlignment="Center" VerticalAlignment="Center">
-                        <Border Width="3" Height="{Binding WaveformBar0Height}" Background="#1593F5" CornerRadius="2" VerticalAlignment="Center" />
-                        <Border Width="3" Height="{Binding WaveformBar1Height}" Background="#1593F5" CornerRadius="2" VerticalAlignment="Center" />
-                        <Border Width="3" Height="{Binding WaveformBar2Height}" Background="#1593F5" CornerRadius="2" VerticalAlignment="Center" />
-                        <Border Width="3" Height="{Binding WaveformBar3Height}" Background="#1593F5" CornerRadius="2" VerticalAlignment="Center" />
-                        <Border Width="3" Height="{Binding WaveformBar4Height}" Background="#1593F5" CornerRadius="2" VerticalAlignment="Center" />
+                IsVisible="{Binding ShowWorkflow}">
+            <StackPanel Spacing="6" Width="{Binding PanelWidth}">
+                <DockPanel HorizontalSpacing="6" VerticalSpacing="6">
+                    <StackPanel DockPanel.Dock="{Binding ControlsDock}"
+                                Orientation="{Binding PanelOrientation}" Spacing="6"
+                                HorizontalAlignment="Center" VerticalAlignment="Center"
+                                IsVisible="{Binding ShowCancel}">
+                        <Button Classes="overlay-action round" IsVisible="{Binding ShowRecordingControls}"
+                                Command="{Binding StopDictationCommand}"
+                                AutomationProperties.Name="{loc:Str Overlay.StopDictation}">
+                            <Border Width="9" Height="9" CornerRadius="2" Background="White" />
+                        </Button>
+                        <Button Classes="overlay-action round" Command="{Binding CancelDictationCommand}"
+                                AutomationProperties.Name="{loc:Str Common.Cancel}">
+                            <Path Width="12" Height="12" Stretch="Uniform" Stroke="White" StrokeThickness="1.6"
+                                  HorizontalAlignment="Center" VerticalAlignment="Center" Data="M 2,2 L 10,10 M 10,2 L 2,10" />
+                        </Button>
                     </StackPanel>
-                    <TextBlock Text="{Binding RecordingTimerText}" FontSize="10" Foreground="White"
-                               HorizontalAlignment="Center" VerticalAlignment="Center" />
-                </StackPanel>
-                <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center"
-                            VerticalAlignment="Center" IsVisible="{Binding ShowProcessingControls}"
-                            AutomationProperties.Name="{loc:Str Overlay.Finishing}">
-                    <Path Width="14" Height="14" Stretch="Uniform" Stroke="#1593F5" StrokeThickness="3"
-                          Data="M 12,2 A 10,10 0 1 1 2,12" RenderTransformOrigin="50%,50%"
-                          Classes="finishing-spinner" Classes.active="{Binding ShowProcessingControls}">
-                        <Path.RenderTransform><RotateTransform /></Path.RenderTransform>
-                    </Path>
-                    <TextBlock Text="{loc:Str Overlay.Finishing}" FontSize="12" Foreground="White"
-                               IsVisible="{Binding !IsSideDock}" />
-                </StackPanel>
-                <StackPanel Orientation="{Binding ControlOrientation}" Spacing="6"
-                            HorizontalAlignment="Center" VerticalAlignment="Center">
-                    <Button Classes="overlay-action" Width="26" Height="26"
-                            MinWidth="26" MinHeight="26" Padding="0" HorizontalAlignment="Center"
-                            IsVisible="{Binding ShowRecordingControls}" Command="{Binding StopDictationCommand}"
-                            AutomationProperties.Name="{loc:Str Overlay.StopDictation}">
-                        <Border Width="9" Height="9" CornerRadius="2" Background="White" />
+                    <Panel>
+                        <StackPanel Orientation="{Binding PanelOrientation}" Spacing="6"
+                                    HorizontalAlignment="{Binding RecordingAlignment}" VerticalAlignment="Center"
+                                    IsVisible="{Binding IsRecording}">
+                            <controls:Waveform Width="{Binding WaveformWidth}" Height="20" Margin="4,0,0,0" Levels="{Binding Levels}"
+                                               Foreground="#1593F5" HorizontalAlignment="Center" />
+                            <TextBlock Classes="overlay-text" Text="{Binding RecordingTimerText}" FontSize="11"
+                                       FontFeatures="+tnum" HorizontalAlignment="Center" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="8" Margin="4,0"
+                                    HorizontalAlignment="Left" VerticalAlignment="Center"
+                                    IsVisible="{Binding ShowProgress}"
+                                    AutomationProperties.Name="{Binding StatusText}">
+                            <Path Width="14" Height="14" Stretch="Uniform" Stroke="#1593F5" StrokeThickness="3"
+                                  Data="M 12,2 A 10,10 0 1 1 2,12" RenderTransformOrigin="50%,50%"
+                                  Classes="finishing-spinner" Classes.active="{Binding ShowProgress}">
+                                <Path.RenderTransform><RotateTransform /></Path.RenderTransform>
+                            </Path>
+                            <TextBlock Classes="overlay-text" Text="{Binding StatusText}" MaxWidth="240"
+                                       TextTrimming="CharacterEllipsis" IsVisible="{Binding ShowProgressText}" />
+                        </StackPanel>
+                    </Panel>
+                </DockPanel>
+
+                <!-- Which profile, language and app this dictation uses. -->
+                <DockPanel IsVisible="{Binding ShowContext}" Opacity="{Binding ContextOpacity}" HorizontalSpacing="8">
+                    <Button DockPanel.Dock="Left" Classes="overlay-action chip" Command="{Binding ToggleProfilesCommand}"
+                            IsVisible="{Binding HasProfiles}" IsEnabled="{Binding ShowRecordingControls}"
+                            AutomationProperties.Name="{Binding ChangeProfileLabel}">
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                            <TextBlock Text="{Binding ProfileLabel}" MaxWidth="130" TextTrimming="CharacterEllipsis" />
+                            <icons:SymbolIcon Symbol="ChevronDown" FontSize="12" VerticalAlignment="Center" />
+                        </StackPanel>
                     </Button>
-                    <Button Classes="overlay-action" Width="26" Height="26"
-                            MinWidth="26" MinHeight="26" Padding="0" HorizontalAlignment="Center"
-                            Command="{Binding CancelDictationCommand}" AutomationProperties.Name="{loc:Str Common.Cancel}">
-                        <Path Width="12" Height="12" Stretch="Uniform" Stroke="White" StrokeThickness="1.6"
-                              HorizontalAlignment="Center" VerticalAlignment="Center" Data="M 2,2 L 10,10 M 10,2 L 2,10" />
-                    </Button>
+                    <TextBlock DockPanel.Dock="Left" Classes="overlay-text" Text="{Binding LanguageLabel}"
+                               FontWeight="SemiBold" Margin="4,0,0,0" />
+                    <TextBlock Classes="overlay-text quiet" Text="{Binding ActiveAppName}"
+                               TextTrimming="CharacterEllipsis" />
+                </DockPanel>
+
+                <ItemsControl ItemsSource="{Binding ProfileChoices}" IsVisible="{Binding ProfileChoices.Count}"
+                              ItemTemplate="{StaticResource OverlayChoiceTemplate}" />
+
+                <StackPanel Spacing="6" IsVisible="{Binding ShowNoSound}">
+                    <TextBlock Classes="overlay-text" Text="{Binding NoSoundText}" Foreground="#FFD479"
+                               TextWrapping="Wrap" MaxWidth="320" Margin="4,0" />
+                    <Button Classes="overlay-action chip" Command="{Binding ToggleMicrophonesCommand}"
+                            Content="{loc:Str Overlay.ChangeMicrophone}" IsVisible="{Binding HasOtherMicrophones}" />
+                    <StackPanel Spacing="4" IsVisible="{Binding MicrophoneChoices.Count}">
+                        <TextBlock Classes="overlay-text quiet" Text="{loc:Str Overlay.RecordingRestarts}"
+                                   TextWrapping="Wrap" MaxWidth="320" Margin="4,0" />
+                        <ItemsControl ItemsSource="{Binding MicrophoneChoices}"
+                                      ItemTemplate="{StaticResource OverlayChoiceTemplate}" />
+                    </StackPanel>
                 </StackPanel>
-            </StackPanel>
-            <ScrollViewer x:Name="CompactPartialPreviewScrollViewer" MaxHeight="120"
-                          VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                          IsVisible="{Binding ShowInlinePartialText}">
-                <TextBlock Text="{Binding PartialText}" TextWrapping="Wrap" MaxWidth="340"
-                           FontSize="12" Foreground="#E6FFFFFF" />
-            </ScrollViewer>
+
+                <TextBlock Classes="overlay-text quiet" Text="{Binding StatusText}" TextWrapping="Wrap" MaxWidth="330"
+                           Margin="4,0,4,2" HorizontalAlignment="Left" IsVisible="{Binding ShowRecordingHint}" />
+
+                <!-- Words the engine may still change are dimmer. -->
+                <ScrollViewer x:Name="PartialPreviewScrollViewer" MaxHeight="120"
+                              VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                              IsVisible="{Binding ShowInlinePartialText}">
+                    <TextBlock Classes="overlay-text" TextWrapping="Wrap" MaxWidth="330" Margin="4,0,4,2"
+                               HorizontalAlignment="Left" FontSize="13" LineHeight="18"><Run Text="{Binding SettledText}" /><Run Text="{Binding TentativeText}" Foreground="#A6FFFFFF" /></TextBlock>
+                </ScrollViewer>
+
+                <ScrollViewer x:Name="LlmResponseScrollViewer" MaxHeight="120"
+                              VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                              IsVisible="{Binding LlmResponseText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                    <TextBlock Classes="overlay-text" Text="{Binding LlmResponseText}" TextWrapping="Wrap"
+                               MaxWidth="330" Margin="4,0,4,2" HorizontalAlignment="Left" FontSize="13" LineHeight="18" />
+                </ScrollViewer>
             </StackPanel>
         </Border>
         <Border Background="#F0181818" CornerRadius="12" Width="{Binding QuietWidth}" Height="{Binding QuietHeight}"
@@ -144,156 +233,27 @@
             <Path Width="14" Height="14" Stretch="Uniform" Stroke="#66E3A2" StrokeThickness="2"
                   Data="M 2,8 L 6,12 L 14,3" />
         </Border>
-        <!-- No BorderBrush: the translucent-white 1px stroke reads as jagged
-             white on the rounded caps under NVIDIA + XWayland, where the
-             anti-aliased curved edge is mis-composited. The dark fill alone
-             gives a clean pill. -->
-        <Border Background="#F0181818"
-                CornerRadius="22"
-                MinWidth="320"
-                Padding="14,10"
-                IsVisible="{Binding ShowLegacyWorkflow}">
-            <StackPanel Spacing="8">
-                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-                    <Border Width="{Binding IndicatorSize}"
-                            Height="{Binding IndicatorSize}"
-                            CornerRadius="999"
-                            Background="#1593F5"
-                            VerticalAlignment="Center"
-                            IsVisible="{Binding ShowLeftIndicator}" />
-
-                    <StackPanel Grid.Column="0"
-                                Orientation="Horizontal"
-                                Spacing="3"
-                                Height="18"
-                                VerticalAlignment="Center"
-                                IsVisible="{Binding ShowLeftWaveform}">
-                        <Border Width="4" Height="{Binding WaveformBar0Height}"
-                                CornerRadius="999" Background="#1593F5"
-                                VerticalAlignment="Bottom" />
-                        <Border Width="4" Height="{Binding WaveformBar1Height}"
-                                CornerRadius="999" Background="#1593F5"
-                                VerticalAlignment="Bottom" />
-                        <Border Width="4" Height="{Binding WaveformBar2Height}"
-                                CornerRadius="999" Background="#1593F5"
-                                VerticalAlignment="Bottom" />
-                        <Border Width="4" Height="{Binding WaveformBar3Height}"
-                                CornerRadius="999" Background="#1593F5"
-                                VerticalAlignment="Bottom" />
-                        <Border Width="4" Height="{Binding WaveformBar4Height}"
-                                CornerRadius="999" Background="#1593F5"
-                                VerticalAlignment="Bottom" />
-                    </StackPanel>
-
-                    <TextBlock Grid.Column="0"
-                               Text="{Binding LeftText}"
-                               VerticalAlignment="Center"
-                               FontSize="12"
-                               FontWeight="SemiBold"
-                               Foreground="#99FFFFFF"
-                               TextTrimming="CharacterEllipsis"
-                               MaxWidth="120"
-                               IsVisible="{Binding ShowLeftText}" />
-
-                    <TextBlock Grid.Column="1"
-                               Text="{Binding StatusText}"
-                               HorizontalAlignment="Center"
-                               VerticalAlignment="Center"
-                               TextTrimming="CharacterEllipsis"
-                               FontSize="13"
-                               FontWeight="SemiBold"
-                               Foreground="#CCFFFFFF" />
-
-                    <Border Grid.Column="2"
-                            Width="{Binding IndicatorSize}"
-                            Height="{Binding IndicatorSize}"
-                            CornerRadius="999"
-                            Background="#1593F5"
-                            VerticalAlignment="Center"
-                            IsVisible="{Binding ShowRightIndicator}" />
-
-                    <StackPanel Grid.Column="2"
-                                Orientation="Horizontal"
-                                Spacing="3"
-                                Height="18"
-                                VerticalAlignment="Center"
-                                IsVisible="{Binding ShowRightWaveform}">
-                        <Border Width="4" Height="{Binding WaveformBar0Height}"
-                                CornerRadius="999" Background="#1593F5"
-                                VerticalAlignment="Bottom" />
-                        <Border Width="4" Height="{Binding WaveformBar1Height}"
-                                CornerRadius="999" Background="#1593F5"
-                                VerticalAlignment="Bottom" />
-                        <Border Width="4" Height="{Binding WaveformBar2Height}"
-                                CornerRadius="999" Background="#1593F5"
-                                VerticalAlignment="Bottom" />
-                        <Border Width="4" Height="{Binding WaveformBar3Height}"
-                                CornerRadius="999" Background="#1593F5"
-                                VerticalAlignment="Bottom" />
-                        <Border Width="4" Height="{Binding WaveformBar4Height}"
-                                CornerRadius="999" Background="#1593F5"
-                                VerticalAlignment="Bottom" />
-                    </StackPanel>
-
-                    <TextBlock Grid.Column="2"
-                               Text="{Binding RightText}"
-                               VerticalAlignment="Center"
-                               FontSize="12"
-                               FontWeight="SemiBold"
-                               Foreground="#99FFFFFF"
-                               TextTrimming="CharacterEllipsis"
-                               MaxWidth="120"
-                               IsVisible="{Binding ShowRightText}" />
-                </Grid>
-
-                <ScrollViewer x:Name="PartialPreviewScrollViewer"
-                              MaxHeight="120"
-                              VerticalScrollBarVisibility="Auto"
-                              HorizontalScrollBarVisibility="Disabled"
-                              IsVisible="{Binding ShowInlinePartialText}">
-                    <TextBlock Text="{Binding PartialText}"
-                               TextWrapping="Wrap"
-                               MaxWidth="420"
-                               FontSize="12"
-                               Foreground="#E6FFFFFF" />
-                </ScrollViewer>
-
-                <ScrollViewer x:Name="LlmResponseScrollViewer"
-                              MaxHeight="120"
-                              VerticalScrollBarVisibility="Auto"
-                              HorizontalScrollBarVisibility="Disabled"
-                              IsVisible="{Binding LlmResponseText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-                    <TextBlock Text="{Binding LlmResponseText}"
-                               TextWrapping="Wrap"
-                               MaxWidth="420"
-                               FontSize="12"
-                               Foreground="#E6FFFFFF" />
-                </ScrollViewer>
-            </StackPanel>
-        </Border>
-
-        <Border Background="#F0181818"
-                CornerRadius="18"
-                Padding="14,7"
+        <Border Background="#F0181818" CornerRadius="18" Padding="14,8"
                 IsVisible="{Binding ShowDetailedFeedback}">
-            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
-                <TextBlock Text="{Binding FeedbackText}"
-                           Foreground="{Binding FeedbackForeground}"
-                           TextTrimming="CharacterEllipsis"
-                           HorizontalAlignment="Center"
-                           VerticalAlignment="Center"
-                           FontSize="11" MaxWidth="360" TextWrapping="Wrap" />
-                <Button Grid.Column="2" Padding="8,2" Cursor="Hand" Focusable="False"
-                        Command="{Binding CopyRecoveryCommand}" IsVisible="{Binding HasRecoveryText}"
-                        Content="{loc:Str Overlay.CopyText}" />
-                <Button x:Name="ActionResultButton"
-                        Grid.Column="1"
-                        Padding="8,2"
-                        Cursor="Hand"
-                        Command="{Binding OpenActionResultCommand}"
-                        Content="{loc:Str ActionResult.Open}"
-                        IsVisible="{Binding HasActionResultUrl}" />
-            </Grid>
+            <StackPanel Spacing="8">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <icons:SymbolIcon Symbol="{Binding FeedbackSymbol}" FontSize="16" Foreground="{Binding FeedbackForeground}"
+                                      VerticalAlignment="Top" />
+                    <TextBlock Classes="overlay-text" Text="{Binding FeedbackText}" TextWrapping="Wrap" MaxWidth="340" />
+                </StackPanel>
+                <WrapPanel ItemSpacing="6" LineSpacing="6" MaxWidth="364" IsVisible="{Binding HasFeedbackActions}">
+                    <Button Classes="overlay-action" Command="{Binding RetryRecordingCommand}"
+                            Content="{loc:Str Overlay.TryAgain}" IsVisible="{Binding HasRetry}" />
+                    <Button Classes="overlay-action" Command="{Binding UndoDeliveryCommand}"
+                            Content="{loc:Str Overlay.Undo}" IsVisible="{Binding HasUndo}" />
+                    <Button Classes="overlay-action" Command="{Binding UseOriginalTextCommand}"
+                            Content="{loc:Str Overlay.UseOriginal}" IsVisible="{Binding HasUseOriginal}" />
+                    <Button Classes="overlay-action" Command="{Binding CopyRecoveryCommand}"
+                            Content="{loc:Str Overlay.CopyText}" IsVisible="{Binding HasRecoveryText}" />
+                    <Button x:Name="ActionResultButton" Classes="overlay-action" Command="{Binding OpenActionResultCommand}"
+                            Content="{loc:Str ActionResult.Open}" IsVisible="{Binding HasActionResultUrl}" />
+                </WrapPanel>
+            </StackPanel>
         </Border>
     </Grid>
 </Window>

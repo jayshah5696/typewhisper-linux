@@ -62,6 +62,14 @@ def click(desktop: hidden_desktop.HiddenDesktop, name: str) -> None:
         raise AssertionError(f"Could not activate {name!r}")
 
 
+def clean_up_again(desktop: hidden_desktop.HiddenDesktop) -> None:
+    """The command sits in the entry's More actions menu, which closes after each use."""
+    if "Clean up again" not in hidden_desktop.all_names(desktop.accessibility()["tree"]):
+        click(desktop, "More actions")
+        wait_for(desktop, lambda names: "Clean up again" in names, "History entry actions")
+    click(desktop, "Clean up again")
+
+
 def checkpoint(desktop: hidden_desktop.HiddenDesktop, out: Path, name: str) -> None:
     isolated_app.write_json(out / f"{name}.json", desktop.accessibility()["tree"])
     desktop.screenshot(out / f"{name}.png")
@@ -125,6 +133,8 @@ def run(args: argparse.Namespace) -> dict:
             history_before = history.read_bytes()
             records = json.loads(history_before)
             checks["actual_history_saved"] = any(r["RawText"] == raw and r["FinalText"] == final for r in records)
+            click(desktop, "Home")
+            wait_for(desktop, lambda names: "History" in names, "Home pages")
             click(desktop, "History")
             preview = final if len(final) <= 100 else final[:100] + "..."
             tree = wait_for(desktop, lambda names: any(name.endswith(preview) for name in names),
@@ -141,7 +151,9 @@ def run(args: argparse.Namespace) -> dict:
                 raise AssertionError(f"Expected one History entry button, found {row_names}")
             row_name = row_names[0]
             click(desktop, row_name)
-            tree = wait_for(desktop, lambda names: "Copy original" in names, "expanded History entry")
+            wait_for(desktop, lambda names: "More actions" in names, "open History entry")
+            click(desktop, "More actions")
+            tree = wait_for(desktop, lambda names: "Copy original" in names, "History entry actions")
             checks["no_picker_button"] = "Recent transcriptions" not in hidden_desktop.all_names(tree)
             checkpoint(desktop, args.out, "history-original")
             sentinel = "TypeWhisper private recovery verification clipboard"
@@ -151,7 +163,7 @@ def run(args: argparse.Namespace) -> dict:
             checks["original_clipboard_matches"] = clipboard.read().decode() == raw
             clipboard.write(sentinel)
             before_request = len(llm.requests)
-            click(desktop, "Clean up again")
+            clean_up_again(desktop)
             wait_for(desktop, lambda names: "New result ready. Review it, then copy it." in names, "new cleanup preview")
             checks["one_cleanup_request"] = len(llm.requests) == before_request + 1
             checks["preview_did_not_copy"] = clipboard.read().decode() == sentinel
@@ -162,11 +174,11 @@ def run(args: argparse.Namespace) -> dict:
             wait_clipboard(clipboard, expected)
             checks["new_clipboard_matches"] = clipboard.read().decode() == expected
             report["recovered_text"] = expected
-            # Dismissing or collapsing the row must discard an eventual response.
+            # Dismissing the result or leaving the page must discard an eventual response.
             clipboard.write(sentinel)
             llm.delay_seconds = 2
             before_request = len(llm.requests)
-            click(desktop, "Clean up again")
+            clean_up_again(desktop)
             wait_request(llm, before_request + 1)
             click(desktop, "Dismiss")
             wait_for(desktop, lambda names: "Cleaning up..." not in names, "dismissed cleanup")
@@ -174,17 +186,17 @@ def run(args: argparse.Namespace) -> dict:
             checks["cancel_kept_clipboard"] = clipboard.read().decode() == sentinel
             checks["dismiss_discarded_preview"] = "Copy new result" not in hidden_desktop.all_names(desktop.accessibility()["tree"])
             before_request = len(llm.requests)
-            click(desktop, "Clean up again")
+            clean_up_again(desktop)
             wait_request(llm, before_request + 1)
-            click(desktop, row_name)
-            wait_for(desktop, lambda names: "Copy original" not in names, "collapsed History entry")
+            click(desktop, "Overview")
+            wait_for(desktop, lambda names: "More actions" not in names, "another page")
             time.sleep(2.1)
-            checks["collapse_kept_clipboard"] = clipboard.read().decode() == sentinel
-            click(desktop, row_name)
-            tree = wait_for(desktop, lambda names: "Copy original" in names, "reopened History entry")
-            checks["collapse_discarded_preview"] = "Copy new result" not in hidden_desktop.all_names(tree)
+            checks["leaving_page_kept_clipboard"] = clipboard.read().decode() == sentinel
+            click(desktop, "History")
+            tree = wait_for(desktop, lambda names: "More actions" in names, "reopened History entry")
+            checks["leaving_page_discarded_preview"] = "Copy new result" not in hidden_desktop.all_names(tree)
             before_request = len(llm.requests)
-            click(desktop, "Clean up again")
+            clean_up_again(desktop)
             wait_request(llm, before_request + 1)
             reason = "AI cleanup timed out. Used basic cleanup."
             wait_for(desktop, lambda names: reason in names and "Cleaning up..." not in names, "cleanup timeout")

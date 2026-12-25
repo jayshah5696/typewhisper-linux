@@ -46,7 +46,7 @@ def walk(node, depth):
             item["extents"] = [box.x, box.y, box.width, box.height]
         text = node.get_text_iface()
         if text is not None:
-            item["text"] = text.get_text(0, -1)
+            item["text"] = Atspi.Text.get_text(text, 0, -1)
         children = [walk(node.get_child_at_index(i), depth + 1) for i in range(min(node.get_child_count(), 200))]
         children = [c for c in children if c]
         if children: item["children"] = children
@@ -414,7 +414,7 @@ class HiddenDesktop:
 
 
 def smoke(workdir: Path) -> int:
-    """Open the main window in a hidden desktop, click Open Wizard, and record both states."""
+    """Open the main window in a hidden desktop, open the setup guide, and record both states."""
     report: dict[str, object] = {}
     with HiddenDesktop(workdir) as desktop:
         with isolated_app.IsolatedApp(workdir / "app", configuration="Release", minimized=False,
@@ -422,7 +422,7 @@ def smoke(workdir: Path) -> int:
             time.sleep(4)
             before = desktop.accessibility()
             desktop.screenshot(workdir / "main-window.png")
-            clicked = desktop.accessibility(click="Open Wizard")["clicked"]
+            clicked = desktop.accessibility(click="Open setup guide")["clicked"]
             time.sleep(1.5)
             after = desktop.accessibility()
             desktop.screenshot(workdir / "wizard.png")
@@ -438,32 +438,31 @@ def smoke(workdir: Path) -> int:
 
 
 def shortcuts(workdir: Path, shortcut: str) -> int:
-    """Record a main dictation hotkey through the Shortcuts recorder and check the saved setting."""
+    """Record a main dictation shortcut through the Shortcuts recorder and check the saved setting."""
     keys = shortcut_keysyms(shortcut)
     report: dict[str, object] = {"shortcut": shortcut}
     with HiddenDesktop(workdir) as desktop:
         with isolated_app.IsolatedApp(workdir / "app", configuration="Release", minimized=False,
                                       display="none", extra_env=desktop.app_env()) as app:
             time.sleep(4)
+            desktop.accessibility(click="Settings")
+            time.sleep(1.0)
             report["nav_clicked"] = desktop.accessibility(click="Shortcuts")["clicked"]
             time.sleep(1.0)
             tree = desktop.accessibility()["tree"]
             report["shortcuts_section_open"] = "ShortcutsSection" in all_names(tree)
-            box = find_node(tree, "Main dictation hotkey")
+            box = find_node(tree, "Main dictation shortcut", role="entry")
             report["hotkey_box_found"] = box is not None and "extents" in box
             if report["shortcuts_section_open"] and report["hotkey_box_found"]:
                 desktop.screenshot(workdir / "shortcuts-before.png")
-                # The user flow: Record keys, press the combination, then Apply on the main row.
+                # The user flow: Record keys, then press the combination. It saves by itself.
                 report["record_clicked"] = desktop.accessibility(click="Record keys")["clicked"]
                 time.sleep(0.5)
                 desktop.input([{"keys": keys, "wait": 1.0}])
                 tree = desktop.accessibility()["tree"]
-                after = find_node(tree, "Main dictation hotkey") or {}
+                after = find_node(tree, "Main dictation shortcut", role="entry") or {}
                 report["box_text_after"] = after.get("text")
                 desktop.screenshot(workdir / "shortcuts-captured.png")
-                report["apply_clicked"] = desktop.accessibility(click="Apply")["clicked"]
-                time.sleep(1.5)
-                desktop.screenshot(workdir / "shortcuts-after.png")
             settings_path = app.instance / "data/TypeWhisper/settings.json"
             saved = json.loads(settings_path.read_text(encoding="utf-8"))
             report["saved_toggle_hotkey"] = next((v for k, v in saved.items() if k.lower() == "togglehotkey"), None)

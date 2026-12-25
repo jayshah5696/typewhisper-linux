@@ -149,6 +149,10 @@ public partial class ProfilesSectionViewModel : ObservableObject
     [ObservableProperty]
     private string? _waylandDetectionWarning;
 
+    private readonly UndoBarViewModel? _undoBar;
+
+    public HotkeyService Hotkeys => _hotkeys;
+
     public ProfilesSectionViewModel(
         IProfileService profiles,
         IActiveWindowService activeWindow,
@@ -158,9 +162,11 @@ public partial class ProfilesSectionViewModel : ObservableObject
         IDetectionFailureTracker failureTracker,
         GnomeWindowCallsSetupHelper gnomeSetup,
         BrowserAccessibilitySetupHelper browserSetup,
-        UiOperationGuard uiOperations
+        UiOperationGuard uiOperations,
+        UndoBarViewModel? undoBar = null
     )
     {
+        _undoBar = undoBar;
         _profiles = profiles;
         _activeWindow = activeWindow;
         _pluginManager = pluginManager;
@@ -962,20 +968,35 @@ public partial class ProfilesSectionViewModel : ObservableObject
             return;
         }
 
-        var selectedId = SelectedProfile.Id;
+        var profile = SelectedProfile;
         _uiOperations.Run(
             "delete profile",
             Loc.Instance["Common.Delete"],
             UiFailureKind.FileSystem,
             () =>
             {
-                _profiles.DeleteProfile(selectedId);
+                _profiles.DeleteProfile(profile.Id);
                 RefreshProfiles();
                 SelectedProfile = null;
+                _undoBar?.OfferDeleted(profile.Name, () => RestoreProfile(profile));
             },
             ResyncProfilesAfterFailure
         );
     }
+
+    private void RestoreProfile(Profile profile) =>
+        _uiOperations.Run(
+            "restore profile",
+            Loc.Instance["Common.Undo"],
+            UiFailureKind.FileSystem,
+            () =>
+            {
+                _profiles.AddProfile(profile);
+                RefreshProfiles();
+                SelectById(profile.Id);
+            },
+            ResyncProfilesAfterFailure
+        );
 
     [RelayCommand]
     private void ToggleProfileEnabled(Profile? profile)
@@ -1530,6 +1551,13 @@ public partial class ProfilesSectionViewModel : ObservableObject
         }
 
         OnPropertyChanged(nameof(SelectedMemorySourceOption));
+    }
+
+    /// <summary>Shows a profile that was just created elsewhere.</summary>
+    internal void OpenProfile(string id)
+    {
+        RefreshProfiles();
+        SelectById(id);
     }
 
     private void SelectById(string id)

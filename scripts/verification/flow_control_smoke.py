@@ -162,18 +162,21 @@ def run(out: Path, audio: Path, desktop_kind: str, app_dir: Path | None = None):
             editor = None
             try:
                 saved = app.instance / "data/TypeWhisper/settings.json"
-                wait_for(desktop, lambda names: "Appearance" in names, "main window")
+                wait_for(desktop, lambda names: "Settings" in names, "main window")
+                click(desktop, "Settings")
+                wait_for(desktop, lambda names: "Appearance" in names, "settings pages")
                 click(desktop, "Appearance")
                 wait_for(desktop, lambda names: labels["Appearance.ShowFloatingControl"] in names, "floating-control setting")
                 click(desktop, labels["Appearance.ShowFloatingControl"])
                 wait_value(lambda: json.loads(saved.read_text())["showFloatingControl"], bool, "saved setting")
                 checks["enabled_through_settings"] = True
+                width, height = map(int, desktop.size.split("x"))
                 idle = wait_value(geometry, lambda b: b["WIDTH"] == 36 and b["HEIGHT"] == 18
-                                  and abs(b["X"] + b["WIDTH"] / 2 - 720) <= 1 and b["Y"] + b["HEIGHT"] == 888,
+                                  and abs(b["X"] + b["WIDTH"] / 2 - width / 2) <= 1 and b["Y"] + b["HEIGHT"] == height - 12,
                                   "small bottom-center control")
                 report["idle_geometry"] = idle
                 checkpoint(desktop, out, "idle")
-                checks["idle_is_bottom_center"] = abs(idle["X"] + idle["WIDTH"] / 2 - 720) <= 1 and idle["Y"] + idle["HEIGHT"] == 888
+                checks["idle_is_bottom_center"] = abs(idle["X"] + idle["WIDTH"] / 2 - width / 2) <= 1 and idle["Y"] + idle["HEIGHT"] == height - 12
                 assert checks["idle_is_bottom_center"], idle
                 report["load"] = app.load_model("needle-whistle", "whistle")
                 editor_text = out / "editor-text.txt"

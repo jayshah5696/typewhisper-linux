@@ -172,6 +172,8 @@ def run():
                 'liveTranscriptionStreamingEnabled': True, 'liveCleanupEnabled': False,
                 'cleanupLevel': 0, 'saveToHistoryEnabled': True, 'diagnosticLogEnabled': True}) as app:
             wait(lambda: MODEL in json.dumps(app.api('/v1/models')), 60)
+            click(desktop, 'Settings')
+            time.sleep(.5)
             click(desktop, 'Dictation')
             subprocess.run([desktop._gi_python(), '-c', EDIT, 'Search models or providers', MODEL], env=desktop.env, check=True)
             time.sleep(.5)

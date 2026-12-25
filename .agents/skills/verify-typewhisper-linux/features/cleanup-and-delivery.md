@@ -10,7 +10,7 @@
 
 ## How to get to it (user POV)
 
-Settings, then Dictation: choose Auto cleanup and Clean drafts while recording. Settings, then Prompts: choose the LLM for cleanup. Dictate with the hotkey; the cleaned text appears in the focused app. Text insertion behavior is under Settings, then Text insertion.
+Settings, then Dictation: choose Auto cleanup and Clean drafts while recording. Modes, then Prompts: choose the LLM for cleanup. Dictate with the hotkey; the cleaned text appears in the focused app. Text insertion behavior is under Settings, then Text insertion.
 
 ## Driving it with an isolated instance
 

@@ -1,7 +1,9 @@
+using Avalonia.Controls;
 using Avalonia.Threading;
 using Avalonia.Layout;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using FluentIcons.Common;
 using TypeWhisper.Core.Interfaces;
 using TypeWhisper.Core.Models;
 using TypeWhisper.Core.Services;
@@ -15,19 +17,22 @@ namespace TypeWhisper.Linux.ViewModels;
 // ReSharper disable UnusedParameterInPartialMethod
 public partial class DictationOverlayViewModel : ObservableObject
 {
-    // 5 samples of audio-level history feed the waveform dots; chosen to match
-    // the bubble's footprint and give a perceptible rolling motion at the
-    // ~10 Hz cadence of LevelChanged.
-    private const int WaveformSampleCount = 5;
+    // Enough levels to fill the widest waveform.
+    private const int LevelCount = 64;
 
-    private readonly DispatcherTimer _clockTimer;
+    // Speech is far above this level, a muted or wrong microphone below it.
+    private const float SilentLevel = 0.002f;
+    private static readonly TimeSpan s_noSoundDelay = TimeSpan.FromSeconds(3);
+
+    private readonly OverlayActions _actions;
     private readonly DispatcherTimer _feedbackTimer;
     private readonly Func<string?, bool> _openUrl;
     private readonly OverlayCoordinator? _overlayCoordinator;
     private readonly Action<Action> _postToUiThread;
     private readonly DispatcherTimer _recordingTimer;
     private readonly ISettingsService _settings;
-    private readonly float[] _waveformLevels = new float[WaveformSampleCount];
+    private bool _heardSound;
+    private bool _feedbackActionRunning;
 
     private bool _applyingCoordinatorPresentation;
     private long _lastCoordinatorRevision;
@@ -44,7 +49,8 @@ public partial class DictationOverlayViewModel : ObservableObject
     private readonly Func<OverlayPresentationToken, Task>? _cancelPresentedWork;
     private readonly Func<string, Task<bool>>? _copyRecoveryText;
     private string? _recoveryText;
-    private bool _copyRunning;
+    private string? _retryRecordId;
+    private OverlayDelivery? _delivery;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowCompactLauncher))]
@@ -70,7 +76,38 @@ public partial class DictationOverlayViewModel : ObservableObject
     private string? _activeAppName;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ProfileLabel))]
+    [NotifyPropertyChangedFor(nameof(ChangeProfileLabel))]
     private string? _activeProfileName;
+
+    private string? _activeProfileId;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LanguageLabel))]
+    [NotifyPropertyChangedFor(nameof(ContextOpacity))]
+    private string? _activeLanguage;
+
+    /// <summary>Recent sound levels, oldest first.</summary>
+    [ObservableProperty]
+    private IReadOnlyList<float> _levels = [];
+
+    [ObservableProperty]
+    private string _settledText = "";
+
+    [ObservableProperty]
+    private string _tentativeText = "";
+
+    [ObservableProperty]
+    private bool _showNoSound;
+
+    [ObservableProperty]
+    private string _noSoundText = "";
+
+    [ObservableProperty]
+    private IReadOnlyList<OverlayChoice> _profileChoices = [];
+
+    [ObservableProperty]
+    private IReadOnlyList<OverlayChoice> _microphoneChoices = [];
 
     [ObservableProperty]
     private float _audioLevel;
@@ -117,7 +154,8 @@ public partial class DictationOverlayViewModel : ObservableObject
         UrlLauncher urlLauncher,
         OverlayCoordinator overlayCoordinator,
         DictationOrchestrator dictation,
-        TextInsertionService insertion
+        TextInsertionService insertion,
+        IProfileService profiles
     )
         : this(
             settings,
@@ -131,7 +169,8 @@ public partial class DictationOverlayViewModel : ObservableObject
             stopPresentedWork: dictation.StopOverlayAsync,
             cancelPresentedWork: dictation.CancelOverlayAsync,
             copyRecoveryText: async text => await insertion.InsertTextAsync(new TextInsertionRequest(text, AutoPaste: false))
-                == InsertionResult.CopiedToClipboard
+                == InsertionResult.CopiedToClipboard,
+            actions: OverlayActions.For(dictation, profiles, audio, settings)
         )
     {
         SubscribeToAudioLevels(audio);
@@ -151,9 +190,11 @@ public partial class DictationOverlayViewModel : ObservableObject
         Func<Task>? cancelDictation = null,
         Func<OverlayPresentationToken, Task>? stopPresentedWork = null,
         Func<OverlayPresentationToken, Task>? cancelPresentedWork = null,
-        Func<string, Task<bool>>? copyRecoveryText = null
+        Func<string, Task<bool>>? copyRecoveryText = null,
+        OverlayActions? actions = null
     )
     {
+        _actions = actions ?? new OverlayActions();
         _settings = settings;
         _startDictation = startDictation;
         _stopDictation = stopDictation;
@@ -185,12 +226,6 @@ public partial class DictationOverlayViewModel : ObservableObject
         _recordingTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
         _recordingTimer.Tick += (_, _) => RecordingTimerTick();
 
-        // LeftText/RightText render DateTime.Now with minute resolution. Polling once per second
-        // keeps a minute rollover's visible delay below one second without re-arming for wall-clock
-        // alignment; this timer is stopped whenever no clock slot is actually visible.
-        _clockTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        _clockTimer.Tick += (_, _) => ClockTimerTick();
-
         // Interval is set per arm so live setting changes take effect on the
         // next event. RestartFeedbackTimer re-arms even when ShowFeedback is
         // already true — plain re-assignment is skipped by value equality.
@@ -210,11 +245,14 @@ public partial class DictationOverlayViewModel : ObservableObject
             overlayCoordinator.PresentationChanged += OnCoordinatorPresentationChanged;
         }
 
-        _settings.SettingsChanged += _ => _postToUiThread(RefreshOverlaySlots);
+        _settings.SettingsChanged += _ => _postToUiThread(RefreshPanel);
         Loc.Instance.LanguageChanged += (_, _) => _postToUiThread(() =>
         {
             OnPropertyChanged(nameof(LauncherActionLabel));
             OnPropertyChanged(nameof(DockTargetText));
+            OnPropertyChanged(nameof(ProfileLabel));
+            OnPropertyChanged(nameof(ChangeProfileLabel));
+            OnPropertyChanged(nameof(LanguageLabel));
         });
     }
 
@@ -224,9 +262,7 @@ public partial class DictationOverlayViewModel : ObservableObject
         {
             if (IsRecording)
             {
-                // Raw RMS is typically well below 0.1 for speech, so amplify ×8 to drive a
-                // visible meter — same scaling the recorder and wizard VMs apply.
-                AudioLevel = Math.Clamp(level * 8, 0f, 1f);
+                PushLevel(level);
             }
         };
     }
@@ -236,11 +272,41 @@ public partial class DictationOverlayViewModel : ObservableObject
     public bool ShowLauncher => _settings.Current.ShowFloatingControl && !IsOverlayVisible && !ShowFeedback;
     public bool ShowCompactLauncher => ShowLauncher && !IsLauncherExpanded;
     public bool ShowLauncherActions => ShowLauncher && IsLauncherExpanded;
-    public bool ShowRecordingControls => _settings.Current.ShowFloatingControl && _dictationOwnsPresentation && IsOverlayVisible && IsRecording;
-    public bool ShowProcessingControls => _settings.Current.ShowFloatingControl && _dictationOwnsPresentation && IsOverlayVisible && !IsRecording && !ShowFeedback;
-    public bool ShowCompactWorkflow => ShowRecordingControls || ShowProcessingControls;
-    public bool ShowLegacyWorkflow => IsOverlayVisible && !ShowFeedback && !ShowCompactWorkflow;
-    public bool ShowSuccessConfirmation => _settings.Current.ShowFloatingControl && ShowFeedback && _deliverySucceeded
+    public bool IsCompact => _settings.Current.OverlaySize == OverlaySize.Compact;
+
+    /// <summary>The panel for work in progress, whichever workflow it belongs to.</summary>
+    public bool ShowWorkflow => IsOverlayVisible && !ShowFeedback;
+    public bool ShowProgress => ShowWorkflow && !IsRecording;
+
+    // Stop and cancel act on dictation, so another workflow in the panel does not get them.
+    public bool ShowRecordingControls => _dictationOwnsPresentation && ShowWorkflow && IsRecording;
+    public bool ShowProcessingControls => _dictationOwnsPresentation && ShowProgress;
+    public bool ShowCancel => ShowRecordingControls || ShowProcessingControls;
+
+    /// <summary>A narrow dock on a side edge has no room for words.</summary>
+    public bool IsNarrow => IsCompact && IsSideDock;
+    public bool ShowProgressText => ShowProgress && !IsNarrow;
+    public Orientation PanelOrientation => IsNarrow ? Orientation.Vertical : Orientation.Horizontal;
+    public Dock ControlsDock => IsNarrow ? Dock.Bottom : Dock.Right;
+    public HorizontalAlignment RecordingAlignment => IsCompact ? HorizontalAlignment.Center : HorizontalAlignment.Left;
+    public double PanelWidth => IsCompact ? double.NaN : 340;
+    public double WaveformWidth => IsCompact ? 23 : 200;
+
+    /// <summary>What to do next, until there are words to show.</summary>
+    public bool ShowRecordingHint => ShowWorkflow && IsRecording && !ShowInlinePartialText
+        && (!IsCompact || !_dictationOwnsPresentation);
+
+    public bool ShowContext => ShowCancel && !IsCompact;
+
+    // The row keeps its place while the app and its profile are still being looked up.
+    public double ContextOpacity => ActiveLanguage is null ? 0 : 1;
+    public bool HasProfiles => ShowContext && _actions.SwitchProfile is not null && _actions.Profiles().Count > 0;
+    public string ProfileLabel => ActiveProfileName ?? Loc.Instance["Overlay.NoProfile"];
+    public string ChangeProfileLabel => Loc.Instance.GetString("Overlay.ChangeProfile", ProfileLabel);
+    public string LanguageLabel => ActiveLanguage == DictationOverlayState.AutomaticLanguage
+        ? Loc.Instance["Overlay.AutoLanguage"] : ActiveLanguage ?? "";
+
+    public bool ShowSuccessConfirmation => IsCompact && ShowFeedback && _deliverySucceeded
         && !FeedbackIsError && !HasActionResultUrl;
     public bool ShowDetailedFeedback => ShowFeedback && !ShowSuccessConfirmation;
     public bool IsSideDock => _settings.Current.OverlayPosition is OverlayPosition.Left or OverlayPosition.Right;
@@ -249,47 +315,213 @@ public partial class DictationOverlayViewModel : ObservableObject
     public double LauncherButtonWidth => IsLauncherExpanded ? 32 : IsSideDock ? 10 : 28;
     public double LauncherSpacing => IsLauncherExpanded ? 4 : 0;
     public Orientation ControlOrientation => IsSideDock ? Orientation.Vertical : Orientation.Horizontal;
-    public bool HasRecoveryText => ShowDetailedFeedback && !string.IsNullOrWhiteSpace(_recoveryText);
-    private bool CanCopyRecovery() => HasRecoveryText && !_copyRunning && _copyRecoveryText is not null;
+    /// <summary>Text the user may want on the clipboard: what failed to arrive, or what was inserted.</summary>
+    private string? CopyableText => string.IsNullOrWhiteSpace(_recoveryText) ? _delivery?.Text : _recoveryText;
+    public bool HasRecoveryText => ShowDetailedFeedback && !string.IsNullOrWhiteSpace(CopyableText);
+    public bool HasUndo => ShowDetailedFeedback && _delivery is { CanUndo: true } && _actions.Undo is not null;
+    public bool HasUseOriginal => ShowDetailedFeedback && _delivery is { CanUseOriginal: true } && _actions.UseOriginal is not null;
+    public bool HasRetry => ShowDetailedFeedback && _retryRecordId is not null && _actions.Retry is not null;
+
+    public bool HasFeedbackActions => HasRecoveryText || HasUndo || HasUseOriginal || HasRetry || HasActionResultUrl;
+
+    private bool CanCopyRecovery() => HasRecoveryText && !_feedbackActionRunning && _copyRecoveryText is not null;
+    private bool CanUndoDelivery() => HasUndo && !_feedbackActionRunning;
+    private bool CanUseOriginalText() => HasUseOriginal && !_feedbackActionRunning;
+    private bool CanRetryRecording() => HasRetry && !_feedbackActionRunning;
 
     [RelayCommand(CanExecute = nameof(CanCopyRecovery))]
-    private async Task CopyRecovery()
+    private Task CopyRecovery()
     {
-        if (!CanCopyRecovery()) return;
-        var text = _recoveryText!;
+        var text = CopyableText;
+        return text is null || !CanCopyRecovery()
+            ? Task.CompletedTask
+            : RunFeedbackActionAsync(() => _copyRecoveryText!(text),
+                "Overlay.RecoveryCopied", "Overlay.RecoveryCopyFailed", keepText: null, textOnFailure: text);
+    }
+
+    [RelayCommand(CanExecute = nameof(CanUndoDelivery))]
+    private Task UndoDelivery() => _delivery is { } delivery && CanUndoDelivery()
+        ? RunFeedbackActionAsync(() => _actions.Undo!(delivery),
+            "Overlay.Undone", "Overlay.UndoFailed", keepText: delivery.Text, textOnFailure: delivery.Text)
+        : Task.CompletedTask;
+
+    [RelayCommand(CanExecute = nameof(CanUseOriginalText))]
+    private Task UseOriginalText() => _delivery is { } delivery && CanUseOriginalText()
+        ? RunFeedbackActionAsync(() => _actions.UseOriginal!(delivery),
+            "Overlay.OriginalInserted", "Overlay.UndoFailed", keepText: null, textOnFailure: delivery.OriginalText)
+        : Task.CompletedTask;
+
+    // Replaces the feedback that offered the action with its outcome, unless something newer is up.
+    private async Task RunFeedbackActionAsync(
+        Func<Task<bool>> action, string doneKey, string failedKey, string? keepText, string? textOnFailure)
+    {
         var revision = _lastCoordinatorRevision;
-        _copyRunning = true;
-        CopyRecoveryCommand.NotifyCanExecuteChanged();
+        _feedbackActionRunning = true;
+        RefreshLauncherState();
         try
         {
             bool success;
-            try { success = await _copyRecoveryText!(text); }
+            try
+            {
+                success = await action();
+            }
             catch (Exception ex)
             {
-                System.Diagnostics.Trace.WriteLine($"[FloatingControl] Recovery copy failed: {FailureMessageSanitizer.Sanitize(ex.Message)}");
+                System.Diagnostics.Trace.WriteLine($"[FloatingControl] Feedback action failed: {FailureMessageSanitizer.Sanitize(ex.Message)}");
                 success = false;
             }
-            if (revision != _lastCoordinatorRevision || !ShowDetailedFeedback) return;
-            var message = Loc.Instance[success ? "Overlay.RecoveryCopied" : "Overlay.RecoveryCopyFailed"];
+
+            if (revision != _lastCoordinatorRevision || !ShowDetailedFeedback)
+            {
+                return;
+            }
+
+            var message = Loc.Instance[success ? doneKey : failedKey];
+            var text = success ? keepText : textOnFailure;
             if (_overlayCoordinator is not null)
+            {
                 _overlayCoordinator.ReplacePresentedFeedback(state => state with
                 {
                     FeedbackText = message, FeedbackIsError = !success, DeliverySucceeded = false,
-                    RecoveryText = success ? null : text,
+                    RecoveryText = text, Delivery = null, RetryRecordId = null,
                 });
+            }
             else
             {
                 FeedbackText = message;
                 FeedbackIsError = !success;
-                _recoveryText = success ? null : text;
+                _recoveryText = text;
+                _delivery = null;
+                _retryRecordId = null;
             }
         }
         finally
         {
-            _copyRunning = false;
+            _feedbackActionRunning = false;
             RefreshLauncherState();
         }
     }
+
+    [RelayCommand(CanExecute = nameof(CanRetryRecording))]
+    private async Task RetryRecording()
+    {
+        if (_retryRecordId is not { } recordId || !CanRetryRecording() || _overlayCoordinator is not { } coordinator)
+        {
+            return;
+        }
+
+        // Shown as work, not as feedback: a retry can take longer than feedback stays up.
+        var token = coordinator.Acquire(OverlayRequester.System);
+        coordinator.Show(token, new DictationOverlayState
+        {
+            IsOverlayVisible = true, StatusText = Loc.Instance["Overlay.TryingAgain"],
+        });
+        try
+        {
+            await _actions.Retry!(recordId);
+            coordinator.Show(token, new DictationOverlayState
+            {
+                ShowFeedback = true, FeedbackText = Loc.Instance["Overlay.RecoveryCopied"],
+            });
+        }
+        catch (Exception ex)
+        {
+            coordinator.Show(token, new DictationOverlayState
+            {
+                ShowFeedback = true,
+                FeedbackIsError = true,
+                FeedbackText = FailureMessageSanitizer.Sanitize(ex.Message) ?? Loc.Instance["Common.UnknownError"],
+                FeedbackDurationMilliseconds = AppSettings.MaxPreviewBubbleAutoHideMilliseconds,
+                RetryRecordId = recordId,
+            });
+        }
+    }
+
+    /// <summary>Keeps feedback with buttons up while the pointer is on it.</summary>
+    public void HoldFeedback(bool hold) => _overlayCoordinator?.HoldPresentedFeedback(hold);
+
+    [RelayCommand]
+    private void ToggleProfiles()
+    {
+        MicrophoneChoices = [];
+        ProfileChoices = ProfileChoices.Count > 0 || !HasProfiles
+            ? []
+            : [
+                new OverlayChoice(Loc.Instance["Overlay.NoProfile"], _activeProfileId is null),
+                .. _actions.Profiles().Select(profile =>
+                    new OverlayChoice(profile.Name, profile.Id == _activeProfileId, ProfileId: profile.Id)),
+            ];
+    }
+
+    [RelayCommand]
+    private void ToggleMicrophones()
+    {
+        ProfileChoices = [];
+        if (MicrophoneChoices.Count > 0)
+        {
+            MicrophoneChoices = [];
+            return;
+        }
+
+        var (all, current) = _actions.Microphones();
+        MicrophoneChoices =
+            [.. all.Where(device => device.PersistentId != current?.PersistentId)
+                .Select(device => new OverlayChoice(device.Name, false, Device: device))];
+    }
+
+    [RelayCommand]
+    private async Task Choose(OverlayChoice choice)
+    {
+        ProfileChoices = [];
+        MicrophoneChoices = [];
+        if (!ShowRecordingControls || _presentedToken is not { } owner)
+        {
+            return;
+        }
+
+        if (choice.Device is { } device)
+        {
+            await RunControlCommandAsync(() => _actions.SwitchMicrophone?.Invoke(owner, device) ?? Task.CompletedTask);
+        }
+        else if (!choice.IsCurrent)
+        {
+            await RunControlCommandAsync(() => _actions.SwitchProfile?.Invoke(owner, choice.ProfileId) ?? Task.CompletedTask);
+        }
+    }
+
+    private void PushLevel(float level)
+    {
+        // Speech is typically well below 0.1, so it is scaled up for a meter that moves,
+        // as in the recorder and the setup guide.
+        AudioLevel = Math.Clamp(level * 8, 0f, 1f);
+        Levels = [.. Levels.TakeLast(LevelCount - 1), AudioLevel];
+        if (level >= SilentLevel)
+        {
+            _heardSound = true;
+            ShowNoSound = false;
+        }
+    }
+
+    private void CheckForSound()
+    {
+        if (_heardSound || ShowNoSound || !ShowRecordingControls || RecordingSeconds < s_noSoundDelay.TotalSeconds)
+        {
+            return;
+        }
+
+        var (all, current) = _actions.Microphones();
+        if (current is null)
+        {
+            return;
+        }
+
+        NoSoundText = Loc.Instance.GetString("Overlay.NoSoundFrom", current.Name);
+        HasOtherMicrophones = all.Count > 1 && _actions.SwitchMicrophone is not null;
+        ShowNoSound = true;
+    }
+
+    [ObservableProperty]
+    private bool _hasOtherMicrophones;
 
     public event EventHandler? OpenRecorderRequested;
     public event EventHandler? OpenSettingsRequested;
@@ -319,7 +551,7 @@ public partial class DictationOverlayViewModel : ObservableObject
     private bool CanStartDictation() => ShowLauncher && !_startingControl && _startDictation is not null;
     private bool CanStopDictation() => ShowRecordingControls && _presentedToken is { } owner && !_stoppingControls.Contains(owner)
         && (_stopDictation is not null || _stopPresentedWork is not null);
-    private bool CanCancelDictation() => ShowCompactWorkflow && _presentedToken is { } owner && !_cancelingControls.Contains(owner)
+    private bool CanCancelDictation() => ShowCancel && _presentedToken is { } owner && !_cancelingControls.Contains(owner)
         && (_cancelDictation is not null || _cancelPresentedWork is not null);
 
     [RelayCommand(CanExecute = nameof(CanStartDictation))]
@@ -374,10 +606,22 @@ public partial class DictationOverlayViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowLauncher));
         OnPropertyChanged(nameof(ShowCompactLauncher));
         OnPropertyChanged(nameof(ShowLauncherActions));
+        OnPropertyChanged(nameof(IsCompact));
+        OnPropertyChanged(nameof(ShowWorkflow));
+        OnPropertyChanged(nameof(ShowProgress));
         OnPropertyChanged(nameof(ShowRecordingControls));
         OnPropertyChanged(nameof(ShowProcessingControls));
-        OnPropertyChanged(nameof(ShowCompactWorkflow));
-        OnPropertyChanged(nameof(ShowLegacyWorkflow));
+        OnPropertyChanged(nameof(ShowCancel));
+        OnPropertyChanged(nameof(IsNarrow));
+        OnPropertyChanged(nameof(ShowProgressText));
+        OnPropertyChanged(nameof(PanelOrientation));
+        OnPropertyChanged(nameof(RecordingAlignment));
+        OnPropertyChanged(nameof(ControlsDock));
+        OnPropertyChanged(nameof(PanelWidth));
+        OnPropertyChanged(nameof(WaveformWidth));
+        OnPropertyChanged(nameof(ShowRecordingHint));
+        OnPropertyChanged(nameof(ShowContext));
+        OnPropertyChanged(nameof(HasProfiles));
         OnPropertyChanged(nameof(ShowSuccessConfirmation));
         OnPropertyChanged(nameof(ShowDetailedFeedback));
         OnPropertyChanged(nameof(QuietMarkWidth));
@@ -387,7 +631,14 @@ public partial class DictationOverlayViewModel : ObservableObject
         OnPropertyChanged(nameof(IsSideDock));
         OnPropertyChanged(nameof(ControlOrientation));
         OnPropertyChanged(nameof(HasRecoveryText));
+        OnPropertyChanged(nameof(HasUndo));
+        OnPropertyChanged(nameof(HasUseOriginal));
+        OnPropertyChanged(nameof(HasRetry));
+        OnPropertyChanged(nameof(HasFeedbackActions));
         CopyRecoveryCommand.NotifyCanExecuteChanged();
+        UndoDeliveryCommand.NotifyCanExecuteChanged();
+        UseOriginalTextCommand.NotifyCanExecuteChanged();
+        RetryRecordingCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(QuietWidth));
         OnPropertyChanged(nameof(QuietHeight));
         OnPropertyChanged(nameof(HasVisibleContent));
@@ -414,56 +665,24 @@ public partial class DictationOverlayViewModel : ObservableObject
         }
     }
 
-    // Single pulsing dot: 10px at silence, grows to 18px at peak level.
-    public double IndicatorSize => 10 + PerceptualLevel(AudioLevel) * 8;
+    public string FeedbackForeground => FeedbackIsError ? "#FFB4A9" : "#66E3A2";
+    public Symbol FeedbackSymbol => FeedbackIsError ? Symbol.ErrorCircle : Symbol.CheckmarkCircle;
 
-    // Each bar reflects one slot of the rolling buffer: 4px at silence, 18px at peak.
-    public double WaveformBar0Height => BarHeight(_waveformLevels[0]);
-    public double WaveformBar1Height => BarHeight(_waveformLevels[1]);
-    public double WaveformBar2Height => BarHeight(_waveformLevels[2]);
-    public double WaveformBar3Height => BarHeight(_waveformLevels[3]);
-    public double WaveformBar4Height => BarHeight(_waveformLevels[4]);
-
-    public string FeedbackForeground => FeedbackIsError ? "#FF8888" : "#66E3A2";
-
-    public bool ShowLeftIndicator =>
-        _settings.Current.OverlayLeftWidget == OverlayWidget.Indicator;
-
-    public bool ShowLeftWaveform =>
-        _settings.Current.OverlayLeftWidget == OverlayWidget.Waveform;
-
-    public bool ShowLeftText => IsTextWidget(_settings.Current.OverlayLeftWidget);
-
-    public string LeftText => ResolveText(_settings.Current.OverlayLeftWidget);
-
-    public bool ShowRightIndicator =>
-        _settings.Current.OverlayRightWidget == OverlayWidget.Indicator;
-
-    public bool ShowRightWaveform =>
-        _settings.Current.OverlayRightWidget == OverlayWidget.Waveform;
-
-    public bool ShowRightText => IsTextWidget(_settings.Current.OverlayRightWidget);
-
-    public string RightText => ResolveText(_settings.Current.OverlayRightWidget);
-
-    private static double BarHeight(float level)
+    partial void OnIsRecordingChanged(bool value)
     {
-        return 4 + PerceptualLevel(level) * 14;
-    }
+        if (!value)
+        {
+            // Nothing changes the words any more.
+            SettledText = PartialText ?? "";
+            TentativeText = "";
+        }
 
-    // sqrt curve pulls quiet/medium levels closer to the top of the range so
-    // the meter reads as responsive without requiring shouting.
-    private static double PerceptualLevel(float level)
-    {
-        return Math.Sqrt(Math.Clamp(level, 0f, 1f));
+        RefreshLauncherState();
     }
-
-    partial void OnIsRecordingChanged(bool value) => RefreshLauncherState();
 
     partial void OnIsOverlayVisibleChanged(bool value)
     {
         RefreshLauncherState();
-        UpdateClockTimer();
     }
 
     partial void OnShowFeedbackChanged(bool value)
@@ -513,26 +732,10 @@ public partial class DictationOverlayViewModel : ObservableObject
         OnPropertyChanged(nameof(RecordingTimerText));
     }
 
-    partial void OnAudioLevelChanged(float value)
-    {
-        for (var i = 0; i < WaveformSampleCount - 1; i++)
-        {
-            _waveformLevels[i] = _waveformLevels[i + 1];
-        }
-
-        _waveformLevels[WaveformSampleCount - 1] = value;
-
-        OnPropertyChanged(nameof(IndicatorSize));
-        OnPropertyChanged(nameof(WaveformBar0Height));
-        OnPropertyChanged(nameof(WaveformBar1Height));
-        OnPropertyChanged(nameof(WaveformBar2Height));
-        OnPropertyChanged(nameof(WaveformBar3Height));
-        OnPropertyChanged(nameof(WaveformBar4Height));
-    }
-
     partial void OnFeedbackIsErrorChanged(bool value)
     {
         OnPropertyChanged(nameof(FeedbackForeground));
+        OnPropertyChanged(nameof(FeedbackSymbol));
     }
 
     partial void OnActionResultUrlChanged(string? value)
@@ -540,9 +743,14 @@ public partial class DictationOverlayViewModel : ObservableObject
         OnPropertyChanged(nameof(HasActionResultUrl));
     }
 
-    partial void OnPartialTextChanged(string? value)
+    partial void OnPartialTextChanged(string? oldValue, string? newValue)
     {
+        var text = newValue ?? "";
+        var settled = IsRecording ? LiveTextSplit.SettledLength(oldValue, text) : text.Length;
+        SettledText = text[..settled];
+        TentativeText = text[settled..];
         OnPropertyChanged(nameof(ShowInlinePartialText));
+        OnPropertyChanged(nameof(ShowRecordingHint));
     }
 
     [RelayCommand]
@@ -643,6 +851,8 @@ public partial class DictationOverlayViewModel : ObservableObject
         var wasShowingFeedback = ShowFeedback;
         _deliverySucceeded = state.DeliverySucceeded;
         _recoveryText = state.RecoveryText;
+        _retryRecordId = state.RetryRecordId;
+        _delivery = state.Delivery;
         IsOverlayVisible = state.IsOverlayVisible;
         FeedbackIsError = state.FeedbackIsError;
         FeedbackDurationMilliseconds = state.FeedbackDurationMilliseconds;
@@ -651,8 +861,16 @@ public partial class DictationOverlayViewModel : ObservableObject
         StatusText = state.StatusText;
         PartialText = state.PartialText;
         LlmResponseText = state.LlmResponseText;
+        _activeProfileId = state.ActiveProfileId;
         ActiveProfileName = state.ActiveProfileName;
+        ActiveLanguage = state.ActiveLanguage;
         ActiveAppName = state.ActiveAppName;
+        if (_sessionStartedAtUtc != state.SessionStartedAtUtc)
+        {
+            _heardSound = false;
+            ShowNoSound = false;
+        }
+
         _sessionStartedAtUtc = state.SessionStartedAtUtc;
         IsRecording = state.IsRecording;
         ShowFeedback = state.ShowFeedback;
@@ -671,15 +889,14 @@ public partial class DictationOverlayViewModel : ObservableObject
             _recordingTimer.Stop();
             RecordingSeconds = 0;
             AudioLevel = 0f;
-            Array.Clear(_waveformLevels);
-            OnPropertyChanged(nameof(WaveformBar0Height));
-            OnPropertyChanged(nameof(WaveformBar1Height));
-            OnPropertyChanged(nameof(WaveformBar2Height));
-            OnPropertyChanged(nameof(WaveformBar3Height));
-            OnPropertyChanged(nameof(WaveformBar4Height));
+            Levels = [];
+            _heardSound = false;
+            ShowNoSound = false;
+            ProfileChoices = [];
+            MicrophoneChoices = [];
         }
 
-        RefreshOverlaySlots();
+        RefreshPanel();
     }
 
     private void RefreshRecordingSeconds()
@@ -696,91 +913,16 @@ public partial class DictationOverlayViewModel : ObservableObject
     internal void RecordingTimerTick()
     {
         RefreshRecordingSeconds();
-        NotifyTextSlots(OverlayWidget.Timer);
+        CheckForSound();
     }
-
-    internal void ClockTimerTick()
-    {
-        NotifyTextSlots(OverlayWidget.Clock);
-    }
-
-    internal bool IsClockTimerRunning => _clockTimer.IsEnabled;
 
     internal bool IsFeedbackTimerRunning => _feedbackTimer.IsEnabled;
 
     internal TimeSpan FeedbackTimerInterval => _feedbackTimer.Interval;
 
-    private void RefreshOverlaySlots()
+    private void RefreshPanel()
     {
         RefreshLauncherState();
-        OnPropertyChanged(nameof(ShowLeftIndicator));
-        OnPropertyChanged(nameof(ShowLeftWaveform));
-        OnPropertyChanged(nameof(ShowLeftText));
-        OnPropertyChanged(nameof(LeftText));
-        OnPropertyChanged(nameof(ShowRightIndicator));
-        OnPropertyChanged(nameof(ShowRightWaveform));
-        OnPropertyChanged(nameof(ShowRightText));
-        OnPropertyChanged(nameof(RightText));
         OnPropertyChanged(nameof(ShowInlinePartialText));
-        UpdateClockTimer();
-    }
-
-    private void NotifyTextSlots(OverlayWidget widget)
-    {
-        if (_settings.Current.OverlayLeftWidget == widget)
-        {
-            OnPropertyChanged(nameof(LeftText));
-        }
-
-        if (_settings.Current.OverlayRightWidget == widget)
-        {
-            OnPropertyChanged(nameof(RightText));
-        }
-    }
-
-    private void UpdateClockTimer()
-    {
-        var shouldRun = IsOverlayVisible
-                        && (_settings.Current.OverlayLeftWidget == OverlayWidget.Clock
-                            || _settings.Current.OverlayRightWidget == OverlayWidget.Clock);
-
-        if (shouldRun)
-        {
-            _clockTimer.Start();
-        }
-        else
-        {
-            _clockTimer.Stop();
-        }
-    }
-
-    private static bool IsTextWidget(OverlayWidget widget)
-    {
-        return widget
-            is OverlayWidget.Timer
-            or OverlayWidget.Clock
-            or OverlayWidget.Profile
-            or OverlayWidget.HotkeyMode
-            or OverlayWidget.AppName;
-    }
-
-    private string ResolveText(OverlayWidget widget)
-    {
-        return widget switch
-        {
-            OverlayWidget.Timer => RecordingTimerText,
-            OverlayWidget.Clock => DateTime.Now.ToString("t"),
-            OverlayWidget.Profile => ActiveProfileName ?? "",
-            OverlayWidget.HotkeyMode => _settings.Current.Mode switch
-            {
-                RecordingMode.Toggle => Loc.Instance["Common.ModeToggle"],
-                RecordingMode.PushToTalk => Loc.Instance["Common.ModePushToTalk"],
-                RecordingMode.Hybrid => Loc.Instance["Common.ModeHybrid"],
-                _ => "",
-            },
-            OverlayWidget.AppName => ActiveAppName ?? "",
-            // Indicator, Waveform and None render no text; handled by the default arm.
-            _ => "",
-        };
     }
 }

@@ -37,6 +37,52 @@ public sealed class DictationRecoveryTests
     });
 
     [Fact]
+    public Task TryProfile_UsesThatProfileAndLeavesEverythingElseAlone() => BoundedTest.RunAsync(async () =>
+    {
+        await using var fixture = new OrchestratorCompositionFixture();
+        fixture.Provider.GetRequiredService<IProfileService>().AddProfile(
+            new Profile { Id = "mail", Name = "Mail", ProcessNames = ["mail-app"] });
+        var snippets = fixture.Provider.GetRequiredService<ISnippetService>();
+        snippets.AddSnippet(new Snippet
+        {
+            Id = "mail-sig", Trigger = "sig", Replacement = "Best regards",
+            TriggerMode = SnippetTriggerMode.ExactPhrase, ProfileIds = ["mail"],
+        });
+        fixture.Plugin.EnqueueText("first words");
+        await DictateAsync(fixture);
+        var record = Assert.Single(fixture.History.Records);
+        var clipboardWrites = fixture.InsertionPlatform.ClipboardWrites.Count;
+        fixture.Plugin.EnqueueText("sig");
+
+        var tried = await fixture.Orchestrator.TryProfileAsync(record.Id, "mail");
+
+        Assert.Equal("Best regards", tried.Text);
+        Assert.Equal(record, Assert.Single(fixture.History.Records));
+        Assert.Equal(clipboardWrites, fixture.InsertionPlatform.ClipboardWrites.Count);
+        Assert.Equal(0, Assert.Single(snippets.Snippets).UsageCount);
+
+        // The recovery slot is free again.
+        fixture.Plugin.EnqueueText("sig");
+        Assert.Equal("Best regards", (await fixture.Orchestrator.TryProfileAsync(record.Id, "mail")).Text);
+    });
+
+    [Fact]
+    public Task TryProfile_WithoutSavedAudioStartsFromTheOriginalTranscript() => BoundedTest.RunAsync(async () =>
+    {
+        await using var fixture = new OrchestratorCompositionFixture();
+        fixture.Provider.GetRequiredService<IProfileService>().AddProfile(new Profile { Id = "mail", Name = "Mail" });
+        fixture.Plugin.EnqueueText("first words");
+        await DictateAsync(fixture);
+        var record = Assert.Single(fixture.History.Records) with { AudioFileName = null };
+        Assert.True(fixture.History.TryReplaceRecord(record));
+
+        var tried = await fixture.Orchestrator.TryProfileAsync(record.Id, "mail");
+
+        Assert.Equal(record.RawText, tried.RawText);
+        Assert.Equal("mail", tried.ProfileId);
+    });
+
+    [Fact]
     public Task RetryUnavailablePrompt_PreservesOriginalStatus() => BoundedTest.RunAsync(async () =>
     {
         await using var fixture = new OrchestratorCompositionFixture();

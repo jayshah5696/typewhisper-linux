@@ -54,9 +54,17 @@ The orchestrator uses text around the caret when AT-SPI can read the target fiel
 
 At dictation start, [[src/TypeWhisper.Linux/Services/DictationOrchestrator.cs|the orchestrator]] checks that the tracked editable field still has focus before locking it. When paste lock captured only the start window, [[src/TypeWhisper.Linux/Services/TextInsertionService.cs|text insertion]] checks that window's focus before pasting. X11 can restore focus to the window. On Wayland the window must still have focus.
 
+## Prompt palette
+
+The prompt palette runs a saved prompt or a typed one-off instruction on the selected text and shows the result before it replaces anything.
+
+[[src/TypeWhisper.Linux/Services/PromptPaletteService.cs|The palette service]] captures the selection, streams the reply into the preview, and inserts it only when the user accepts. Escape leaves the original text. Prompts that hand their result to a plugin action skip the preview. [[src/TypeWhisper.Linux/Services/PromptPaletteChoices.cs|The choices]] put the prompt used last on top and add the typed words as a one-off instruction.
+
 ## Dictation Recovery and History
 
 History and recovery retain completed transcripts when delivery fails, subject to the user's retention and recording settings. They do not guarantee recovery of every interrupted capture or failed recognition.
+
+History shows the list beside a reading pane. An entry can be cleaned up again, or processed again with another profile; [[src/TypeWhisper.Linux/Services/DictationOrchestrator.Recovery.cs|both previews]] leave the saved entry, statistics, and learning data unchanged until the user copies the result.
 
 If delivery fails, the recovery overlay opens the History entry where the user can copy the original or run cleanup again. History also summarizes transcription time and the provider, model, and time of recorded LLM calls. Detailed prompts and replies follow the separate provenance setting. See [[verification#Virtual Audio and Needle Smoke]].
 

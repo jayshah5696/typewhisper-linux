@@ -239,7 +239,7 @@ public sealed class ComputedLocalizationTests(UiSession ui)
                 var cliPath = general.CliBundledPathText;
                 var cliStatus = general.CliStatusText;
                 var apiStatus = general.ApiStatusText;
-                var header = plugins.HeaderSummary;
+                var header = plugins.EnabledTabLabel;
 
                 Loc.Instance.CurrentLanguage = "de";
                 Dispatcher.UIThread.RunJobs();
@@ -248,7 +248,7 @@ public sealed class ComputedLocalizationTests(UiSession ui)
                 Assert.NotEqual(cliStatus, general.CliStatusText);
                 Assert.NotEqual(apiStatus, general.ApiStatusText);
                 Assert.Equal(api.StatusText, general.ApiStatusText);
-                Assert.NotEqual(header, plugins.HeaderSummary);
+                Assert.NotEqual(header, plugins.EnabledTabLabel);
             }
             finally
             {

@@ -51,13 +51,17 @@ public partial class DictationOverlayWindow : Window
         _settings.SettingsChanged += _ => Dispatcher.UIThread.Post(() =>
         {
             if (!_settings.Current.ShowFloatingControl) CancelDockDrag();
-            ConfigureNativeWindow();
             PositionOverlay();
         });
 
         Opened += OnOverlayOpened;
         Closed += OnOverlayClosed;
-        SizeChanged += (_, _) => PositionOverlay();
+        SizeChanged += (_, _) =>
+        {
+            // The dock hint is wider than the control that is dragged.
+            if (_dockDrag.IsDragging) KeepDragOnScreen(Position);
+            else PositionOverlay();
+        };
 
         AddHandler(PointerPressedEvent, OnDockPressed, RoutingStrategies.Tunnel);
         AddHandler(PointerMovedEvent, OnDockMoved, RoutingStrategies.Tunnel);
@@ -71,8 +75,11 @@ public partial class DictationOverlayWindow : Window
             _launcherCollapseTimer.Stop();
             _viewModel.SetLauncherExpanded(true);
         };
+        // A pointer that rests where feedback appears does not move, so it does not hold it.
+        PointerMoved += (_, _) => _viewModel.HoldFeedback(true);
         PointerExited += (_, _) =>
         {
+            _viewModel.HoldFeedback(false);
             if (_viewModel.ShowLauncher && !_dockDrag.IsPressed)
                 _launcherCollapseTimer.Start();
         };
@@ -103,11 +110,14 @@ public partial class DictationOverlayWindow : Window
     private void ConfigureNativeWindow()
     {
         if (TryGetPlatformHandle() is { HandleDescriptor: "XID", Handle: var xid } && xid != IntPtr.Zero)
-            X11NonActivatingWindow.Apply((nuint)xid, _settings?.Current.ShowFloatingControl == true);
+            X11NonActivatingWindow.Apply((nuint)xid);
     }
+
+    private bool _closed;
 
     private void OnOverlayClosed(object? sender, EventArgs e)
     {
+        _closed = true;
         _launcherCollapseTimer.Stop();
         CancelDockDrag();
         if (Screens is { } screens)
@@ -151,12 +161,10 @@ public partial class DictationOverlayWindow : Window
                         if (string.IsNullOrWhiteSpace(partialText))
                         {
                             PartialPreviewScrollViewer?.ScrollToHome();
-                            CompactPartialPreviewScrollViewer?.ScrollToHome();
                         }
                         else
                         {
                             PartialPreviewScrollViewer?.ScrollToEnd();
-                            CompactPartialPreviewScrollViewer?.ScrollToEnd();
                         }
                     },
                     DispatcherPriority.Background);
@@ -186,7 +194,8 @@ public partial class DictationOverlayWindow : Window
 
     private void UpdateWindowVisibility()
     {
-        if (_viewModel is null)
+        // A posted update can arrive after the window closed, and a closed window cannot be shown.
+        if (_viewModel is null || _closed)
         {
             return;
         }
@@ -435,10 +444,19 @@ public partial class DictationOverlayWindow : Window
         _changingDockCapture = true;
         try { e.Pointer.Capture(this); }
         finally { _changingDockCapture = false; }
-        SetPositionProgrammatically(position);
+        KeepDragOnScreen(position);
         if (ScreenForDrop(point) is { } screen)
             _viewModel!.DockTargetEdge = OverlayDocking.NearestEdge(point, screen.WorkingArea, _settings!.Current.OverlayPosition);
         e.Handled = true;
+    }
+
+    private void KeepDragOnScreen(PixelPoint position)
+    {
+        var size = PixelSize.FromSize(Bounds.Size, RenderScaling);
+        var center = new PixelPoint(position.X + size.Width / 2, position.Y + size.Height / 2);
+        SetPositionProgrammatically(ScreenForDrop(center) is { } screen
+            ? OverlayDocking.KeepInside(position, screen.Bounds, size)
+            : position);
     }
 
     private void OnDockReleased(object? sender, PointerReleasedEventArgs e)

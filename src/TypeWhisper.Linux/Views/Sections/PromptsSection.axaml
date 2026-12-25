@@ -7,49 +7,34 @@
              xmlns:loc="using:TypeWhisper.Linux.Services.Localization"
              x:Class="TypeWhisper.Linux.Views.Sections.PromptsSection"
              x:DataType="vm:PromptsSectionViewModel">
-    <UserControl.Styles>
-        <Style Selector="Border.panel">
-            <Setter Property="Background" Value="{DynamicResource TwSurfaceBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource TwBorderSubtleBrush}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="14" />
-        </Style>
-        <Style Selector="Border.badge">
-            <Setter Property="CornerRadius" Value="999" />
-            <Setter Property="Padding" Value="8,3" />
-        </Style>
-    </UserControl.Styles>
 
     <ScrollViewer VerticalScrollBarVisibility="Auto"
                   HorizontalScrollBarVisibility="Disabled">
-        <StackPanel Margin="28"
-                    MaxWidth="980"
+        <StackPanel Margin="28,10,28,28"
+                    MaxWidth="{DynamicResource TwPageMaxWidth}"
                     Spacing="18">
             <Border Classes="panel"
                     Padding="18,14">
                 <Grid ColumnDefinitions="*,Auto"
                       ColumnSpacing="16">
                     <StackPanel Spacing="4">
-                        <TextBlock Text="{loc:Str Prompts.Title}"
-                                   FontSize="16"
-                                   FontWeight="SemiBold" />
                         <TextBlock Text="{Binding Summary}"
-                                   FontSize="12.5"
+                                   FontSize="{DynamicResource TwFontBody}"
                                    Foreground="{DynamicResource TwTextMutedBrush}" />
                         <TextBlock Text="{Binding PromptsHint}"
-                                   FontSize="12"
+                                   FontSize="{DynamicResource TwFontCaption}"
                                    Foreground="{DynamicResource TwTextSecondaryBrush}"
                                    TextWrapping="Wrap" />
 
                         <Border Background="{DynamicResource TwErrorSubtleBrush}"
                                 BorderBrush="{DynamicResource TwErrorBorderBrush}"
                                 BorderThickness="1"
-                                CornerRadius="8"
+                                CornerRadius="6"
                                 Padding="10"
                                 Margin="0,6,0,0"
                                 IsVisible="{Binding HasError}">
                             <TextBlock Text="{Binding ErrorText}"
-                                       FontSize="12"
+                                       FontSize="{DynamicResource TwFontCaption}"
                                        TextWrapping="Wrap"
                                        Foreground="{DynamicResource TwErrorTextBrush}" />
                         </Border>
@@ -58,12 +43,10 @@
                     <Button Grid.Column="1"
                             Content="{loc:Str Common.New}"
                             Command="{Binding StartCreateCommand}"
+                            IsVisible="{Binding !ShowEmptyState}"
                             Padding="18,8"
-                            Background="{DynamicResource TwAccentBrush}"
-                            BorderBrush="{DynamicResource TwAccentBrush}"
-                            Foreground="{DynamicResource TwOnAccentBrush}"
                             HorizontalAlignment="Right"
-                            VerticalAlignment="Center" />
+                            VerticalAlignment="Center" Classes="accent" />
                 </Grid>
             </Border>
 
@@ -71,7 +54,7 @@
                     Padding="18,16">
                 <StackPanel Spacing="8">
                     <TextBlock Text="{loc:Str Prompts.CleanupProvider}"
-                               FontSize="16"
+                               FontSize="{DynamicResource TwFontTitle}"
                                FontWeight="SemiBold" />
                     <controls:SearchableComboBox ItemsSource="{Binding DefaultProviderOptions}"
                                                  AutomationProperties.Name="{loc:Str Prompts.CleanupProvider}"
@@ -84,7 +67,7 @@
                         </controls:SearchableComboBox.ItemTemplate>
                     </controls:SearchableComboBox>
                     <TextBlock Text="{loc:Str Prompts.CleanupProviderHelp}"
-                               FontSize="12"
+                               FontSize="{DynamicResource TwFontCaption}"
                                Foreground="{DynamicResource TwTextSecondaryBrush}"
                                TextWrapping="Wrap" />
                 </StackPanel>
@@ -94,7 +77,7 @@
                     Padding="18,16">
                 <StackPanel Spacing="12">
                     <TextBlock Text="{loc:Str Prompts.CommandModeTitle}"
-                               FontSize="16"
+                               FontSize="{DynamicResource TwFontTitle}"
                                FontWeight="SemiBold" />
 
                     <Grid ColumnDefinitions="*,Auto"
@@ -102,10 +85,10 @@
                         <StackPanel Grid.Column="0"
                                     Spacing="4">
                             <TextBlock Text="{loc:Str Prompts.CommandModeToggle}"
-                                       FontSize="13.5"
+                                       FontSize="{DynamicResource TwFontBody}"
                                        FontWeight="SemiBold" />
                             <TextBlock Text="{loc:Str Prompts.CommandModeHint}"
-                                       FontSize="12"
+                                       FontSize="{DynamicResource TwFontCaption}"
                                        Foreground="{DynamicResource TwTextSecondaryBrush}"
                                        TextWrapping="Wrap" />
                         </StackPanel>
@@ -122,7 +105,7 @@
                                  AutomationProperties.Name="{loc:Str Prompts.CommandKeyphrase}"
                                  PlaceholderText="{loc:Str Prompts.CommandKeyphrasePlaceholder}" />
                         <TextBlock Text="{loc:Str Prompts.CommandKeyphraseHelp}"
-                                   FontSize="12"
+                                   FontSize="{DynamicResource TwFontCaption}"
                                    Foreground="{DynamicResource TwTextSecondaryBrush}"
                                    TextWrapping="Wrap" />
 
@@ -141,7 +124,7 @@
                             </controls:SearchableComboBox.ItemTemplate>
                         </controls:SearchableComboBox>
                         <TextBlock Text="{loc:Str Prompts.CommandModelHelp}"
-                                   FontSize="12"
+                                   FontSize="{DynamicResource TwFontCaption}"
                                    Foreground="{DynamicResource TwTextSecondaryBrush}"
                                    TextWrapping="Wrap" />
                     </StackPanel>
@@ -151,7 +134,7 @@
             <Border Background="{DynamicResource TwWarningSubtleBrush}"
                     BorderBrush="{DynamicResource TwWarningBorderBrush}"
                     BorderThickness="1"
-                    CornerRadius="12"
+                    CornerRadius="10"
                     Padding="14,10"
                     IsVisible="{Binding ShowProviderWarning}">
                 <Grid ColumnDefinitions="Auto,*"
@@ -181,15 +164,12 @@
                         <TextBlock Text="{loc:Str Prompts.EmptyState}"
                                    HorizontalAlignment="Center"
                                    Margin="0,70,0,8"
-                                   FontSize="16"
+                                   FontSize="{DynamicResource TwFontTitle}"
                                    FontWeight="SemiBold" />
                         <Button Content="{loc:Str Common.New}"
                                 Command="{Binding StartCreateCommand}"
                                 HorizontalAlignment="Center"
-                                Margin="0,0,0,70"
-                                Background="{DynamicResource TwAccentBrush}"
-                                BorderBrush="{DynamicResource TwAccentBrush}"
-                                Foreground="{DynamicResource TwOnAccentBrush}" />
+                                Margin="0,0,0,70" Classes="accent" />
                     </StackPanel>
 
                     <ItemsControl ItemsSource="{Binding Actions}"
@@ -209,7 +189,7 @@
                                             <TextBlock Text="{Binding Icon}"
                                                        HorizontalAlignment="Center"
                                                        VerticalAlignment="Center"
-                                                       FontSize="17" />
+                                                       FontSize="{DynamicResource TwFontHeading}" />
                                         </Border>
 
                                         <StackPanel Grid.Column="1"
@@ -217,7 +197,7 @@
                                             <StackPanel Orientation="Horizontal"
                                                         Spacing="8">
                                                 <TextBlock Text="{Binding Name}"
-                                                           FontSize="13.5"
+                                                           FontSize="{DynamicResource TwFontBody}"
                                                            FontWeight="SemiBold" />
                                                 <Border Classes="badge"
                                                         Background="{DynamicResource TwAccentSubtleBrush}"
@@ -225,12 +205,12 @@
                                                         BorderThickness="1">
                                                     <TextBlock
                                                         Text="{Binding IsEnabled, Converter={x:Static loc:LocBoolConverter.Instance}, ConverterParameter='Common.Enabled|Common.Disabled'}"
-                                                        FontSize="10.5"
+                                                        FontSize="{DynamicResource TwFontCaption}"
                                                         Foreground="{DynamicResource TwAccentSubtleTextBrush}" />
                                                 </Border>
                                             </StackPanel>
                                             <TextBlock Text="{Binding SystemPrompt}"
-                                                       FontSize="12.5"
+                                                       FontSize="{DynamicResource TwFontBody}"
                                                        Foreground="{DynamicResource TwTextMutedBrush}"
                                                        MaxLines="2"
                                                        TextTrimming="CharacterEllipsis"
@@ -260,6 +240,7 @@
             </Border>
 
             <Border Classes="panel"
+                    x:Name="Editor"
                     Padding="18,16"
                     IsVisible="{Binding ShowEditor}">
                 <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto"
@@ -267,7 +248,7 @@
                       ColumnSpacing="12">
                     <TextBlock Grid.ColumnSpan="2"
                                Text="{Binding EditorTitle}"
-                               FontSize="16"
+                               FontSize="{DynamicResource TwFontTitle}"
                                FontWeight="SemiBold"
                                Margin="0,0,0,10" />
 
@@ -276,7 +257,7 @@
                                 Grid.ColumnSpan="2">
                         <TextBlock Text="{loc:Str Prompts.Name}"
                                    Margin="0,0,0,6" />
-                        <TextBox Text="{Binding EditName}"
+                        <TextBox x:Name="EditorName" Text="{Binding EditName}"
                                  AutomationProperties.Name="{loc:Str Prompts.Name}" />
                     </StackPanel>
 
@@ -332,13 +313,13 @@
                                 Margin="0,14,0,0">
                         <TextBlock Text="{loc:Str Prompts.Hotkey}"
                                    Margin="0,0,0,6" />
-                        <TextBox Text="{Binding EditHotkeyKey}"
-                                 AutomationProperties.Name="{loc:Str Prompts.Hotkey}"
-                                 PlaceholderText="{loc:Str Prompts.HotkeyPlaceholder}" />
+                        <controls:ShortcutBox Text="{Binding EditHotkeyKey}"
+                                              Hotkeys="{Binding Hotkeys}"
+                                              AutomationProperties.Name="{loc:Str Prompts.Hotkey}" />
                         <TextBlock Text="{Binding HotkeyValidationMessage}"
                                    IsVisible="{Binding HotkeyValidationMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                                    Foreground="{DynamicResource TwWarningTextBrush}"
-                                   FontSize="12"
+                                   FontSize="{DynamicResource TwFontCaption}"
                                    TextWrapping="Wrap"
                                    Margin="0,6,0,0" />
                     </StackPanel>
@@ -377,10 +358,7 @@
                         <Button Content="{loc:Str Common.Cancel}"
                                 Command="{Binding CancelEditCommand}" />
                         <Button Content="{loc:Str Common.Save}"
-                                Command="{Binding SaveActionCommand}"
-                                Background="{DynamicResource TwAccentBrush}"
-                                BorderBrush="{DynamicResource TwAccentBrush}"
-                                Foreground="{DynamicResource TwOnAccentBrush}" />
+                                Command="{Binding SaveActionCommand}" Classes="accent" />
                     </StackPanel>
                 </Grid>
             </Border>

@@ -9,114 +9,6 @@ namespace TypeWhisper.Linux.Tests;
 
 public sealed class DictationOverlayViewModelTests
 {
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void RecordingTimerTick_TimerInSideSlot_RaisesOnlyCorrespondingTextNotification(
-        bool timerOnLeft
-    )
-    {
-        var settings = new FakeSettingsService(
-            AppSettings.Default with
-            {
-                OverlayLeftWidget = timerOnLeft
-                    ? OverlayWidget.Timer
-                    : OverlayWidget.Profile,
-                OverlayRightWidget = timerOnLeft
-                    ? OverlayWidget.Profile
-                    : OverlayWidget.Timer,
-            });
-        var sut = CreateViewModel(settings);
-        var propertyNames = TrackPropertyChanges(sut);
-
-        sut.RecordingTimerTick();
-
-        Assert.Equal(
-            [timerOnLeft
-                ? nameof(DictationOverlayViewModel.LeftText)
-                : nameof(DictationOverlayViewModel.RightText)],
-            SideTextNotifications(propertyNames)
-        );
-    }
-
-    [Fact]
-    public void RecordingTimerTick_NoTimerSlots_DoesNotRaiseSideTextNotifications()
-    {
-        var settings = new FakeSettingsService(
-            AppSettings.Default with
-            {
-                OverlayLeftWidget = OverlayWidget.Profile,
-                OverlayRightWidget = OverlayWidget.HotkeyMode,
-            });
-        var sut = CreateViewModel(settings);
-        var propertyNames = TrackPropertyChanges(sut);
-
-        sut.RecordingTimerTick();
-
-        Assert.Empty(SideTextNotifications(propertyNames));
-    }
-
-    [Fact]
-    public void ClockTimerTick_VisibleClockSlot_RaisesOnlyClockSlotTextNotification()
-    {
-        var settings = new FakeSettingsService(
-            AppSettings.Default with
-            {
-                OverlayLeftWidget = OverlayWidget.Profile,
-                OverlayRightWidget = OverlayWidget.Clock,
-            });
-        var sut = CreateViewModel(settings);
-        sut.IsOverlayVisible = true;
-        var propertyNames = TrackPropertyChanges(sut);
-
-        sut.ClockTimerTick();
-
-        Assert.Equal(
-            [nameof(DictationOverlayViewModel.RightText)],
-            SideTextNotifications(propertyNames)
-        );
-
-        sut.IsOverlayVisible = false;
-    }
-
-    [Fact]
-    public void ClockTimer_TracksLiveSlotSettingAndOverlayVisibility()
-    {
-        var settings = new FakeSettingsService(
-            AppSettings.Default with
-            {
-                OverlayLeftWidget = OverlayWidget.Clock,
-                OverlayRightWidget = OverlayWidget.Profile,
-            });
-        var sut = CreateViewModel(settings);
-
-        Assert.False(sut.IsClockTimerRunning);
-
-        sut.IsOverlayVisible = true;
-
-        Assert.True(sut.IsClockTimerRunning);
-
-        settings.Change(
-            settings.Current with
-            {
-                OverlayLeftWidget = OverlayWidget.Profile,
-            });
-
-        Assert.False(sut.IsClockTimerRunning);
-
-        settings.Change(
-            settings.Current with
-            {
-                OverlayRightWidget = OverlayWidget.Clock,
-            });
-
-        Assert.True(sut.IsClockTimerRunning);
-
-        sut.IsOverlayVisible = false;
-
-        Assert.False(sut.IsClockTimerRunning);
-    }
-
     [Fact]
     public void AudioLevel_ServiceDeliveryUpdatesBeforeJobReturnsWithoutConsumerPost()
     {
@@ -564,7 +456,7 @@ public sealed class DictationOverlayViewModelTests
     [Fact]
     public void CompactSuccess_NeverHidesCopyWarningsOrActionResults()
     {
-        var sut = CreateViewModel(new FakeSettingsService(AppSettings.Default with { ShowFloatingControl = true }));
+        var sut = CreateViewModel(new FakeSettingsService(AppSettings.Default with { OverlaySize = OverlaySize.Compact }));
         sut.ApplyState(new DictationOverlayState { ShowFeedback = true, DeliverySucceeded = true, FeedbackText = "Typed text" });
         Assert.True(sut.ShowSuccessConfirmation);
         Assert.False(sut.ShowDetailedFeedback);
@@ -629,23 +521,248 @@ public sealed class DictationOverlayViewModelTests
         Assert.Equal(28, sut.LauncherButtonHeight);
     }
 
+    [Theory]
+    [InlineData(OverlaySize.Full, OverlayPosition.Bottom, false, true)]
+    [InlineData(OverlaySize.Full, OverlayPosition.Left, false, true)]
+    [InlineData(OverlaySize.Compact, OverlayPosition.Bottom, false, false)]
+    [InlineData(OverlaySize.Compact, OverlayPosition.Left, true, false)]
+    public void Size_DecidesWhatThePanelShows(OverlaySize size, OverlayPosition edge, bool narrow, bool context)
+    {
+        var (sut, _, _) = CreateRecording(new OverlayActions(), size: size, edge: edge);
+
+        Assert.True(sut.ShowRecordingControls);
+        Assert.Equal(narrow, sut.IsNarrow);
+        Assert.Equal(context, sut.ShowContext);
+        Assert.Equal(context, sut.ShowRecordingHint);
+    }
+
+    [Fact]
+    public void AnotherWorkflow_ShowsItsStatusWithoutDictationControls()
+    {
+        var settings = new FakeSettingsService(AppSettings.Default with { OverlaySize = OverlaySize.Compact });
+        var coordinator = new OverlayCoordinator(settings, action => action());
+        var sut = new DictationOverlayViewModel(settings, action => action(), overlayCoordinator: coordinator,
+            stopDictation: () => Task.CompletedTask, cancelDictation: () => Task.CompletedTask);
+
+        coordinator.Show(coordinator.Acquire(OverlayRequester.Transform),
+            new DictationOverlayState { IsOverlayVisible = true, IsRecording = true, StatusText = "Speak the edit" });
+
+        Assert.True(sut.ShowWorkflow);
+        Assert.True(sut.ShowRecordingHint);
+        Assert.Equal("Speak the edit", sut.StatusText);
+        Assert.False(sut.ShowCancel);
+        Assert.False(sut.ShowContext);
+    }
+
+    [Fact]
+    public void LiveText_DimsOnlyTheWordsThatMayStillChange()
+    {
+        var (sut, coordinator, token) = CreateRecording(new OverlayActions());
+
+        coordinator.Update(token, state => state with { PartialText = "Let us meat" });
+        Assert.Equal(("", "Let us meat"), (sut.SettledText, sut.TentativeText));
+        coordinator.Update(token, state => state with { PartialText = "Let us meet on" });
+        Assert.Equal(("Let us ", "meet on"), (sut.SettledText, sut.TentativeText));
+        Assert.False(sut.ShowRecordingHint);
+
+        // Once the recording stops, all of it is what was heard.
+        coordinator.Update(token, state => state with { IsRecording = false });
+        Assert.Equal(("Let us meet on", ""), (sut.SettledText, sut.TentativeText));
+    }
+
+    [Fact]
+    public async Task ChoosingAProfile_SwitchesTheRecordingThatShowsTheList()
+    {
+        var work = Profile("work", "Work");
+        var switches = new List<(OverlayPresentationToken, string?)>();
+        var (sut, coordinator, token) = CreateRecording(new OverlayActions
+        {
+            Profiles = () => [work, Profile("chat", "Chat")],
+            SwitchProfile = (owner, id) => { switches.Add((owner, id)); return Task.CompletedTask; },
+        });
+        coordinator.Update(token, state => state with
+        {
+            ActiveProfileId = "work", ActiveProfileName = "Work", ActiveLanguage = DictationOverlayState.AutomaticLanguage,
+        });
+
+        sut.ToggleProfilesCommand.Execute(null);
+        Assert.Equal([Loc.Instance["Overlay.NoProfile"], "Work", "Chat"], sut.ProfileChoices.Select(choice => choice.Name));
+        Assert.Equal("Work", Assert.Single(sut.ProfileChoices, choice => choice.IsCurrent).Name);
+        await sut.ChooseCommand.ExecuteAsync(sut.ProfileChoices[1]);
+        Assert.Empty(switches);
+        Assert.Empty(sut.ProfileChoices);
+
+        sut.ToggleProfilesCommand.Execute(null);
+        await sut.ChooseCommand.ExecuteAsync(sut.ProfileChoices[2]);
+        sut.ToggleProfilesCommand.Execute(null);
+        await sut.ChooseCommand.ExecuteAsync(sut.ProfileChoices[0]);
+        Assert.Equal([(token, "chat"), (token, null)], switches);
+    }
+
+    [Fact]
+    public async Task OpenProfileList_ClosesWithTheRecording_AndCannotSwitchTheNextOne()
+    {
+        var switched = 0;
+        var (sut, coordinator, token) = CreateRecording(new OverlayActions
+        {
+            Profiles = () => [Profile("work", "Work")],
+            SwitchProfile = (_, _) => { switched++; return Task.CompletedTask; },
+        });
+        sut.ToggleProfilesCommand.Execute(null);
+        var choice = sut.ProfileChoices[1];
+
+        coordinator.Update(token, state => state with { IsRecording = false });
+        Assert.Empty(sut.ProfileChoices);
+        await sut.ChooseCommand.ExecuteAsync(choice);
+        Assert.Equal(0, switched);
+    }
+
+    [Theory]
+    [InlineData(0f, 5, true)]
+    [InlineData(0.0005f, 5, true)]
+    [InlineData(0f, 1, false)]
+    [InlineData(0.02f, 5, false)]
+    public async Task SilentMicrophone_IsNamedAfterAMoment_AndCanBeReplaced(float level, int seconds, bool warned)
+    {
+        var headset = new AudioInputDevice(1, "Headset", 1, true, "headset");
+        var webcam = new AudioInputDevice(2, "Webcam", 1, false, "webcam");
+        AudioInputDevice? chosen = null;
+        var jobs = new List<Action>();
+        using var audio = new AudioRecordingService(_ => { }, () => 0, () => { }, postToUiThread: jobs.Add);
+        Assert.True(audio.StartPreview());
+        var (sut, coordinator, token) = CreateRecording(new OverlayActions
+        {
+            Microphones = () => ([headset, webcam], headset),
+            SwitchMicrophone = (_, device) => { chosen = device; return Task.CompletedTask; },
+        }, audio);
+        coordinator.Update(token, state => state with { SessionStartedAtUtc = DateTime.UtcNow.AddSeconds(-seconds) });
+        audio.ProcessAudioBufferForTest([level]);
+        jobs.ForEach(job => job());
+
+        sut.RecordingTimerTick();
+
+        Assert.Equal(warned, sut.ShowNoSound);
+        if (!warned)
+        {
+            return;
+        }
+
+        Assert.Contains("Headset", sut.NoSoundText, StringComparison.Ordinal);
+        sut.ToggleMicrophonesCommand.Execute(null);
+        await sut.ChooseCommand.ExecuteAsync(Assert.Single(sut.MicrophoneChoices));
+        Assert.Equal(webcam, chosen);
+    }
+
+    [Fact]
+    public void SoundAfterTheWarning_TakesItBack()
+    {
+        var jobs = new List<Action>();
+        using var audio = new AudioRecordingService(_ => { }, () => 0, () => { }, postToUiThread: jobs.Add);
+        Assert.True(audio.StartPreview());
+        var (sut, coordinator, token) = CreateRecording(new OverlayActions
+        {
+            Microphones = () => ([], new AudioInputDevice(1, "Headset", 1, true, "headset")),
+        }, audio);
+        coordinator.Update(token, state => state with { SessionStartedAtUtc = DateTime.UtcNow.AddSeconds(-9) });
+        sut.RecordingTimerTick();
+        Assert.True(sut.ShowNoSound);
+
+        audio.ProcessAudioBufferForTest([0.1f]);
+        jobs.ForEach(job => job());
+        sut.RecordingTimerTick();
+
+        Assert.False(sut.ShowNoSound);
+    }
+
+    [Fact]
+    public async Task Undo_ReportsTheOutcomeAndKeepsTheTextCopyable()
+    {
+        var (sut, coordinator, token) = CreateRecording(new OverlayActions { Undo = _ => Task.FromResult(true) });
+        coordinator.Show(token, Delivered(new OverlayDelivery("Hello there.", null, true)));
+        Assert.True(sut.HasUndo);
+        Assert.False(sut.HasUseOriginal);
+
+        await sut.UndoDeliveryCommand.ExecuteAsync(null);
+
+        Assert.Equal(Loc.Instance["Overlay.Undone"], sut.FeedbackText);
+        Assert.False(sut.FeedbackIsError);
+        Assert.False(sut.HasUndo);
+        Assert.True(sut.HasRecoveryText);
+    }
+
+    [Fact]
+    public async Task UseOriginal_ThatFails_OffersTheOriginalWordsToCopy()
+    {
+        string? copied = null;
+        var (sut, coordinator, token) = CreateRecording(
+            new OverlayActions { UseOriginal = _ => Task.FromResult(false) },
+            copy: text => { copied = text; return Task.FromResult(true); });
+        coordinator.Show(token, Delivered(new OverlayDelivery("Hello there.", "um hello there", true)));
+
+        await sut.UseOriginalTextCommand.ExecuteAsync(null);
+        Assert.True(sut.FeedbackIsError);
+        await sut.CopyRecoveryCommand.ExecuteAsync(null);
+
+        Assert.Equal("um hello there", copied);
+    }
+
+    [Fact]
+    public async Task Retry_ShowsProgressThenTheOutcome_AndAFailureCanBeRetriedAgain()
+    {
+        var attempts = new Queue<TaskCompletionSource>([new TaskCompletionSource(), new TaskCompletionSource()]);
+        var first = attempts.Peek();
+        var ids = new List<string>();
+        var (sut, coordinator, token) = CreateRecording(new OverlayActions
+        {
+            Retry = id => { ids.Add(id); return attempts.Dequeue().Task; },
+        });
+        var second = attempts.Last();
+        coordinator.Show(token, new DictationOverlayState
+        {
+            ShowFeedback = true, FeedbackIsError = true, FeedbackText = "Model failed", RetryRecordId = "record-1",
+        });
+        Assert.True(sut.HasRetry);
+
+        var retry = sut.RetryRecordingCommand.ExecuteAsync(null);
+        Assert.True(sut.ShowProgress);
+        Assert.Equal(Loc.Instance["Overlay.TryingAgain"], sut.StatusText);
+        first.SetException(new InvalidOperationException("Still no model"));
+        await retry;
+        Assert.Equal("Still no model", sut.FeedbackText);
+        Assert.True(sut.HasRetry);
+
+        retry = sut.RetryRecordingCommand.ExecuteAsync(null);
+        second.SetResult();
+        await retry;
+        Assert.Equal(Loc.Instance["Overlay.RecoveryCopied"], sut.FeedbackText);
+        Assert.False(sut.HasRetry);
+        Assert.Equal(["record-1", "record-1"], ids);
+    }
+
+    private static DictationOverlayState Delivered(OverlayDelivery delivery) => new()
+    {
+        ShowFeedback = true, DeliverySucceeded = true, FeedbackText = "Inserted", Delivery = delivery,
+    };
+
+    private static Profile Profile(string id, string name) => new() { Id = id, Name = name };
+
+    private static (DictationOverlayViewModel, OverlayCoordinator, OverlayPresentationToken) CreateRecording(
+        OverlayActions actions, AudioRecordingService? audio = null, Func<string, Task<bool>>? copy = null,
+        OverlaySize size = OverlaySize.Full, OverlayPosition edge = OverlayPosition.Bottom)
+    {
+        var settings = new FakeSettingsService(AppSettings.Default with { OverlaySize = size, OverlayPosition = edge });
+        var coordinator = new OverlayCoordinator(settings, action => action());
+        var sut = new DictationOverlayViewModel(settings, action => action(), audio, overlayCoordinator: coordinator,
+            stopDictation: () => Task.CompletedTask, cancelDictation: () => Task.CompletedTask,
+            copyRecoveryText: copy, actions: actions);
+        var token = coordinator.Acquire(OverlayRequester.Dictation);
+        coordinator.Show(token, new DictationOverlayState { IsOverlayVisible = true, IsRecording = true });
+        return (sut, coordinator, token);
+    }
+
     private static DictationOverlayViewModel CreateViewModel(FakeSettingsService settings)
     {
         return new DictationOverlayViewModel(settings, static action => action());
-    }
-
-    private static List<string?> TrackPropertyChanges(DictationOverlayViewModel sut)
-    {
-        var propertyNames = new List<string?>();
-        sut.PropertyChanged += (_, args) => propertyNames.Add(args.PropertyName);
-        return propertyNames;
-    }
-
-    private static IEnumerable<string?> SideTextNotifications(IEnumerable<string?> propertyNames)
-    {
-        return propertyNames.Where(name =>
-            name is nameof(DictationOverlayViewModel.LeftText)
-                or nameof(DictationOverlayViewModel.RightText));
     }
 
     private sealed class FakeDetectionFailureTracker : IDetectionFailureTracker

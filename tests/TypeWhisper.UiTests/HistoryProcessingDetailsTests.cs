@@ -13,7 +13,7 @@ using Xunit;
 
 namespace TypeWhisper.UiTests;
 
-/// <summary>An expanded History entry shows its engine, transcription time, LLM and LLM time, unclipped.</summary>
+/// <summary>An open History entry shows, under Details, its engine, transcription time, LLM and LLM time, unclipped.</summary>
 [Collection("ui")]
 public sealed class HistoryProcessingDetailsTests(UiSession ui)
 {
@@ -64,7 +64,10 @@ public sealed class HistoryProcessingDetailsTests(UiSession ui)
                     var row = ((HistorySectionViewModel)item.Content!).Groups
                         .SelectMany(group => group.Entries)
                         .Single(entry => entry.Record.Id == RecordId);
-                    row.IsExpanded = true;
+                    row.OpenCommand.Execute(null);
+                    MainWindowRenderTests.Settle();
+                    window.GetVisualDescendants().OfType<Expander>()
+                        .Single(expander => Equals(expander.Header, Loc.Instance["History.Details"])).IsExpanded = true;
                     MainWindowRenderTests.Settle();
 
                     var shown = window.GetVisualDescendants().OfType<TextBlock>()

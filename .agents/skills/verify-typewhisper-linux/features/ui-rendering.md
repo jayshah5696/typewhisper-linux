@@ -10,7 +10,7 @@
 
 ## How to get to it (user POV)
 
-Open TypeWhisper and click through the Settings navigation. Change Settings, then General, then Interface Language to switch the UI language. Shrink the window to about 960 by 640 to see the compact layout.
+Open TypeWhisper. The sidebar has five groups: Home, Vocabulary, Modes, Files, and Settings. Opening a group shows its pages. Ctrl+K searches pages and settings. Change Settings, then General, then Interface Language to switch the UI language. Shrink the window to about 960 by 640 to see the compact layout.
 
 ## Driving it with the headless UI tests
 
@@ -68,7 +68,7 @@ just ui-shortcuts artifacts/verification/$(date +%F)-shortcuts
 - `HiddenDesktop.input(steps)` clicks at screen coordinates and types key combinations through mutter's RemoteDesktop API.
 - `HiddenDesktop.screenshot(path)` captures a real composited frame through mutter's ScreenCast API and GStreamer `pipewiresrc`.
 
-Proven on 2026-10-14: Open Wizard opened the welcome wizard, the Shortcuts nav item opened its section, and the shortcut recorder saved `Ctrl+Shift+F8`, each with screenshots.
+Proven on 2026-10-14: Open Wizard (now Open setup guide on Overview) opened the welcome wizard, the Shortcuts nav item opened its section, and the shortcut recorder saved `Ctrl+Shift+F8`, each with screenshots.
 
 Proven on 2026-10-23 after integrating upstream `d458733e`: the full rendered suite passed 18 tests across four languages and both theme variants. The private desktop check changed Theme to Light and back to Dark through the controls, verified the saved values, selected Floating window, displayed and stopped its sample preview, and inspected local model cards and the fork's wait-limit and GPU choices. The shortcut recorder again saved `Ctrl+Shift+F8`. Repeatable checks and evidence are under `artifacts/verification/2026-10-23-upstream-sync/`.
 

@@ -7,6 +7,8 @@ using isolated throwaway test fixtures. Never touches user data.
 
 from __future__ import annotations
 
+import argparse
+import datetime as dt
 import json
 import os
 import shutil
@@ -28,6 +30,23 @@ def type_text_steps(text: str) -> list[dict]:
         else:
             steps.append({"keys": [ord(c)], "wait": 0.05})
     return steps
+
+
+def type_into(desktop: HiddenDesktop, tree: list, name: str, text: str) -> None:
+    """Click the text field with this accessible name and type into it."""
+    field = find_node(tree, name, role="entry")
+    if field is None:
+        raise RuntimeError(f"No text field named {name!r}")
+    x, y, width, height = field["extents"]
+    point = [x + width // 2, y + height // 2]
+    desktop.input([{"move": point}, {"click": point}] + type_text_steps(text), persistent=True)
+    time.sleep(1.0)
+
+
+def open_page(desktop: HiddenDesktop, group: str, page: str) -> None:
+    desktop.accessibility(click=group)
+    time.sleep(0.5)
+    desktop.accessibility(click=page)
 
 
 def run_checks(out_dir: Path) -> int:
@@ -86,7 +105,7 @@ def run_checks(out_dir: Path) -> int:
 
             # --- Check 1: Profiles ---
             print("[Check 1] Profiles empty state and creation...")
-            desktop.accessibility(click="Profiles")
+            open_page(desktop, "Modes", "Profiles")
             time.sleep(1.5)
             tree = desktop.accessibility()["tree"]
             report["profiles_nav"] = "ProfilesSection" in all_names(tree)
@@ -117,21 +136,14 @@ def run_checks(out_dir: Path) -> int:
 
             # --- Check 2: History ---
             print("[Check 2] History clear-filters and restored rows...")
-            desktop.accessibility(click="History")
+            open_page(desktop, "Home", "History")
             time.sleep(1.5)
             tree = desktop.accessibility()["tree"]
             desktop.screenshot(out_dir / "History-live-seeded.png")
             report["history_seeded_visible"] = any("Restored client notes" in n for n in all_names(tree))
 
             # Filter with search
-            search_lbl = find_node(tree, "Search", role="label")
-            if search_lbl and "extents" in search_lbl:
-                lx, ly, lw, lh = search_lbl["extents"]
-                desktop.input([
-                    {"move": [lx + 50, ly + lh + 15]},
-                    {"click": [lx + 50, ly + lh + 15]},
-                ] + type_text_steps("nomatchquery\n"), persistent=True)
-                time.sleep(1.0)
+            type_into(desktop, tree, "Search", "nomatchquery")
             tree = desktop.accessibility()["tree"]
             desktop.screenshot(out_dir / "History-live-filtered-empty.png")
 
@@ -146,18 +158,14 @@ def run_checks(out_dir: Path) -> int:
 
             # --- Check 3: Dictionary ---
             print("[Check 3] Dictionary clear-search and restored entry...")
-            desktop.accessibility(click="Dictionary")
+            open_page(desktop, "Vocabulary", "Dictionary")
             time.sleep(1.5)
             tree = desktop.accessibility()["tree"]
             desktop.screenshot(out_dir / "Dictionary-live-seeded.png")
             report["dict_seeded_visible"] = "Kubernetes" in all_names(tree)
 
             # Filter with search
-            desktop.input([
-                {"move": [484, 265]},
-                {"click": [484, 265]},
-            ] + type_text_steps("unmatchedterm\n"), persistent=True)
-            time.sleep(1.0)
+            type_into(desktop, tree, "Search entries...", "unmatchedterm")
             tree = desktop.accessibility()["tree"]
             desktop.screenshot(out_dir / "Dictionary-live-filtered-empty.png")
 
@@ -172,7 +180,7 @@ def run_checks(out_dir: Path) -> int:
 
             # --- Check 4: Plugins ---
             print("[Check 4] Plugins tab and disabled filter action...")
-            desktop.accessibility(click="Plugins")
+            open_page(desktop, "Settings", "Plugins")
             time.sleep(1.5)
             tree = desktop.accessibility()["tree"]
             desktop.screenshot(out_dir / "Plugins-live-enabled.png")
@@ -192,7 +200,7 @@ def run_checks(out_dir: Path) -> int:
 
             # --- Check 5: Shortcuts ---
             print("[Check 5] Shortcuts diagnostics toggle...")
-            desktop.accessibility(click="Shortcuts")
+            open_page(desktop, "Settings", "Shortcuts")
             time.sleep(1.5)
             tree = desktop.accessibility()["tree"]
             desktop.screenshot(out_dir / "Shortcuts-live-collapsed.png")
@@ -218,5 +226,7 @@ def run_checks(out_dir: Path) -> int:
 
 
 if __name__ == "__main__":
-    out_dir = Path("artifacts/verification/2026-11-02-ui-implementation/live-library-checks")
-    sys.exit(run_checks(out_dir))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", type=Path,
+                        default=Path(f"artifacts/verification/{dt.date.today()}-live-library-checks"))
+    sys.exit(run_checks(parser.parse_args().out))

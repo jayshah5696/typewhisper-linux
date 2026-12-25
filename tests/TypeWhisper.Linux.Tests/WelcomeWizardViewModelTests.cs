@@ -152,7 +152,7 @@ public sealed class WelcomeWizardViewModelTests
         Assert.Equal(
             Loc.Instance.GetString(
                 "Wizard.ModelReady",
-                Assert.IsType<WizardModelRow>(harness.ViewModel.SelectedModel).DisplayName
+                Assert.IsType<WizardModelRow>(harness.ViewModel.SelectedModel).ModelName
             ),
             harness.ViewModel.ModelStatus
         );
@@ -240,6 +240,21 @@ public sealed class WelcomeWizardViewModelTests
     }
 
     [Fact]
+    public async Task LeavingTheDictationStep_LetsGoOfTheMicrophone()
+    {
+        using var harness = CreateHarness();
+        await harness.ViewModel.ToggleFirstDictationCommand.ExecuteAsync(null);
+        Assert.True(harness.ViewModel.IsFirstDictationRecording);
+
+        harness.ViewModel.StepIndex++;
+
+        Assert.False(harness.ViewModel.IsFirstDictationRecording);
+        Assert.Equal("", harness.ViewModel.FirstDictationStatus);
+        // The stop runs in the background so that Next never waits for the audio device.
+        Assert.True(SpinWait.SpinUntil(() => !harness.Audio.IsRecording, TimeSpan.FromSeconds(5)));
+    }
+
+    [Fact]
     public async Task ToggleFirstDictationCommand_WhenCaptureSessionIsStale_ShowsNoAudioCaptured()
     {
         using var harness = CreateHarness();
@@ -308,31 +323,95 @@ public sealed class WelcomeWizardViewModelTests
     }
 
     [Fact]
-    public void ExtensionRow_UsesNormalizedDescriptorMetadata()
+    public async Task TryDictation_GetsTheModelFirstAndStaysOnTheStep()
     {
-        var plugin = new FakeTranscriptionPlugin();
-        var loaded = TestPluginManagerFactory.CreateLoadedPlugin(
-            Path.GetTempPath(),
-            plugin.PluginId,
-            plugin,
-            PluginNetworkAccess.UserControlled,
-            [PluginCategory.Transcription, PluginCategory.Tts]
-        );
-        using var harness = CreateHarness(
-            plugin,
-            loadedPlugins: [loaded]
-        );
+        using var harness = CreateHarness(new FakeTranscriptionPlugin());
+        var guide = harness.ViewModel;
+        Assert.Equal(Loc.Instance["Wizard.DownloadAndTry"], guide.TryButtonText);
+        Assert.False(guide.NextIsPrimary);
 
-        var row = Assert.Single(harness.ViewModel.ExtensionPlugins);
+        await guide.TryDictationCommand.ExecuteAsync(null);
 
-        Assert.Equal(PluginNetworkAccess.UserControlled, row.NetworkAccess);
-        Assert.True(
-            row.Categories.SetEquals(
-                [PluginCategory.Transcription, PluginCategory.Tts]
-            )
-        );
-        Assert.Equal("User controlled", row.LocationBadge);
-        Assert.False(row.RanLocally);
+        Assert.True(guide.IsModelReady);
+        Assert.Equal(WelcomeWizardViewModel.DictationStep, guide.StepIndex);
+        Assert.Equal(Loc.Instance["Wizard.RecordPhrase"], guide.TryButtonText);
+        Assert.False(guide.IsFirstDictationRecording);
+    }
+
+    [Fact]
+    public async Task FixAll_InstallsMissingPackagesTogether_ThenFixesTheRest()
+    {
+        List<string> log = [];
+        var clipboard = new FakeSetupTask("clipboard", log) { MissingPackage = "wl-clipboard" };
+        var paste = new FakeSetupTask("paste", log) { MissingPackage = "ydotool" };
+        var optional = new FakeSetupTask("optional", log) { Severity = SetupTaskSeverity.Recommended };
+        using var harness = CreateHarness(setupTasks: [optional, clipboard, paste], installPackages: (packages, _) =>
+        {
+            log.Add($"install {string.Join('+', packages)}");
+            clipboard.IsDone = true;
+            clipboard.MissingPackage = paste.MissingPackage = null;
+            return Task.FromResult(new SetupActionOutcome(true, "installed"));
+        });
+        await harness.ViewModel.RecheckSetupCommand.ExecuteAsync(null);
+        Assert.True(harness.ViewModel.CanFixAll);
+
+        await harness.ViewModel.FixAllSetupCommand.ExecuteAsync(null);
+
+        Assert.Equal(["install wl-clipboard+ydotool", "run paste", "run optional"], log);
+        Assert.False(harness.ViewModel.CanFixAll);
+        Assert.True(harness.ViewModel.AllRequiredReady);
+    }
+
+    [Fact]
+    public async Task FixAll_StopsAskingAfterThePasswordPromptIsClosed()
+    {
+        List<string> log = [];
+        var first = new FakeSetupTask("first", log) { Outcome = new(false, "cancelled") { Cancelled = true } };
+        var second = new FakeSetupTask("second", log);
+        using var harness = CreateHarness(setupTasks: [first, second]);
+        await harness.ViewModel.RecheckSetupCommand.ExecuteAsync(null);
+
+        await harness.ViewModel.FixAllSetupCommand.ExecuteAsync(null);
+
+        Assert.Equal(["run first"], log);
+        Assert.Equal("cancelled", harness.ViewModel.SetupItems[0].ActionMessage);
+        Assert.True(harness.ViewModel.CanFixAll);
+    }
+
+    [Fact]
+    public async Task FixAll_WhenOneItemFails_StillFixesTheNext()
+    {
+        List<string> log = [];
+        var first = new FakeSetupTask("first", log) { Outcome = new(false, "failed") };
+        var second = new FakeSetupTask("second", log);
+        using var harness = CreateHarness(setupTasks: [first, second]);
+        await harness.ViewModel.RecheckSetupCommand.ExecuteAsync(null);
+
+        await harness.ViewModel.FixAllSetupCommand.ExecuteAsync(null);
+
+        Assert.Equal(["run first", "run second"], log);
+    }
+
+    private sealed class FakeSetupTask(string id, List<string> log) : ISetupTask
+    {
+        public string Id => id;
+        public string Title => id;
+        public SetupTaskSeverity Severity { get; init; } = SetupTaskSeverity.Required;
+        public string? MissingPackage { get; set; }
+        public bool IsDone { get; set; }
+        public SetupActionOutcome Outcome { get; init; } = new(true, "done");
+        public bool AppliesToThisMachine() => true;
+
+        public Task<SetupTaskState> EvaluateAsync(CancellationToken ct) => Task.FromResult(IsDone
+            ? new SetupTaskState(SetupTaskStatusKind.Satisfied, "ready")
+            : new SetupTaskState(SetupTaskStatusKind.NeedsAction, "open", ActionLabel: "Fix"));
+
+        public Task<SetupActionOutcome> RunActionAsync(CancellationToken ct)
+        {
+            log.Add($"run {id}");
+            IsDone = Outcome.Success;
+            return Task.FromResult(Outcome);
+        }
     }
 
     [Fact]
@@ -540,7 +619,7 @@ public sealed class WelcomeWizardViewModelTests
         using var harness = CreateHarness();
         harness.Hotkey.TrySetRecentTranscriptionsHotkeyFromString("Ctrl+Alt+J");
         var original = harness.Hotkey.CurrentHotkeyString;
-        harness.ViewModel.StepIndex = 2;
+        harness.ViewModel.StepIndex = WelcomeWizardViewModel.ShortcutStep;
         harness.ViewModel.HotkeyText = "Ctrl+Alt+J";
 
         await harness.ViewModel.NextCommand.ExecuteAsync(null);
@@ -549,7 +628,7 @@ public sealed class WelcomeWizardViewModelTests
             Loc.Instance.GetString("Shortcuts.HotkeyCollides", "Ctrl+Alt+J"),
             harness.ViewModel.HotkeyStatus
         );
-        Assert.Equal(2, harness.ViewModel.StepIndex);
+        Assert.Equal(WelcomeWizardViewModel.ShortcutStep, harness.ViewModel.StepIndex);
         Assert.Equal(original, harness.Hotkey.CurrentHotkeyString);
     }
 
@@ -557,7 +636,7 @@ public sealed class WelcomeWizardViewModelTests
     public async Task NextCommand_OnShortcutStep_MalformedHotkeyStillReportsParseError()
     {
         using var harness = CreateHarness();
-        harness.ViewModel.StepIndex = 2;
+        harness.ViewModel.StepIndex = WelcomeWizardViewModel.ShortcutStep;
         harness.ViewModel.HotkeyText = "not-a-key";
 
         await harness.ViewModel.NextCommand.ExecuteAsync(null);
@@ -566,7 +645,7 @@ public sealed class WelcomeWizardViewModelTests
             Loc.Instance.GetString("Wizard.HotkeyParseFailed", "not-a-key"),
             harness.ViewModel.HotkeyStatus
         );
-        Assert.Equal(2, harness.ViewModel.StepIndex);
+        Assert.Equal(WelcomeWizardViewModel.ShortcutStep, harness.ViewModel.StepIndex);
     }
 
     private static FakeCatalogEngine CloudEngine() =>
@@ -593,7 +672,8 @@ public sealed class WelcomeWizardViewModelTests
         IReadOnlyList<LoadedPlugin>? loadedPlugins = null,
         TimeProvider? audioTimeProvider = null,
         Action<Action>? audioPostToUiThread = null,
-        AudioRecordingService? audio = null
+        AudioRecordingService? audio = null,
+        Func<IReadOnlyList<string>, CancellationToken, Task<SetupActionOutcome>>? installPackages = null
     )
     {
         var settings = TestPluginManagerFactory.CreateSettings(initialSettings ?? AppSettings.Default);
@@ -633,7 +713,8 @@ public sealed class WelcomeWizardViewModelTests
             setupTasks ?? [],
             dictionary.Object,
             settings.Object,
-            availableMics: []
+            availableMics: [],
+            installPackages: installPackages
         );
         return new TestHarness(
             viewModel,
@@ -925,6 +1006,11 @@ public sealed class WelcomeWizardViewModelTests
         }
 
         public Task<bool> SendEnterAsync()
+        {
+            return Task.FromResult(false);
+        }
+
+        public Task<bool> SendUndoAsync()
         {
             return Task.FromResult(false);
         }

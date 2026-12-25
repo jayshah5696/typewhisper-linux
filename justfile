@@ -96,7 +96,7 @@ ui-check out=("artifacts/verification/" + `date +%F` + "-ui"):
     TW_UI_SNAPSHOT_DIR="{{out}}" "{{dotnet}}" test tests/TypeWhisper.UiTests/TypeWhisper.UiTests.csproj -c Release --no-build --logger "trx;LogFileName=TypeWhisper.UiTests.trx" --results-directory "{{test_results}}" --blame-hang --blame-hang-timeout 5m --blame-hang-dump-type mini
 
 # Open the isolated app in a hidden headless mutter session (private D-Bus and AT-SPI),
-# click Open Wizard through the accessibility tree, and save screenshots of both states.
+# open the setup guide through the accessibility tree, and save screenshots of both states.
 ui-live out=("artifacts/verification/" + `date +%F` + "-hidden-desktop"):
     uv run --no-project scripts/verification/hidden_desktop.py --out "{{out}}"
 
@@ -136,7 +136,7 @@ verify: eval-tests
 ui-streaming out=("artifacts/verification/" + `date +%F` + "-streaming") audio="/tmp/typewhisper-benchmark/1462-170145-0012.wav":
     uv run --no-project scripts/verification/hidden_desktop.py --mode streaming --out "{{out}}" --audio "{{audio}}"
 
-# Record a main dictation hotkey through Settings > Shortcuts in the hidden desktop, using
+# Record a main dictation shortcut through Settings > Shortcuts in the hidden desktop, using
 # mutter RemoteDesktop input (never the real keyboard), and check the saved setting.
 ui-shortcuts out=("artifacts/verification/" + `date +%F` + "-shortcuts") shortcut="Ctrl+Shift+F8":
     uv run --no-project scripts/verification/hidden_desktop.py --mode shortcuts --out "{{out}}" --shortcut "{{shortcut}}"

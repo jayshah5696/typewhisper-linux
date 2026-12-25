@@ -31,6 +31,8 @@ public sealed partial class ShortcutsSectionViewModel : ObservableObject, IDispo
     [ObservableProperty]
     private bool _isCapturingHotkey;
 
+    public HotkeyService Hotkeys => _hotkey;
+
     public bool CanStartHotkeyCapture => !IsCapturingHotkey && _dictation?.IsRecording != true;
     private readonly Action<Action> _post;
     private readonly ISettingsService _settings;
@@ -213,6 +215,9 @@ public sealed partial class ShortcutsSectionViewModel : ObservableObject, IDispo
         IsCapturingHotkey = false;
         StatusMessage = Loc.Instance["Shortcuts.CaptureCancelled"];
     }
+
+    /// <summary>The field shows a shortcut that is not the one in use.</summary>
+    internal bool HasUnsavedHotkey => HotkeyText != _hotkey.CurrentHotkeyString;
 
     public void ReportUnsupportedHotkey() => StatusMessage = Loc.Instance["Shortcuts.UnsupportedCaptureKey"];
 

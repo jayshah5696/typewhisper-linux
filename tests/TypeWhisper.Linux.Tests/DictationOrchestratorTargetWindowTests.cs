@@ -279,5 +279,6 @@ public sealed class DictationOrchestratorTargetWindowTests
         public Task<bool> TypeTextAsync(string text) => Task.FromResult(false);
         public Task<bool> SendCopyAsync(bool useTerminalShortcut) => Task.FromResult(false);
         public Task<bool> SendEnterAsync() => Task.FromResult(false);
+        public Task<bool> SendUndoAsync() => Task.FromResult(false);
     }
 }

@@ -176,6 +176,7 @@ public sealed class SettingsService : ISettingsService
             LiveTextWindowTop = settings.LiveTextWindowTop is { } top && double.IsFinite(top) ? top : null,
             LiveTextWindowWidth = AppSettings.NormalizeLiveTextWindowWidth(settings.LiveTextWindowWidth),
             LiveTextWindowHeight = AppSettings.NormalizeLiveTextWindowHeight(settings.LiveTextWindowHeight),
+            InterfaceTextSizePercent = AppSettings.NormalizeInterfaceTextSizePercent(settings.InterfaceTextSizePercent),
         };
 
     private static AppSettings NormalizeSpokenFormattingProfiles(AppSettings settings) =>
@@ -188,8 +189,23 @@ public sealed class SettingsService : ISettingsService
             ?? throw new JsonException("Settings JSON deserialized to null.");
         settings = ApplyHistoryRetentionMigration(settings, json);
         settings = ApplyAccelerationMigration(settings, json);
+        settings = ApplyInterfaceThemeMigration(settings, json);
+        settings = ApplyOverlaySizeMigration(settings, json);
         return NormalizeSettings(settings);
     }
+
+    // New installs follow the desktop theme. A file that never held the choice comes from a release
+    // that was always dark, so it stays dark.
+    private static AppSettings ApplyInterfaceThemeMigration(AppSettings settings, string json) =>
+        JsonNode.Parse(json) is JsonObject root && !root.ContainsKey("interfaceTheme")
+            ? settings with { InterfaceTheme = InterfaceTheme.Dark }
+            : settings;
+
+    // The quiet dock always had the small overlay, so a file from before the choice keeps it.
+    private static AppSettings ApplyOverlaySizeMigration(AppSettings settings, string json) =>
+        settings.ShowFloatingControl && JsonNode.Parse(json) is JsonObject root && !root.ContainsKey("overlaySize")
+            ? settings with { OverlaySize = OverlaySize.Compact }
+            : settings;
 
     // A stored list wins; an empty or null list beside an explicit Language keeps that language.
     private static AppSettings NormalizeLanguageHints(AppSettings settings) =>

@@ -32,6 +32,22 @@ public sealed class LastTranscriptionReadbackService(
         var language = records.FirstOrDefault(record =>
             string.Equals(record.Id, entry.Id, StringComparison.OrdinalIgnoreCase)
         )?.Language;
-        speech.ReadBack(entry.FinalText, language);
+        if (speech.ReadBack(entry.FinalText, language) is { } reading)
+        {
+            _ = ReportFailureAsync(reading, entry.FinalText);
+        }
+    }
+
+    private async Task ReportFailureAsync(IManualReadback reading, string text)
+    {
+        await reading.Completion.ConfigureAwait(false);
+        if (reading.FailureMessage is { } failure)
+        {
+            FeedbackRequested?.Invoke(
+                Loc.Instance.GetString(
+                    "History.ReadAloudFailed",
+                    FailureMessageSanitizer.Sanitize(failure, text) ?? Loc.Instance["Common.UnknownError"]),
+                true);
+        }
     }
 }

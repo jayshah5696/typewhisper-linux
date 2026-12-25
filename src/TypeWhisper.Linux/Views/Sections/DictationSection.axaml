@@ -8,21 +8,6 @@
              x:Class="TypeWhisper.Linux.Views.Sections.DictationSection"
              x:DataType="vm:DictationSectionViewModel">
     <UserControl.Styles>
-        <Style Selector="Border.settings-panel">
-            <Setter Property="Background" Value="{DynamicResource TwSurfaceBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource TwBorderSubtleBrush}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="14" />
-            <Setter Property="Margin" Value="0,0,0,18" />
-        </Style>
-        <Style Selector="TextBlock.group-title">
-            <Setter Property="FontSize" Value="16" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Margin" Value="0,0,0,8" />
-        </Style>
-        <Style Selector="Border.row">
-            <Setter Property="Padding" Value="18,12" />
-        </Style>
         <Style Selector="Border.model-status.ready">
             <Setter Property="Background" Value="{DynamicResource TwSuccessFaintBrush}" />
         </Style>
@@ -38,40 +23,11 @@
         <Style Selector="TextBlock.model-status-text.ready">
             <Setter Property="Foreground" Value="{DynamicResource TwSuccessTextBrush}" />
         </Style>
-        <Style Selector="TextBlock.row-label">
-            <Setter Property="FontSize" Value="12.5" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="VerticalAlignment" Value="Center" />
-        </Style>
-        <Style Selector="TextBlock.row-value">
-            <Setter Property="FontSize" Value="12.5" />
-            <Setter Property="VerticalAlignment" Value="Center" />
-            <Setter Property="HorizontalAlignment" Value="Right" />
-        </Style>
-        <Style Selector="Border.chip">
-            <Setter Property="Background" Value="{DynamicResource TwSurfaceRaisedBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource TwBorderBrush}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="999" />
-            <Setter Property="Padding" Value="8,4" />
-            <Setter Property="Margin" Value="0,0,6,6" />
-        </Style>
-        <Style Selector="Button.chip-remove">
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="BorderBrush" Value="Transparent" />
-            <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Padding" Value="0" />
-            <Setter Property="Width" Value="18" />
-            <Setter Property="Height" Value="18" />
-            <Setter Property="HorizontalContentAlignment" Value="Center" />
-            <Setter Property="VerticalContentAlignment" Value="Center" />
-            <Setter Property="Foreground" Value="{DynamicResource TwTextSecondaryBrush}" />
-        </Style>
         <Style Selector="Border.model-card">
             <Setter Property="Background" Value="{DynamicResource TwSurfaceBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource TwBorderSubtleBrush}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="12" />
+            <Setter Property="CornerRadius" Value="10" />
             <Setter Property="Padding" Value="18,14" />
         </Style>
         <Style Selector="Border.model-card.active">
@@ -87,7 +43,7 @@
             <Setter Property="Background" Value="{DynamicResource TwSuccessSubtleBrush}" />
         </Style>
         <Style Selector="TextBlock.model-card-badge-text">
-            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontSize" Value="{DynamicResource TwFontCaption}" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Foreground" Value="{DynamicResource TwTextStrongBrush}" />
         </Style>
@@ -101,14 +57,14 @@
 
     <ScrollViewer VerticalScrollBarVisibility="Auto"
                   HorizontalScrollBarVisibility="Disabled">
-        <StackPanel Margin="28,22,28,28"
-                    MaxWidth="980">
+        <StackPanel Margin="28,10,28,28"
+                    MaxWidth="{DynamicResource TwPageMaxWidth}">
             <TextBlock Text="{loc:Str Dictation.Engine}"
-                       Classes="group-title" />
-            <Border Classes="settings-panel">
-                <Grid RowDefinitions="Auto,1,Auto,1,Auto,1,Auto,Auto">
-                    <Border Grid.Row="0"
-                            Classes="row">
+                       Classes="section-title" />
+
+            <Border Classes="section-panel">
+                <StackPanel>
+                    <Border Classes="row">
                         <!-- The model list shrinks before the label in narrow windows and with long
                              translations of the delete button; it never grows past 320. -->
                         <Grid ColumnSpacing="10">
@@ -139,26 +95,7 @@
                                     Click="OnDeleteSelectedModel" />
                         </Grid>
                     </Border>
-
-                    <Border Grid.Row="1"
-                            Background="{DynamicResource TwFillBrush}" />
-
-                    <Border Grid.Row="2"
-                            Classes="row">
-                        <Grid ColumnDefinitions="*,240">
-                            <TextBlock Text="{loc:Str Dictation.Engine}"
-                                       Classes="row-label" />
-                            <TextBlock Grid.Column="1"
-                                       Text="{Binding EngineName}"
-                                       Classes="row-value" />
-                        </Grid>
-                    </Border>
-
-                    <Border Grid.Row="3"
-                            Background="{DynamicResource TwFillBrush}" />
-
-                    <Border Grid.Row="4"
-                            Classes="row model-status"
+                    <Border Classes="row model-status"
                             Classes.ready="{Binding ModelReady}">
                         <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
                             <TextBlock Text="{loc:Str Dictation.ModelStatus}"
@@ -195,12 +132,426 @@
                             </Border>
                         </Grid>
                     </Border>
+                </StackPanel>
+            </Border>
 
-                    <Border Grid.Row="5"
-                            Background="{DynamicResource TwFillBrush}" />
+            <TextBlock Text="{loc:Str Dictation.Microphone}"
+                       Classes="section-title" />
 
-                    <Border Grid.Row="6"
-                            Classes="row">
+            <Border Classes="section-panel">
+                <StackPanel>
+                    <Border Classes="row">
+                        <Grid ColumnDefinitions="*,320">
+                            <TextBlock Text="{loc:Str Dictation.InputDevice}"
+                                       Classes="row-label" />
+                            <ComboBox Grid.Column="1"
+                                      AutomationProperties.Name="{loc:Str Dictation.InputDevice}"
+                                      ItemsSource="{Binding Devices}"
+                                      SelectedItem="{Binding SelectedDevice}"
+                                      HorizontalAlignment="Stretch">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate x:DataType="svc:AudioInputDevice">
+                                        <TextBlock Text="{Binding Name}" />
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                        </Grid>
+                    </Border>
+                    <Border Classes="row">
+                        <Grid ColumnDefinitions="Auto,*"
+                              ColumnSpacing="12">
+                            <Button Grid.Column="0"
+                                    Content="{loc:Str Common.Refresh}"
+                                    Command="{Binding RefreshDevicesCommand}" />
+                            <ProgressBar Grid.Column="1"
+                                         Minimum="0"
+                                         Maximum="1"
+                                         Value="{Binding PreviewLevel}"
+                                         Height="8"
+                                         VerticalAlignment="Center" />
+                        </Grid>
+                    </Border>
+                    <Border Classes="row">
+                        <Grid ColumnDefinitions="*,Auto"
+                              ColumnSpacing="12">
+                            <StackPanel Grid.Column="0" Spacing="4">
+                                <TextBlock Text="{loc:Str Dictation.MicTest}"
+                                           Classes="row-label" />
+                                <TextBlock Text="{loc:Str Dictation.MicTestHint}"
+                                           FontSize="{DynamicResource TwFontCaption}"
+                                           Foreground="{DynamicResource TwTextSecondaryBrush}"
+                                           TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding MicrophoneTestStatus}"
+                                           AutomationProperties.LiveSetting="Polite"
+                                           TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding MicrophoneTestDevice}"
+                                           IsVisible="{Binding MicrophoneTestDevice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                           FontSize="{DynamicResource TwFontCaption}"
+                                           Foreground="{DynamicResource TwTextSecondaryBrush}"
+                                           TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding MicrophoneTestDetail}"
+                                           IsVisible="{Binding MicrophoneTestDetail, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                           FontSize="{DynamicResource TwFontCaption}"
+                                           Foreground="{DynamicResource TwTextSecondaryBrush}"
+                                           TextWrapping="Wrap" />
+                            </StackPanel>
+                            <Button Grid.Column="1"
+                                    VerticalAlignment="Top"
+                                    Content="{Binding MicrophoneTestButtonText}"
+                                    Command="{Binding ToggleMicrophoneTestCommand}" />
+                        </Grid>
+                    </Border>
+                </StackPanel>
+            </Border>
+
+            <TextBlock Text="{loc:Str Dictation.Language}"
+                       Classes="section-title" />
+
+            <Border Classes="section-panel">
+                <StackPanel>
+                    <Border Classes="row">
+                        <Grid ColumnDefinitions="*,260"
+                              RowDefinitions="Auto,Auto,Auto">
+                            <TextBlock Grid.Row="0" Grid.Column="0" Text="{loc:Str Dictation.SpokenLanguage}"
+                                       Classes="row-label" />
+                            <controls:SearchableComboBox Grid.Column="1"
+                                                         Grid.Row="0"
+                                                         AutomationProperties.Name="{loc:Str Dictation.SpokenLanguage}"
+                                                         ItemsSource="{Binding LanguageChoices}"
+                                                         SelectedItem="{Binding SelectedLanguageOption}"
+                                                         HorizontalAlignment="Stretch">
+                                <controls:SearchableComboBox.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:SpokenLanguageOption">
+                                        <TextBlock Text="{Binding DisplayName}" />
+                                    </DataTemplate>
+                                </controls:SearchableComboBox.ItemTemplate>
+                            </controls:SearchableComboBox>
+                            <TextBlock Grid.Row="1"
+                                       Grid.Column="0"
+                                       Grid.ColumnSpan="2"
+                                       Text="{Binding LanguageSelectionWarning}"
+                                       IsVisible="{Binding LanguageSelectionRequired}"
+                                       FontSize="{DynamicResource TwFontCaption}"
+                                       Foreground="{DynamicResource TwWarningTextBrush}"
+                                       TextWrapping="Wrap"
+                                       Margin="0,8,0,0" />
+                            <TextBlock Grid.Row="2"
+                                       Grid.Column="0"
+                                       Grid.ColumnSpan="2"
+                                       Text="{loc:Str Dictation.LanguageTextOnlyHint}"
+                                       IsVisible="{Binding LanguageIsTextOnly}"
+                                       FontSize="{DynamicResource TwFontCaption}"
+                                       Foreground="{DynamicResource TwTextSecondaryBrush}"
+                                       TextWrapping="Wrap"
+                                       Margin="0,8,0,0" />
+                        </Grid>
+                    </Border>
+                    <Border Classes="row">
+                        <Grid ColumnDefinitions="*,260">
+                            <TextBlock Grid.Column="0" Text="{loc:Str Dictation.TargetLanguage}"
+                                       Classes="row-label" />
+                            <controls:SearchableComboBox Grid.Column="1"
+                                                         AutomationProperties.Name="{loc:Str Dictation.TargetLanguage}"
+                                                         ItemsSource="{Binding TranslationTargetOptions}"
+                                                         SelectedItem="{Binding SelectedTranslationTargetOption}"
+                                                         HorizontalAlignment="Stretch">
+                                <controls:SearchableComboBox.ItemTemplate>
+                                    <DataTemplate x:DataType="models:TranslationTargetOption">
+                                        <TextBlock Text="{Binding DisplayName}" />
+                                    </DataTemplate>
+                                </controls:SearchableComboBox.ItemTemplate>
+                            </controls:SearchableComboBox>
+                        </Grid>
+                    </Border>
+                </StackPanel>
+            </Border>
+
+            <TextBlock Text="{loc:Str Dictation.TextGroup}"
+                       Classes="section-title" />
+
+            <Border Classes="section-panel">
+                <StackPanel>
+                    <Border Classes="row">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Text="{loc:Str Dictation.AutoPaste}"
+                                       Classes="row-label" />
+                            <ToggleSwitch Grid.Column="1"
+                                          AutomationProperties.Name="{loc:Str Dictation.AutoPaste}"
+                                          IsChecked="{Binding AutoPaste}"
+                                          HorizontalAlignment="Right" />
+                        </Grid>
+                    </Border>
+                    <Border Classes="row">
+                        <Grid ColumnDefinitions="*,260">
+                            <TextBlock Text="{loc:Str Dictation.AutoCleanup}"
+                                       Classes="row-label" />
+                            <ComboBox Grid.Column="1"
+                                      AutomationProperties.Name="{loc:Str Dictation.AutoCleanup}"
+                                      ItemsSource="{Binding CleanupLevelOptions}"
+                                      SelectedItem="{Binding SelectedCleanupLevelOption}"
+                                      HorizontalAlignment="Stretch">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:CleanupLevelOption">
+                                        <TextBlock Text="{Binding DisplayName}" />
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                        </Grid>
+                    </Border>
+                </StackPanel>
+            </Border>
+
+            <TextBlock Text="{loc:Str Dictation.MoreGroup}"
+                       Classes="section-title" />
+
+            <!-- Open while no model is ready, because choosing one is then the next step. -->
+            <Expander Header="{loc:Str Dictation.LocalModels}"
+                      AutomationProperties.Name="{loc:Str Dictation.LocalModels}"
+                      IsExpanded="{Binding !ModelReady, Mode=OneTime}">
+                <StackPanel>
+                    <StackPanel Spacing="10"
+                                Margin="0,0,0,18"
+                                IsVisible="{Binding HasLocalModelCards}">
+                        <TextBlock Text="{loc:Str Dictation.LocalModelsDescription}"
+                                   FontSize="{DynamicResource TwFontCaption}"
+                                   Foreground="{DynamicResource TwTextSecondaryBrush}"
+                                   TextWrapping="Wrap" />
+                        <TextBox Text="{Binding LocalModelSearch}"
+                                 PlaceholderText="{loc:Str Dictation.ModelSearch}"
+                                 AutomationProperties.Name="{loc:Str Dictation.ModelSearch}" />
+                        <WrapPanel ItemSpacing="12" LineSpacing="6">
+                            <CheckBox Content="{loc:Str Dictation.ModelFilterLive}"
+                                      IsChecked="{Binding LivePreviewModelsOnly}" />
+                            <Button Content="{loc:Str Dictation.ModelFilterClear}"
+                                    Command="{Binding ClearLocalModelFiltersCommand}"
+                                    IsVisible="{Binding HasLocalModelFilters}" />
+                        </WrapPanel>
+                        <Expander Header="{loc:Str Dictation.ModelFilterLanguages}"
+                                  HorizontalAlignment="Stretch">
+                            <StackPanel Spacing="8">
+                                <TextBlock Text="{loc:Str Dictation.ModelFilterLanguagesHelp}" TextWrapping="Wrap" />
+                                <ItemsControl ItemsSource="{Binding LocalModelLanguageFilters}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <WrapPanel ItemSpacing="12" LineSpacing="4" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:LocalModelLanguageFilter">
+                                            <CheckBox Content="{Binding DisplayName}" IsChecked="{Binding IsSelected}" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Expander>
+                        <TextBlock Text="{Binding LocalModelResultsText}" FontSize="{DynamicResource TwFontCaption}" TextWrapping="Wrap"
+                                   IsVisible="{Binding HasLocalModelFilters}" />
+                        <ItemsControl ItemsSource="{Binding LocalModelCards}">
+                            <!-- Hide the item container, not the card, so unlisted cards leave no spacing. A container
+                                 theme, unlike a style, doesn't also match the presenters inside the buttons. -->
+                            <ItemsControl.ItemContainerTheme>
+                                <ControlTheme TargetType="ContentPresenter"
+                                              x:DataType="vm:LocalModelCard">
+                                    <Setter Property="IsVisible" Value="{Binding IsListed}" />
+                                </ControlTheme>
+                            </ItemsControl.ItemContainerTheme>
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Spacing="10" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:LocalModelCard">
+                                    <Border Classes="model-card"
+                                            Classes.active="{Binding IsActive}">
+                                        <StackPanel Spacing="10">
+                                            <Grid ColumnDefinitions="*,Auto"
+                                                  ColumnSpacing="12">
+                                                <StackPanel Spacing="2">
+                                                    <TextBlock Text="{loc:Str Wizard.ModelLabel}"
+                                                               FontSize="{DynamicResource TwFontCaption}"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource TwAccentTextBrush}"
+                                                               IsVisible="{Binding IsBestForUser}" />
+                                                    <TextBlock Text="{Binding DisplayName}"
+                                                               FontSize="{DynamicResource TwFontTitle}"
+                                                               FontWeight="SemiBold"
+                                                               TextWrapping="Wrap" />
+                                                    <TextBlock Text="{Binding DetailText}"
+                                                               FontSize="{DynamicResource TwFontCaption}"
+                                                               Foreground="{DynamicResource TwTextSecondaryBrush}"
+                                                               TextWrapping="Wrap" />
+                                                </StackPanel>
+                                                <Border Grid.Column="1"
+                                                        Classes="model-card-badge"
+                                                        Classes.active="{Binding IsActive}">
+                                                    <TextBlock Text="{Binding BadgeText}"
+                                                               Classes="model-card-badge-text"
+                                                               Classes.active="{Binding IsActive}"
+                                                               Classes.failed="{Binding IsFailed}" />
+                                                </Border>
+                                            </Grid>
+                                            <TextBlock Text="{Binding CapabilityText}" FontSize="{DynamicResource TwFontCaption}" TextWrapping="Wrap"
+                                                       IsVisible="{Binding CapabilityText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                            <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="12" RowSpacing="6"
+                                                  IsVisible="{Binding HasComparison}"
+                                                  ToolTip.Tip="{loc:Str Dictation.ModelReferenceHelp}">
+                                                <TextBlock Text="{Binding AccuracyText}" FontSize="{DynamicResource TwFontCaption}"
+                                                           IsVisible="{Binding HasAccuracy}" />
+                                                <ProgressBar Grid.Column="1" Height="6" MinWidth="60" VerticalAlignment="Center"
+                                                             Value="{Binding Accuracy, Mode=OneWay}"
+                                                             AutomationProperties.Name="{Binding AccuracyText}"
+                                                             IsVisible="{Binding HasAccuracy}" />
+                                                <TextBlock Grid.Column="2" Text="{Binding AccuracyValueText}" FontSize="{DynamicResource TwFontCaption}"
+                                                           IsVisible="{Binding HasAccuracy}" />
+                                                <TextBlock Grid.Row="1" Text="{loc:Str Dictation.ModelSpeed}" FontSize="{DynamicResource TwFontCaption}"
+                                                           IsVisible="{Binding HasSpeed}" />
+                                                <ProgressBar Grid.Row="1" Grid.Column="1" Height="6" MinWidth="60" VerticalAlignment="Center"
+                                                             Value="{Binding Speed, Mode=OneWay}"
+                                                             AutomationProperties.Name="{loc:Str Dictation.ModelSpeed}"
+                                                             IsVisible="{Binding HasSpeed}" />
+                                                <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding SpeedValueText}" FontSize="{DynamicResource TwFontCaption}"
+                                                           IsVisible="{Binding HasSpeed}" />
+                                            </Grid>
+                                            <Expander Header="{loc:Str Dictation.ModelDetails}" HorizontalAlignment="Stretch">
+                                                <StackPanel Spacing="6">
+                                                    <SelectableTextBlock Text="{Binding LanguagesText}" FontSize="{DynamicResource TwFontCaption}" TextWrapping="Wrap"
+                                                                         IsVisible="{Binding HasLanguages}" />
+                                                    <SelectableTextBlock Text="{Binding LicenseText}" FontSize="{DynamicResource TwFontCaption}" TextWrapping="Wrap"
+                                                                         IsVisible="{Binding HasLicense}" />
+                                                    <TextBlock Text="{loc:Str Dictation.ModelSizeHelp}" FontSize="{DynamicResource TwFontCaption}" TextWrapping="Wrap"
+                                                               Foreground="{DynamicResource TwTextSecondaryBrush}" />
+                                                    <SelectableTextBlock Text="{Binding LicenseUrl}" FontSize="{DynamicResource TwFontCaption}" TextWrapping="Wrap"
+                                                                         IsVisible="{Binding LicenseUrl, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                                    <TextBlock Text="{loc:Str Dictation.ModelReferenceHelp}" FontSize="{DynamicResource TwFontCaption}" TextWrapping="Wrap"
+                                                               IsVisible="{Binding HasReferenceBenchmarks}" />
+                                                    <SelectableTextBlock Text="{Binding ReferenceBenchmarkText}" FontSize="{DynamicResource TwFontCaption}" TextWrapping="Wrap"
+                                                                         IsVisible="{Binding HasReferenceBenchmarks}" />
+                                                </StackPanel>
+                                            </Expander>
+                                            <TextBlock Text="{Binding StateText}"
+                                                       IsVisible="{Binding ShowState}"
+                                                       FontSize="{DynamicResource TwFontCaption}"
+                                                       Foreground="{DynamicResource TwTextSecondaryBrush}"
+                                                       TextWrapping="Wrap" />
+                                            <Grid ColumnDefinitions="*,Auto"
+                                                  ColumnSpacing="12"
+                                                  IsVisible="{Binding ShowProgress}">
+                                                <ProgressBar Height="6"
+                                                             Minimum="0"
+                                                             Maximum="1"
+                                                             Value="{Binding Progress}"
+                                                             IsIndeterminate="{Binding IsProgressIndeterminate}"
+                                                             VerticalAlignment="Center"
+                                                             AutomationProperties.Name="{loc:Str Dictation.ModelCardProgressName}" />
+                                                <TextBlock Grid.Column="1"
+                                                           Text="{Binding PercentText}"
+                                                           FontSize="{DynamicResource TwFontCaption}"
+                                                           MinWidth="36"
+                                                           VerticalAlignment="Center" />
+                                            </Grid>
+                                            <WrapPanel Orientation="Horizontal"
+                                                       ItemSpacing="8"
+                                                       LineSpacing="8">
+                                                <!-- ReSharper disable once Xaml.StyleClassNotFound, Xaml.PossibleNullReferenceException — 'accent' comes from FluentTheme, which the analyzer cannot see; the compiled-binding path is null-safe at runtime -->
+                                                <Button Content="{loc:Str Dictation.ModelCardDownload}"
+                                                        Classes="accent"
+                                                        Command="{Binding $parent[ItemsControl].((vm:DictationSectionViewModel)DataContext).DownloadLocalModelCommand}"
+                                                        CommandParameter="{Binding}"
+                                                        IsVisible="{Binding ShowDownload}"
+                                                        IsEnabled="{Binding CanDownload}" />
+                                                <!-- ReSharper disable once Xaml.PossibleNullReferenceException — compiled-binding path is null-safe at runtime; analyzer cannot prove non-null -->
+                                                <Button Content="{Binding UseText}"
+                                                        Command="{Binding $parent[ItemsControl].((vm:DictationSectionViewModel)DataContext).UseLocalModelCommand}"
+                                                        CommandParameter="{Binding}"
+                                                        IsVisible="{Binding ShowUse}"
+                                                        IsEnabled="{Binding CanUse}" />
+                                                <Button Content="{loc:Str Dictation.ModelTest}"
+                                                        Command="{Binding $parent[ItemsControl].((vm:DictationSectionViewModel)DataContext).TestLocalModelCommand}"
+                                                        CommandParameter="{Binding}"
+                                                        IsVisible="{Binding ShowUse}"
+                                                        IsEnabled="{Binding CanTest}"
+                                                        ToolTip.Tip="{loc:Str Dictation.ModelTestHelp}" />
+                                                <Button Content="{loc:Str Common.Cancel}"
+                                                        Command="{Binding $parent[ItemsControl].((vm:DictationSectionViewModel)DataContext).CancelLocalModelTestCommand}"
+                                                        IsVisible="{Binding IsTesting}" />
+                                                <Button Content="{loc:Str Dictation.ModelLink}"
+                                                        Click="OnLinkLocalModel"
+                                                        IsVisible="{Binding ShowLink}" IsEnabled="{Binding CanLink}"
+                                                        ToolTip.Tip="{loc:Str Dictation.ModelLinkHelp}" />
+                                                <Button Content="{loc:Str Common.Cancel}"
+                                                        Command="{Binding $parent[ItemsControl].((vm:DictationSectionViewModel)DataContext).CancelLocalModelLinkCommand}"
+                                                        IsVisible="{Binding IsLinking}" />
+                                                <Button Content="{Binding RemoveText}"
+                                                        Click="OnRemoveLocalModel"
+                                                        IsVisible="{Binding ShowRemove}"
+                                                        IsEnabled="{Binding CanRemove}" />
+                                                <!-- ReSharper disable once Xaml.PossibleNullReferenceException — compiled-binding path is null-safe at runtime; analyzer cannot prove non-null -->
+                                                <Button Content="{loc:Str Dictation.ModelCardCancel}"
+                                                        Command="{Binding $parent[ItemsControl].((vm:DictationSectionViewModel)DataContext).CancelLocalModelDownloadCommand}"
+                                                        CommandParameter="{Binding}"
+                                                        IsVisible="{Binding ShowCancel}" />
+                                            </WrapPanel>
+                                            <TextBlock Text="{Binding LinkStatusText}" TextWrapping="Wrap" FontSize="{DynamicResource TwFontCaption}" />
+                                            <SelectableTextBlock Text="{Binding LinkedSourceText}" TextWrapping="Wrap"
+                                                                 FontSize="{DynamicResource TwFontCaption}" IsVisible="{Binding HasLink}" />
+                                            <TextBlock Text="{Binding TestStatusText}" TextWrapping="Wrap" FontSize="{DynamicResource TwFontCaption}" />
+                                            <SelectableTextBlock Text="{Binding TestTranscript}" TextWrapping="Wrap"
+                                                                 IsVisible="{Binding HasTestTranscript}"
+                                                                 AutomationProperties.Name="{loc:Str Dictation.ModelTestTranscript}" />
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <Button Content="{Binding LocalModelsToggleText}"
+                                Command="{Binding ToggleLocalModelsCommand}"
+                                IsVisible="{Binding ShowLocalModelsToggle}" />
+                    </StackPanel>
+                    <Border Classes="row">
+                        <Grid ColumnDefinitions="*,Auto,Auto"
+                              ColumnSpacing="10">
+                            <StackPanel Spacing="2">
+                                <TextBlock Text="{loc:Str Dictation.ModelStorageLocation}"
+                                           Classes="row-label" />
+                                <TextBlock Text="{Binding ModelStoragePath}"
+                                           FontSize="{DynamicResource TwFontCaption}"
+                                           Foreground="{DynamicResource TwTextSecondaryBrush}"
+                                           TextWrapping="Wrap" />
+                            </StackPanel>
+                            <Button Grid.Column="1"
+                                    Content="{loc:Str Dictation.ModelStorageChange}"
+                                    Click="OnChangeModelStorage"
+                                    IsEnabled="{Binding CanChangeModelStorage}" />
+                            <Button Grid.Column="2"
+                                    Content="{loc:Str Dictation.ModelStorageReset}"
+                                    Command="{Binding ResetModelStorageCommand}"
+                                    IsVisible="{Binding IsUsingCustomModelStorage}"
+                                    IsEnabled="{Binding CanChangeModelStorage}" />
+                        </Grid>
+                    </Border>
+                    <Border Classes="row"
+                            IsVisible="{Binding ModelStorageStatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                        <TextBlock Text="{Binding ModelStorageStatusText}"
+                                   FontSize="{DynamicResource TwFontCaption}"
+                                   Foreground="{DynamicResource TwTextSecondaryBrush}"
+                                   TextWrapping="Wrap" />
+                    </Border>
+                </StackPanel>
+            </Expander>
+
+            <Expander Header="{loc:Str Dictation.LocalModelAcceleration}">
+                <StackPanel>
+                    <Border Classes="row">
+                        <Grid ColumnDefinitions="*,260">
+                            <TextBlock Text="{loc:Str Dictation.Engine}"
+                                       Classes="row-label" />
+                            <TextBlock Grid.Column="1"
+                                       Text="{Binding EngineName}"
+                                       Classes="row-value" />
+                        </Grid>
+                    </Border>
+                    <Border Classes="row">
                         <Grid ColumnDefinitions="*,320,Auto"
                               ColumnSpacing="10">
                             <TextBlock Text="{loc:Str Dictation.LocalModelAcceleration}"
@@ -234,9 +585,7 @@
                                     IsVisible="{Binding ShowClearGpuRuntimeAction}" />
                         </Grid>
                     </Border>
-
-                    <Border Grid.Row="7"
-                            BorderBrush="{DynamicResource TwBorderSubtleBrush}"
+                    <Border BorderBrush="{DynamicResource TwBorderSubtleBrush}"
                             BorderThickness="0,1,0,0"
                             Padding="18,12">
                         <StackPanel Spacing="6">
@@ -261,376 +610,39 @@
                                             Command="{Binding RetryLocalModelOnCpuCommand}"
                                             IsEnabled="{Binding CanRetryLocalModelOnCpu}" />
                                 </WrapPanel>
-                                <TextBlock Text="{Binding LocalModelDeviceDiscoveryText}" FontSize="12"
+                                <TextBlock Text="{Binding LocalModelDeviceDiscoveryText}" FontSize="{DynamicResource TwFontCaption}"
                                            Foreground="{DynamicResource TwTextSecondaryBrush}" TextWrapping="Wrap" />
                             </StackPanel>
                             <TextBlock Text="{Binding AccelerationStatusText}"
-                                       FontSize="12"
+                                       FontSize="{DynamicResource TwFontCaption}"
                                        Foreground="{DynamicResource TwTextSecondaryBrush}"
                                        TextWrapping="Wrap" />
                             <TextBlock Text="{Binding AccelerationHelpText}"
-                                       FontSize="12"
-                                       Foreground="#8A9AAE"
+                                       FontSize="{DynamicResource TwFontCaption}"
+                                       Foreground="{DynamicResource TwTextSecondaryBrush}"
                                        TextWrapping="Wrap"
                                        IsVisible="{Binding AccelerationHelpText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                             <TextBlock Text="{Binding CudaSetupStatus}"
-                                       FontSize="12"
+                                       FontSize="{DynamicResource TwFontCaption}"
                                        Foreground="{DynamicResource TwWarningTextBrush}"
                                        TextWrapping="Wrap"
                                        IsVisible="{Binding CudaSetupStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                         </StackPanel>
                     </Border>
-                </Grid>
-            </Border>
+                </StackPanel>
+            </Expander>
 
-            <TextBlock Text="{loc:Str Dictation.LocalModels}"
-                       Classes="group-title"
-                       IsVisible="{Binding HasLocalModelCards}" />
-            <StackPanel Spacing="10"
-                        Margin="0,0,0,18"
-                        IsVisible="{Binding HasLocalModelCards}">
-                <TextBlock Text="{loc:Str Dictation.LocalModelsDescription}"
-                           FontSize="12"
-                           Foreground="{DynamicResource TwTextSecondaryBrush}"
-                           TextWrapping="Wrap" />
-                <TextBox Text="{Binding LocalModelSearch}"
-                         PlaceholderText="{loc:Str Dictation.ModelSearch}"
-                         AutomationProperties.Name="{loc:Str Dictation.ModelSearch}" />
-                <WrapPanel ItemSpacing="12" LineSpacing="6">
-                    <CheckBox Content="{loc:Str Dictation.ModelFilterLive}"
-                              IsChecked="{Binding LivePreviewModelsOnly}" />
-                    <Button Content="{loc:Str Dictation.ModelFilterClear}"
-                            Command="{Binding ClearLocalModelFiltersCommand}"
-                            IsVisible="{Binding HasLocalModelFilters}" />
-                </WrapPanel>
-                <Expander Header="{loc:Str Dictation.ModelFilterLanguages}"
-                          HorizontalAlignment="Stretch">
-                    <StackPanel Spacing="8">
-                        <TextBlock Text="{loc:Str Dictation.ModelFilterLanguagesHelp}" TextWrapping="Wrap" />
-                        <ItemsControl ItemsSource="{Binding LocalModelLanguageFilters}">
-                            <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <WrapPanel ItemSpacing="12" LineSpacing="4" />
-                                </ItemsPanelTemplate>
-                            </ItemsControl.ItemsPanel>
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate x:DataType="vm:LocalModelLanguageFilter">
-                                    <CheckBox Content="{Binding DisplayName}" IsChecked="{Binding IsSelected}" />
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </StackPanel>
-                </Expander>
-                <TextBlock Text="{Binding LocalModelResultsText}" FontSize="12" TextWrapping="Wrap" />
-                <TextBlock Text="{loc:Str Dictation.ModelSizeHelp}" FontSize="12" TextWrapping="Wrap"
-                           Foreground="{DynamicResource TwTextSecondaryBrush}" />
-                <ItemsControl ItemsSource="{Binding LocalModelCards}">
-                    <!-- Hide the item container, not the card, so unlisted cards leave no spacing. A container
-                         theme, unlike a style, doesn't also match the presenters inside the buttons. -->
-                    <ItemsControl.ItemContainerTheme>
-                        <ControlTheme TargetType="ContentPresenter"
-                                      x:DataType="vm:LocalModelCard">
-                            <Setter Property="IsVisible" Value="{Binding IsListed}" />
-                        </ControlTheme>
-                    </ItemsControl.ItemContainerTheme>
-                    <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <StackPanel Spacing="10" />
-                        </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="vm:LocalModelCard">
-                            <Border Classes="model-card"
-                                    Classes.active="{Binding IsActive}">
-                                <StackPanel Spacing="10">
-                                    <Grid ColumnDefinitions="*,Auto"
-                                          ColumnSpacing="12">
-                                        <StackPanel Spacing="2">
-                                            <TextBlock Text="{Binding DisplayName}"
-                                                       FontSize="15"
-                                                       FontWeight="SemiBold"
-                                                       TextWrapping="Wrap" />
-                                            <TextBlock Text="{Binding DetailText}"
-                                                       FontSize="12"
-                                                       Foreground="{DynamicResource TwTextSecondaryBrush}"
-                                                       TextWrapping="Wrap" />
-                                        </StackPanel>
-                                        <Border Grid.Column="1"
-                                                Classes="model-card-badge"
-                                                Classes.active="{Binding IsActive}">
-                                            <TextBlock Text="{Binding BadgeText}"
-                                                       Classes="model-card-badge-text"
-                                                       Classes.active="{Binding IsActive}"
-                                                       Classes.failed="{Binding IsFailed}" />
-                                        </Border>
-                                    </Grid>
-                                    <TextBlock Text="{Binding CapabilityText}" FontSize="12" TextWrapping="Wrap" />
-                                    <Expander Header="{loc:Str Dictation.ModelDetails}" HorizontalAlignment="Stretch">
-                                        <StackPanel Spacing="6">
-                                            <SelectableTextBlock Text="{Binding LanguagesText}" FontSize="12" TextWrapping="Wrap" />
-                                            <SelectableTextBlock Text="{Binding LicenseText}" FontSize="12" TextWrapping="Wrap" />
-                                            <SelectableTextBlock Text="{Binding LicenseUrl}" FontSize="12" TextWrapping="Wrap"
-                                                                 IsVisible="{Binding LicenseUrl, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                                            <TextBlock Text="{loc:Str Dictation.ModelReferenceHelp}" FontSize="12" TextWrapping="Wrap"
-                                                       IsVisible="{Binding HasReferenceBenchmarks}" />
-                                            <SelectableTextBlock Text="{Binding ReferenceBenchmarkText}" FontSize="12" TextWrapping="Wrap"
-                                                                 IsVisible="{Binding HasReferenceBenchmarks}" />
-                                        </StackPanel>
-                                    </Expander>
-                                    <TextBlock Text="{Binding StateText}"
-                                               FontSize="12"
-                                               Foreground="{DynamicResource TwTextSecondaryBrush}"
-                                               TextWrapping="Wrap" />
-                                    <Grid ColumnDefinitions="*,Auto"
-                                          ColumnSpacing="12"
-                                          IsVisible="{Binding ShowProgress}">
-                                        <ProgressBar Height="6"
-                                                     Minimum="0"
-                                                     Maximum="1"
-                                                     Value="{Binding Progress}"
-                                                     IsIndeterminate="{Binding IsProgressIndeterminate}"
-                                                     VerticalAlignment="Center"
-                                                     AutomationProperties.Name="{loc:Str Dictation.ModelCardProgressName}" />
-                                        <TextBlock Grid.Column="1"
-                                                   Text="{Binding PercentText}"
-                                                   FontSize="12"
-                                                   MinWidth="36"
-                                                   VerticalAlignment="Center" />
-                                    </Grid>
-                                    <WrapPanel Orientation="Horizontal"
-                                               ItemSpacing="8"
-                                               LineSpacing="8">
-                                        <!-- ReSharper disable once Xaml.StyleClassNotFound, Xaml.PossibleNullReferenceException — 'accent' comes from FluentTheme, which the analyzer cannot see; the compiled-binding path is null-safe at runtime -->
-                                        <Button Content="{loc:Str Dictation.ModelCardDownload}"
-                                                Classes="accent"
-                                                Command="{Binding $parent[ItemsControl].((vm:DictationSectionViewModel)DataContext).DownloadLocalModelCommand}"
-                                                CommandParameter="{Binding}"
-                                                IsVisible="{Binding ShowDownload}"
-                                                IsEnabled="{Binding CanDownload}" />
-                                        <!-- ReSharper disable once Xaml.PossibleNullReferenceException — compiled-binding path is null-safe at runtime; analyzer cannot prove non-null -->
-                                        <Button Content="{Binding UseText}"
-                                                Command="{Binding $parent[ItemsControl].((vm:DictationSectionViewModel)DataContext).UseLocalModelCommand}"
-                                                CommandParameter="{Binding}"
-                                                IsVisible="{Binding ShowUse}"
-                                                IsEnabled="{Binding CanUse}" />
-                                        <Button Content="{loc:Str Dictation.ModelTest}"
-                                                Command="{Binding $parent[ItemsControl].((vm:DictationSectionViewModel)DataContext).TestLocalModelCommand}"
-                                                CommandParameter="{Binding}"
-                                                IsVisible="{Binding ShowUse}"
-                                                IsEnabled="{Binding CanTest}"
-                                                ToolTip.Tip="{loc:Str Dictation.ModelTestHelp}" />
-                                        <Button Content="{loc:Str Common.Cancel}"
-                                                Command="{Binding $parent[ItemsControl].((vm:DictationSectionViewModel)DataContext).CancelLocalModelTestCommand}"
-                                                IsVisible="{Binding IsTesting}" />
-                                        <Button Content="{loc:Str Dictation.ModelLink}"
-                                                Click="OnLinkLocalModel"
-                                                IsVisible="{Binding ShowLink}" IsEnabled="{Binding CanLink}"
-                                                ToolTip.Tip="{loc:Str Dictation.ModelLinkHelp}" />
-                                        <Button Content="{loc:Str Common.Cancel}"
-                                                Command="{Binding $parent[ItemsControl].((vm:DictationSectionViewModel)DataContext).CancelLocalModelLinkCommand}"
-                                                IsVisible="{Binding IsLinking}" />
-                                        <Button Content="{Binding RemoveText}"
-                                                Click="OnRemoveLocalModel"
-                                                IsVisible="{Binding ShowRemove}"
-                                                IsEnabled="{Binding CanRemove}" />
-                                        <!-- ReSharper disable once Xaml.PossibleNullReferenceException — compiled-binding path is null-safe at runtime; analyzer cannot prove non-null -->
-                                        <Button Content="{loc:Str Dictation.ModelCardCancel}"
-                                                Command="{Binding $parent[ItemsControl].((vm:DictationSectionViewModel)DataContext).CancelLocalModelDownloadCommand}"
-                                                CommandParameter="{Binding}"
-                                                IsVisible="{Binding ShowCancel}" />
-                                    </WrapPanel>
-                                    <TextBlock Text="{Binding LinkStatusText}" TextWrapping="Wrap" FontSize="12" />
-                                    <SelectableTextBlock Text="{Binding LinkedSourceText}" TextWrapping="Wrap"
-                                                         FontSize="12" IsVisible="{Binding HasLink}" />
-                                    <TextBlock Text="{Binding TestStatusText}" TextWrapping="Wrap" FontSize="12" />
-                                    <SelectableTextBlock Text="{Binding TestTranscript}" TextWrapping="Wrap"
-                                                         IsVisible="{Binding HasTestTranscript}"
-                                                         AutomationProperties.Name="{loc:Str Dictation.ModelTestTranscript}" />
-                                </StackPanel>
-                            </Border>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-                <Button Content="{Binding LocalModelsToggleText}"
-                        Command="{Binding ToggleLocalModelsCommand}"
-                        IsVisible="{Binding ShowLocalModelsToggle}" />
-            </StackPanel>
-
-            <TextBlock Text="{loc:Str Dictation.ModelStorage}"
-                       Classes="group-title" />
-            <Border Classes="settings-panel">
-                <Grid RowDefinitions="Auto,1,Auto">
-                    <Border Grid.Row="0"
-                            Classes="row">
-                        <Grid ColumnDefinitions="*,Auto,Auto"
-                              ColumnSpacing="10">
-                            <StackPanel Spacing="2">
-                                <TextBlock Text="{loc:Str Dictation.ModelStorageLocation}"
-                                           Classes="row-label" />
-                                <TextBlock Text="{Binding ModelStoragePath}"
-                                           FontSize="12"
-                                           Foreground="{DynamicResource TwTextSecondaryBrush}"
-                                           TextWrapping="Wrap" />
-                            </StackPanel>
-                            <Button Grid.Column="1"
-                                    Content="{loc:Str Dictation.ModelStorageChange}"
-                                    Click="OnChangeModelStorage"
-                                    IsEnabled="{Binding CanChangeModelStorage}" />
-                            <Button Grid.Column="2"
-                                    Content="{loc:Str Dictation.ModelStorageReset}"
-                                    Command="{Binding ResetModelStorageCommand}"
-                                    IsVisible="{Binding IsUsingCustomModelStorage}"
-                                    IsEnabled="{Binding CanChangeModelStorage}" />
-                        </Grid>
-                    </Border>
-
-                    <Border Grid.Row="1"
-                            Background="{DynamicResource TwFillBrush}" />
-
-                    <Border Grid.Row="2"
-                            Classes="row"
-                            IsVisible="{Binding ModelStorageStatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-                        <TextBlock Text="{Binding ModelStorageStatusText}"
-                                   FontSize="12"
-                                   Foreground="{DynamicResource TwTextSecondaryBrush}"
-                                   TextWrapping="Wrap" />
-                    </Border>
-                </Grid>
-            </Border>
-
-            <TextBlock Text="{loc:Str Dictation.Microphone}"
-                       Classes="group-title" />
-            <Border Classes="settings-panel">
-                <Grid RowDefinitions="Auto,1,Auto,1,Auto">
-                    <Border Grid.Row="0"
-                            Classes="row">
-                        <Grid ColumnDefinitions="*,320">
-                            <TextBlock Text="{loc:Str Dictation.InputDevice}"
-                                       Classes="row-label" />
-                            <ComboBox Grid.Column="1"
-                                      AutomationProperties.Name="{loc:Str Dictation.InputDevice}"
-                                      ItemsSource="{Binding Devices}"
-                                      SelectedItem="{Binding SelectedDevice}"
-                                      HorizontalAlignment="Stretch">
-                                <ComboBox.ItemTemplate>
-                                    <DataTemplate x:DataType="svc:AudioInputDevice">
-                                        <TextBlock Text="{Binding Name}" />
-                                    </DataTemplate>
-                                </ComboBox.ItemTemplate>
-                            </ComboBox>
-                        </Grid>
-                    </Border>
-
-                    <Border Grid.Row="1"
-                            Background="{DynamicResource TwFillBrush}" />
-
-                    <Border Grid.Row="2"
-                            Classes="row">
-                        <Grid ColumnDefinitions="Auto,*"
-                              ColumnSpacing="12">
-                            <Button Grid.Column="0"
-                                    Content="{loc:Str Common.Refresh}"
-                                    Command="{Binding RefreshDevicesCommand}" />
-                            <ProgressBar Grid.Column="1"
-                                         Minimum="0"
-                                         Maximum="1"
-                                         Value="{Binding PreviewLevel}"
-                                         Height="8"
-                                         VerticalAlignment="Center" />
-                        </Grid>
-                    </Border>
-
-                    <Border Grid.Row="3"
-                            Background="{DynamicResource TwFillBrush}" />
-
-                    <Border Grid.Row="4"
-                            Classes="row">
-                        <Grid ColumnDefinitions="*,Auto"
-                              ColumnSpacing="12">
-                            <StackPanel Grid.Column="0" Spacing="4">
-                                <TextBlock Text="{loc:Str Dictation.MicTest}"
-                                           Classes="row-label" />
-                                <TextBlock Text="{loc:Str Dictation.MicTestHint}"
-                                           FontSize="11"
-                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                           TextWrapping="Wrap" />
-                                <TextBlock Text="{Binding MicrophoneTestStatus}"
-                                           AutomationProperties.LiveSetting="Polite"
-                                           TextWrapping="Wrap" />
-                                <TextBlock Text="{Binding MicrophoneTestDevice}"
-                                           IsVisible="{Binding MicrophoneTestDevice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                                           FontSize="11"
-                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                           TextWrapping="Wrap" />
-                                <TextBlock Text="{Binding MicrophoneTestDetail}"
-                                           IsVisible="{Binding MicrophoneTestDetail, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                                           FontSize="11"
-                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                           TextWrapping="Wrap" />
-                            </StackPanel>
-                            <Button Grid.Column="1"
-                                    VerticalAlignment="Top"
-                                    Content="{Binding MicrophoneTestButtonText}"
-                                    Command="{Binding ToggleMicrophoneTestCommand}" />
-                        </Grid>
-                    </Border>
-                </Grid>
-            </Border>
-
-            <TextBlock Text="{loc:Str Dictation.Language}"
-                       Classes="group-title" />
-            <Border Classes="settings-panel">
-                <Grid RowDefinitions="Auto,1,Auto,1,Auto,1,Auto,1,Auto,1,Auto,1,Auto">
-                    <Border Grid.Row="0"
-                            Classes="row">
-                        <Grid ColumnDefinitions="*,240"
-                              RowDefinitions="Auto,Auto,Auto">
-                            <TextBlock Grid.Row="0" Grid.Column="0" Text="{loc:Str Dictation.SpokenLanguage}"
-                                       Classes="row-label" />
-                            <controls:SearchableComboBox Grid.Column="1"
-                                                         Grid.Row="0"
-                                                         AutomationProperties.Name="{loc:Str Dictation.SpokenLanguage}"
-                                                         ItemsSource="{Binding LanguageChoices}"
-                                                         SelectedItem="{Binding SelectedLanguageOption}"
-                                                         HorizontalAlignment="Stretch">
-                                <controls:SearchableComboBox.ItemTemplate>
-                                    <DataTemplate x:DataType="vm:SpokenLanguageOption">
-                                        <TextBlock Text="{Binding DisplayName}" />
-                                    </DataTemplate>
-                                </controls:SearchableComboBox.ItemTemplate>
-                            </controls:SearchableComboBox>
-                            <TextBlock Grid.Row="1"
-                                       Grid.Column="0"
-                                       Grid.ColumnSpan="2"
-                                       Text="{Binding LanguageSelectionWarning}"
-                                       IsVisible="{Binding LanguageSelectionRequired}"
-                                       FontSize="12"
-                                       Foreground="{DynamicResource TwWarningTextBrush}"
-                                       TextWrapping="Wrap"
-                                       Margin="0,8,0,0" />
-                            <TextBlock Grid.Row="2"
-                                       Grid.Column="0"
-                                       Grid.ColumnSpan="2"
-                                       Text="{loc:Str Dictation.LanguageTextOnlyHint}"
-                                       IsVisible="{Binding LanguageIsTextOnly}"
-                                       FontSize="11"
-                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                       TextWrapping="Wrap"
-                                       Margin="0,8,0,0" />
-                        </Grid>
-                    </Border>
-
-                    <Border Grid.Row="1" Background="{DynamicResource TwFillBrush}"
-                            IsVisible="{Binding IsAdditionalLanguagesVisible}" />
-                    <Border Grid.Row="2" Classes="row"
+            <Expander Header="{loc:Str Dictation.LanguageGroup}">
+                <StackPanel>
+                    <Border Classes="row"
                             IsVisible="{Binding IsAdditionalLanguagesVisible}">
-                        <Grid ColumnDefinitions="*,240">
+                        <Grid ColumnDefinitions="*,260">
                             <StackPanel Grid.Column="0" Spacing="4">
                                 <TextBlock Text="{loc:Str Dictation.AdditionalLanguages}"
                                            Classes="row-label" />
                                 <TextBlock Text="{loc:Str Dictation.AdditionalLanguagesHint}"
-                                           FontSize="11"
-                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                           FontSize="{DynamicResource TwFontCaption}"
+                                           Foreground="{DynamicResource TwTextSecondaryBrush}"
                                            TextWrapping="Wrap" />
                                 <ItemsControl ItemsSource="{Binding AdditionalLanguages}"
                                               IsVisible="{Binding HasAdditionalLanguages}">
@@ -643,7 +655,7 @@
                                         <DataTemplate x:DataType="vm:SpokenLanguageOption">
                                             <Border Classes="chip">
                                                 <StackPanel Orientation="Horizontal" Spacing="6">
-                                                    <TextBlock Text="{Binding DisplayName}" FontSize="11" TextWrapping="Wrap" />
+                                                    <TextBlock Text="{Binding DisplayName}" FontSize="{DynamicResource TwFontCaption}" TextWrapping="Wrap" />
                                                     <!-- ReSharper disable once Xaml.PossibleNullReferenceException — compiled-binding path is null-safe at runtime; analyzer cannot prove non-null -->
                                                     <Button Content="‹"
                                                             Classes="chip-remove"
@@ -688,40 +700,15 @@
                             </StackPanel>
                         </Grid>
                     </Border>
-
-                    <Border Grid.Row="3"
-                            Background="{DynamicResource TwFillBrush}" />
-
-                    <Border Grid.Row="4"
-                            Classes="row">
-                        <Grid ColumnDefinitions="*,240">
-                            <TextBlock Grid.Column="0" Text="{loc:Str Dictation.TargetLanguage}"
-                                       Classes="row-label" />
-                            <controls:SearchableComboBox Grid.Column="1"
-                                                         AutomationProperties.Name="{loc:Str Dictation.TargetLanguage}"
-                                                         ItemsSource="{Binding TranslationTargetOptions}"
-                                                         SelectedItem="{Binding SelectedTranslationTargetOption}"
-                                                         HorizontalAlignment="Stretch">
-                                <controls:SearchableComboBox.ItemTemplate>
-                                    <DataTemplate x:DataType="models:TranslationTargetOption">
-                                        <TextBlock Text="{Binding DisplayName}" />
-                                    </DataTemplate>
-                                </controls:SearchableComboBox.ItemTemplate>
-                            </controls:SearchableComboBox>
-                        </Grid>
-                    </Border>
-
-                    <Border Grid.Row="5" Background="{DynamicResource TwFillBrush}"
-                            IsVisible="{Binding IsEnglishOutputVariantVisible}" />
-                    <Border Grid.Row="6" Classes="row"
+                    <Border Classes="row"
                             IsVisible="{Binding IsEnglishOutputVariantVisible}">
-                        <Grid ColumnDefinitions="*,240">
+                        <Grid ColumnDefinitions="*,260">
                             <StackPanel Grid.Column="0" Spacing="4">
                                 <TextBlock Text="{loc:Str Dictation.EnglishOutputVariant}"
                                            Classes="row-label" />
                                 <TextBlock Text="{loc:Str Dictation.EnglishOutputVariantHint}"
-                                           FontSize="11"
-                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                           FontSize="{DynamicResource TwFontCaption}"
+                                           Foreground="{DynamicResource TwTextSecondaryBrush}"
                                            TextWrapping="Wrap" />
                             </StackPanel>
                             <ComboBox Grid.Column="1"
@@ -737,18 +724,15 @@
                             </ComboBox>
                         </Grid>
                     </Border>
-
-                    <Border Grid.Row="7" Background="{DynamicResource TwFillBrush}"
-                            IsVisible="{Binding IsGermanOutputVariantVisible}" />
-                    <Border Grid.Row="8" Classes="row"
+                    <Border Classes="row"
                             IsVisible="{Binding IsGermanOutputVariantVisible}">
-                        <Grid ColumnDefinitions="*,240">
+                        <Grid ColumnDefinitions="*,260">
                             <StackPanel Grid.Column="0" Spacing="4">
                                 <TextBlock Text="{loc:Str Dictation.GermanOutputVariant}"
                                            Classes="row-label" />
                                 <TextBlock Text="{loc:Str Dictation.GermanOutputVariantHint}"
-                                           FontSize="11"
-                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                           FontSize="{DynamicResource TwFontCaption}"
+                                           Foreground="{DynamicResource TwTextSecondaryBrush}"
                                            TextWrapping="Wrap" />
                             </StackPanel>
                             <ComboBox Grid.Column="1"
@@ -764,14 +748,12 @@
                             </ComboBox>
                         </Grid>
                     </Border>
-
-                    <Border Grid.Row="9" Background="{DynamicResource TwFillBrush}" />
-                    <Border Grid.Row="10" Classes="row">
-                        <Grid ColumnDefinitions="*,240">
+                    <Border Classes="row">
+                        <Grid ColumnDefinitions="*,260">
                             <StackPanel Spacing="4">
                                 <TextBlock Text="{loc:Str Dictation.SpokenFormatting}" Classes="row-label" />
-                                <TextBlock Text="{loc:Str Dictation.SpokenFormattingHint}" FontSize="11"
-                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                                <TextBlock Text="{loc:Str Dictation.SpokenFormattingHint}" FontSize="{DynamicResource TwFontCaption}"
+                                           Foreground="{DynamicResource TwTextSecondaryBrush}" TextWrapping="Wrap" />
                             </StackPanel>
                             <ComboBox Grid.Column="1" ItemsSource="{Binding SpokenFormattingStrategyOptions}"
                                       AutomationProperties.Name="{loc:Str Dictation.SpokenFormatting}"
@@ -784,8 +766,7 @@
                             </ComboBox>
                         </Grid>
                     </Border>
-                    <Border Grid.Row="11" Background="{DynamicResource TwFillBrush}" IsVisible="{Binding IsSpokenFormattingVerificationVisible}" />
-                    <Border Grid.Row="12" Classes="row" IsVisible="{Binding IsSpokenFormattingVerificationVisible}">
+                    <Border Classes="row" IsVisible="{Binding IsSpokenFormattingVerificationVisible}">
                         <StackPanel Spacing="8">
                             <TextBlock Text="{loc:Str Dictation.SpokenFormattingVerify}" Classes="row-label" />
                             <TextBlock Text="{loc:Str Dictation.SpokenFormattingVerifyHint}" TextWrapping="Wrap" />
@@ -811,30 +792,44 @@
                             </WrapPanel>
                         </StackPanel>
                     </Border>
-                </Grid>
-            </Border>
-
-            <TextBlock Text="{loc:Str Dictation.Settings}"
-                       Classes="group-title" />
-            <Border Classes="settings-panel">
-                <Grid RowDefinitions="Auto,1,Auto,1,Auto,1,Auto,1,Auto,1,Auto,1,Auto,1,Auto,1,Auto,1,Auto,1,Auto,1,Auto,1,Auto,1,Auto,1,Auto,1,Auto,1,Auto">
-                    <Border Grid.Row="0"
-                            Classes="row">
+                    <Border Classes="row">
                         <Grid ColumnDefinitions="*,Auto">
-                            <TextBlock Text="{loc:Str Dictation.AutoPaste}"
-                                       Classes="row-label" />
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="{loc:Str Dictation.NormalizeNumbers}"
+                                           Classes="row-label" />
+                                <TextBlock Text="{loc:Str Dictation.NormalizeNumbersHint}"
+                                           FontSize="{DynamicResource TwFontCaption}"
+                                           Foreground="{DynamicResource TwTextSecondaryBrush}"
+                                           TextWrapping="Wrap" />
+                            </StackPanel>
                             <ToggleSwitch Grid.Column="1"
-                                          AutomationProperties.Name="{loc:Str Dictation.AutoPaste}"
-                                          IsChecked="{Binding AutoPaste}"
+                                          AutomationProperties.Name="{loc:Str Dictation.NormalizeNumbers}"
+                                          IsChecked="{Binding TranscriptionNumberNormalizationEnabled}"
                                           HorizontalAlignment="Right" />
                         </Grid>
                     </Border>
+                    <Border Classes="row">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="{loc:Str Dictation.ShortUtterancePunctuation}"
+                                           Classes="row-label" />
+                                <TextBlock Text="{loc:Str Dictation.ShortUtterancePunctuationHint}"
+                                           FontSize="{DynamicResource TwFontCaption}"
+                                           Foreground="{DynamicResource TwTextSecondaryBrush}"
+                                           TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ToggleSwitch Grid.Column="1"
+                                          AutomationProperties.Name="{loc:Str Dictation.ShortUtterancePunctuation}"
+                                          IsChecked="{Binding ShortUtterancePunctuationEnabled}"
+                                          HorizontalAlignment="Right" />
+                        </Grid>
+                    </Border>
+                </StackPanel>
+            </Expander>
 
-                    <Border Grid.Row="1"
-                            IsVisible="{Binding IsLockPasteToFocusedFieldAvailable}"
-                            Background="{DynamicResource TwFillBrush}" />
-                    <Border Grid.Row="2"
-                            IsVisible="{Binding IsLockPasteToFocusedFieldAvailable}"
+            <Expander Header="{loc:Str Dictation.InsertGroup}">
+                <StackPanel>
+                    <Border IsVisible="{Binding IsLockPasteToFocusedFieldAvailable}"
                             Classes="row">
                         <Grid ColumnDefinitions="*,Auto">
                             <StackPanel Spacing="4">
@@ -842,8 +837,8 @@
                                            Classes="row-label" />
                                 <TextBlock Text="{loc:Str Dictation.LockPasteToFocusedFieldHint}"
                                            TextWrapping="Wrap"
-                                           FontSize="11"
-                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                           FontSize="{DynamicResource TwFontCaption}"
+                                           Foreground="{DynamicResource TwTextSecondaryBrush}" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1"
                                           AutomationProperties.Name="{loc:Str Dictation.LockPasteToFocusedField}"
@@ -852,19 +847,15 @@
                                           HorizontalAlignment="Right" />
                         </Grid>
                     </Border>
-
-                    <Border Grid.Row="3"
-                            Background="{DynamicResource TwFillBrush}" />
-                    <Border Grid.Row="4"
-                            Classes="row">
+                    <Border Classes="row">
                         <Grid ColumnDefinitions="*,Auto">
                             <StackPanel Spacing="4">
                                 <TextBlock Text="{loc:Str Dictation.PreserveClipboard}"
                                            Classes="row-label" />
                                 <TextBlock Text="{loc:Str Dictation.PreserveClipboardHint}"
                                            TextWrapping="Wrap"
-                                           FontSize="11"
-                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                           FontSize="{DynamicResource TwFontCaption}"
+                                           Foreground="{DynamicResource TwTextSecondaryBrush}" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1"
                                           AutomationProperties.Name="{loc:Str Dictation.PreserveClipboard}"
@@ -873,12 +864,7 @@
                                           HorizontalAlignment="Right" />
                         </Grid>
                     </Border>
-
-                    <Border Grid.Row="5"
-                            Background="{DynamicResource TwFillBrush}" />
-
-                    <Border Grid.Row="6"
-                            Classes="row">
+                    <Border Classes="row">
                         <StackPanel Spacing="10">
                             <TextBlock Text="{loc:Str Dictation.AppInsertionStrategies}"
                                        Classes="row-label" />
@@ -934,20 +920,15 @@
                             </ItemsControl>
                         </StackPanel>
                     </Border>
-
-                    <Border Grid.Row="7"
-                            Background="{DynamicResource TwFillBrush}" />
-
-                    <Border Grid.Row="8"
-                            Classes="row">
+                    <Border Classes="row">
                         <Grid ColumnDefinitions="*,Auto">
                             <StackPanel Spacing="4">
                                 <TextBlock Text="{loc:Str Dictation.AutoLearnCorrections}"
                                            Classes="row-label" />
                                 <TextBlock
                                     Text="{loc:Str Dictation.AutoLearnCorrectionsHint}"
-                                    FontSize="11"
-                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                    FontSize="{DynamicResource TwFontCaption}"
+                                    Foreground="{DynamicResource TwTextSecondaryBrush}"
                                     TextWrapping="Wrap" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1"
@@ -956,12 +937,7 @@
                                           HorizontalAlignment="Right" />
                         </Grid>
                     </Border>
-
-                    <Border Grid.Row="9"
-                            Background="{DynamicResource TwFillBrush}" />
-
-                    <Border Grid.Row="10"
-                            Classes="row">
+                    <Border Classes="row">
                         <StackPanel Spacing="12">
                             <Grid ColumnDefinitions="*,Auto">
                                 <StackPanel Spacing="4">
@@ -969,8 +945,8 @@
                                                Classes="row-label" />
                                     <TextBlock
                                         Text="{loc:Str Dictation.TargetAppCorrectionLearningHint}"
-                                        FontSize="11"
-                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                        FontSize="{DynamicResource TwFontCaption}"
+                                        Foreground="{DynamicResource TwTextSecondaryBrush}"
                                         TextWrapping="Wrap" />
                                 </StackPanel>
                                 <ToggleSwitch Grid.Column="1"
@@ -990,7 +966,7 @@
                                     Padding="14,12">
                                 <StackPanel Spacing="10">
                                     <TextBlock Text="{loc:Str Dictation.A11yBridgeSetupExplanation}"
-                                               FontSize="12"
+                                               FontSize="{DynamicResource TwFontCaption}"
                                                Foreground="{DynamicResource TwWarningTextBrush}"
                                                TextWrapping="Wrap" />
                                     <Button Content="{loc:Str Dictation.A11yBridgeEnableButton}"
@@ -1009,7 +985,7 @@
                                     Padding="14,12">
                                 <StackPanel Spacing="10">
                                     <TextBlock Text="{loc:Str Dictation.A11yBridgeRemoveExplanation}"
-                                               FontSize="12"
+                                               FontSize="{DynamicResource TwFontCaption}"
                                                Foreground="{DynamicResource TwTextSecondaryBrush}"
                                                TextWrapping="Wrap" />
                                     <Button Content="{loc:Str Dictation.A11yBridgeRemoveButton}"
@@ -1019,7 +995,7 @@
                             </Border>
 
                             <TextBlock Text="{Binding AccessibilityBridgeStatus}"
-                                       FontSize="12"
+                                       FontSize="{DynamicResource TwFontCaption}"
                                        Foreground="{DynamicResource TwTextSecondaryBrush}"
                                        TextWrapping="Wrap"
                                        IsVisible="{Binding AccessibilityBridgeStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
@@ -1032,8 +1008,8 @@
                                         <TextBlock Text="{loc:Str Dictation.FitDictationToCursorContext}"
                                                    Classes="row-label" />
                                         <TextBlock Text="{loc:Str Dictation.FitDictationToCursorContextHint}"
-                                                   FontSize="11"
-                                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                                   FontSize="{DynamicResource TwFontCaption}"
+                                                   Foreground="{DynamicResource TwTextSecondaryBrush}"
                                                    TextWrapping="Wrap" />
                                     </StackPanel>
                                     <ToggleSwitch Grid.Column="1"
@@ -1046,8 +1022,8 @@
                                         <TextBlock Text="{loc:Str Dictation.StripFinalPeriodFromStandaloneValues}"
                                                    Classes="row-label" />
                                         <TextBlock Text="{loc:Str Dictation.StripFinalPeriodFromStandaloneValuesHint}"
-                                                   FontSize="11"
-                                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                                   FontSize="{DynamicResource TwFontCaption}"
+                                                   Foreground="{DynamicResource TwTextSecondaryBrush}"
                                                    TextWrapping="Wrap" />
                                     </StackPanel>
                                     <ToggleSwitch Grid.Column="1"
@@ -1059,54 +1035,12 @@
                             </StackPanel>
                         </StackPanel>
                     </Border>
+                </StackPanel>
+            </Expander>
 
-                    <Border Grid.Row="11"
-                            Background="{DynamicResource TwFillBrush}" />
-
-                    <Border Grid.Row="12"
-                            Classes="row">
-                        <StackPanel Spacing="12">
-                            <Grid ColumnDefinitions="*,240">
-                                <TextBlock Text="{loc:Str Dictation.AutoCleanup}"
-                                           Classes="row-label" />
-                                <ComboBox Grid.Column="1"
-                                          AutomationProperties.Name="{loc:Str Dictation.AutoCleanup}"
-                                          ItemsSource="{Binding CleanupLevelOptions}"
-                                          SelectedItem="{Binding SelectedCleanupLevelOption}"
-                                          HorizontalAlignment="Stretch">
-                                    <ComboBox.ItemTemplate>
-                                        <DataTemplate x:DataType="vm:CleanupLevelOption">
-                                            <TextBlock Text="{Binding DisplayName}" />
-                                        </DataTemplate>
-                                    </ComboBox.ItemTemplate>
-                                </ComboBox>
-                            </Grid>
-                            <Grid ColumnDefinitions="*,90" ColumnSpacing="12">
-                                <TextBlock Text="{loc:Str Dictation.CleanupWaitLimit}"
-                                           Classes="row-label" TextWrapping="Wrap" />
-                                <TextBox Grid.Column="1" Text="{Binding CleanupTimeoutSeconds}"
-                                         AutomationProperties.Name="{loc:Str Dictation.CleanupWaitLimit}"
-                                         HorizontalContentAlignment="Right" />
-                            </Grid>
-                            <TextBlock Text="{loc:Str Dictation.CleanupWaitLimitHint}"
-                                       FontSize="12" Foreground="{DynamicResource TwTextSecondaryBrush}" TextWrapping="Wrap" />
-                            <CheckBox IsChecked="{Binding LiveCleanupEnabled}"
-                                      IsEnabled="{Binding CanUseLiveCleanup}"
-                                      AutomationProperties.Name="{loc:Str Dictation.LiveCleanup}"
-                                      Content="{loc:Str Dictation.LiveCleanup}" />
-                            <TextBlock Text="{Binding LiveCleanupUnavailableReason}"
-                                       IsVisible="{Binding ShowLiveCleanupUnavailableReason}"
-                                       FontSize="12" Foreground="{DynamicResource TwWarningTextBrush}" TextWrapping="Wrap" />
-                            <TextBlock Text="{loc:Str Dictation.LiveCleanupHint}"
-                                       FontSize="12" Foreground="{DynamicResource TwTextSecondaryBrush}" TextWrapping="Wrap" />
-                        </StackPanel>
-                    </Border>
-
-                    <Border Grid.Row="13"
-                            Background="{DynamicResource TwFillBrush}" />
-
-                    <Border Grid.Row="14"
-                            Classes="row">
+            <Expander Header="{loc:Str Dictation.RecordingGroup}">
+                <StackPanel>
+                    <Border Classes="row">
                         <Grid ColumnDefinitions="*,Auto">
                             <TextBlock Text="{loc:Str Common.WhisperMode}"
                                        Classes="row-label" />
@@ -1116,19 +1050,14 @@
                                           HorizontalAlignment="Right" />
                         </Grid>
                     </Border>
-
-                    <Border Grid.Row="15"
-                            Background="{DynamicResource TwFillBrush}" />
-
-                    <Border Grid.Row="16"
-                            Classes="row">
+                    <Border Classes="row">
                         <Grid ColumnDefinitions="*,Auto">
                             <StackPanel Spacing="4">
                                 <TextBlock Text="{loc:Str Dictation.SoundFeedback}"
                                            Classes="row-label" />
                                 <TextBlock Text="{Binding SoundFeedbackUnavailableReason}"
-                                           FontSize="11"
-                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                           FontSize="{DynamicResource TwFontCaption}"
+                                           Foreground="{DynamicResource TwTextSecondaryBrush}"
                                            IsVisible="{Binding ShowSoundFeedbackUnavailableReason}"
                                            TextWrapping="Wrap" />
                             </StackPanel>
@@ -1140,12 +1069,7 @@
                                           HorizontalAlignment="Right" />
                         </Grid>
                     </Border>
-
-                    <Border Grid.Row="17"
-                            Background="{DynamicResource TwFillBrush}" />
-
-                    <Border Grid.Row="18"
-                            Classes="row">
+                    <Border Classes="row">
                         <Grid ColumnDefinitions="*,Auto">
                             <TextBlock Text="{loc:Str Dictation.TranscribeShortQuietClips}"
                                        Classes="row-label" />
@@ -1155,12 +1079,7 @@
                                           HorizontalAlignment="Right" />
                         </Grid>
                     </Border>
-
-                    <Border Grid.Row="19"
-                            Background="{DynamicResource TwFillBrush}" />
-
-                    <Border Grid.Row="20"
-                            Classes="row">
+                    <Border Classes="row">
                         <Grid ColumnDefinitions="*,Auto">
                             <TextBlock Text="{loc:Str Dictation.AutoStopOnSilence}"
                                        Classes="row-label" />
@@ -1170,12 +1089,7 @@
                                           HorizontalAlignment="Right" />
                         </Grid>
                     </Border>
-
-                    <Border Grid.Row="21"
-                            Background="{DynamicResource TwFillBrush}" />
-
-                    <Border Grid.Row="22"
-                            Classes="row">
+                    <Border Classes="row">
                         <Grid ColumnDefinitions="*,Auto">
                             <TextBlock Text="{loc:Str Dictation.SilenceTimeoutSeconds}"
                                        Classes="row-label" />
@@ -1186,132 +1100,14 @@
                                      HorizontalAlignment="Right" />
                         </Grid>
                     </Border>
-
-                    <Border Grid.Row="23"
-                            Background="{DynamicResource TwFillBrush}" />
-
-                    <Border Grid.Row="24"
-                            Classes="row">
-                        <Grid ColumnDefinitions="*,Auto">
-                            <StackPanel Spacing="4">
-                                <TextBlock Text="{loc:Str Dictation.LiveTranscriptionPreview}"
-                                           Classes="row-label" />
-                                <TextBlock
-                                    Text="{loc:Str Dictation.LiveTranscriptionPreviewHint}"
-                                    FontSize="11"
-                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                    TextWrapping="Wrap" />
-                            </StackPanel>
-                            <ToggleSwitch Grid.Column="1"
-                                          AutomationProperties.Name="{loc:Str Dictation.LiveTranscriptionPreview}"
-                                          IsChecked="{Binding LiveTranscriptionEnabled}"
-                                          HorizontalAlignment="Right" />
-                        </Grid>
-                    </Border>
-
-                    <Border Grid.Row="25"
-                            Background="{DynamicResource TwFillBrush}" />
-
-                    <Border Grid.Row="26"
-                            Classes="row">
-                        <Grid ColumnDefinitions="*,Auto">
-                            <StackPanel Spacing="4">
-                                <TextBlock Text="{loc:Str Dictation.OnlineBatchLivePreview}"
-                                           Classes="row-label" />
-                                <TextBlock
-                                    Text="{loc:Str Dictation.OnlineBatchLivePreviewHint}"
-                                    FontSize="11"
-                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                    TextWrapping="Wrap" />
-                            </StackPanel>
-                            <ToggleSwitch Grid.Column="1"
-                                          AutomationProperties.Name="{loc:Str Dictation.OnlineBatchLivePreview}"
-                                          IsChecked="{Binding OnlineAsrBatchLiveTranscriptionEnabled}"
-                                          IsEnabled="{Binding LiveTranscriptionEnabled}"
-                                          HorizontalAlignment="Right" />
-                        </Grid>
-                    </Border>
-
-                    <Border Grid.Row="27"
-                            Background="{DynamicResource TwFillBrush}" />
-
-                    <Border Grid.Row="28"
-                            Classes="row">
-                        <Grid ColumnDefinitions="*,Auto">
-                            <StackPanel Spacing="4">
-                                <TextBlock Text="{loc:Str Dictation.RealtimeStreamingLivePreview}"
-                                           Classes="row-label" />
-                                <TextBlock
-                                    Text="{loc:Str Dictation.RealtimeStreamingLivePreviewHint}"
-                                    FontSize="11"
-                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                    TextWrapping="Wrap" />
-                            </StackPanel>
-                            <ToggleSwitch Grid.Column="1"
-                                          AutomationProperties.Name="{loc:Str Dictation.RealtimeStreamingLivePreview}"
-                                          IsChecked="{Binding LiveTranscriptionStreamingEnabled}"
-                                          IsEnabled="{Binding LiveTranscriptionEnabled}"
-                                          HorizontalAlignment="Right" />
-                        </Grid>
-                    </Border>
-
-                    <Border Grid.Row="29"
-                            Background="{DynamicResource TwFillBrush}" />
-
-                    <Border Grid.Row="30"
-                            Classes="row">
-                        <Grid ColumnDefinitions="*,Auto">
-                            <StackPanel Spacing="4">
-                                <TextBlock Text="{loc:Str Dictation.NormalizeNumbers}"
-                                           Classes="row-label" />
-                                <TextBlock Text="{loc:Str Dictation.NormalizeNumbersHint}"
-                                           FontSize="11"
-                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                           TextWrapping="Wrap" />
-                            </StackPanel>
-                            <ToggleSwitch Grid.Column="1"
-                                          AutomationProperties.Name="{loc:Str Dictation.NormalizeNumbers}"
-                                          IsChecked="{Binding TranscriptionNumberNormalizationEnabled}"
-                                          HorizontalAlignment="Right" />
-                        </Grid>
-                    </Border>
-
-                    <Border Grid.Row="31" Background="{DynamicResource TwFillBrush}" />
-
-                    <Border Grid.Row="32"
-                            Classes="row">
-                        <Grid ColumnDefinitions="*,Auto">
-                            <StackPanel Spacing="4">
-                                <TextBlock Text="{loc:Str Dictation.ShortUtterancePunctuation}"
-                                           Classes="row-label" />
-                                <TextBlock Text="{loc:Str Dictation.ShortUtterancePunctuationHint}"
-                                           FontSize="11"
-                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                           TextWrapping="Wrap" />
-                            </StackPanel>
-                            <ToggleSwitch Grid.Column="1"
-                                          AutomationProperties.Name="{loc:Str Dictation.ShortUtterancePunctuation}"
-                                          IsChecked="{Binding ShortUtterancePunctuationEnabled}"
-                                          HorizontalAlignment="Right" />
-                        </Grid>
-                    </Border>
-                </Grid>
-            </Border>
-
-            <TextBlock Text="{loc:Str Dictation.SystemAudio}"
-                       Classes="group-title" />
-            <Border Classes="settings-panel"
-                    Margin="0">
-                <Grid RowDefinitions="Auto,1,Auto,1,Auto">
-                    <Border Grid.Row="0"
-                            Classes="row">
+                    <Border Classes="row">
                         <Grid ColumnDefinitions="*,Auto">
                             <StackPanel Spacing="4">
                                 <TextBlock Text="{loc:Str Dictation.ReduceOtherAudio}"
                                            Classes="row-label" />
                                 <TextBlock Text="{Binding AudioDuckingUnavailableReason}"
-                                           FontSize="11"
-                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                           FontSize="{DynamicResource TwFontCaption}"
+                                           Foreground="{DynamicResource TwTextSecondaryBrush}"
                                            IsVisible="{Binding ShowAudioDuckingUnavailableReason}"
                                            TextWrapping="Wrap" />
                             </StackPanel>
@@ -1323,12 +1119,7 @@
                                           HorizontalAlignment="Right" />
                         </Grid>
                     </Border>
-
-                    <Border Grid.Row="1"
-                            Background="{DynamicResource TwFillBrush}" />
-
-                    <Border Grid.Row="2"
-                            Classes="row"
+                    <Border Classes="row"
                             IsEnabled="{Binding CanUseAudioDucking}"
                             ToolTip.Tip="{Binding AudioDuckingUnavailableReason}">
                         <StackPanel>
@@ -1346,19 +1137,14 @@
                                     Margin="0,12,0,0" />
                         </StackPanel>
                     </Border>
-
-                    <Border Grid.Row="3"
-                            Background="{DynamicResource TwFillBrush}" />
-
-                    <Border Grid.Row="4"
-                            Classes="row">
+                    <Border Classes="row">
                         <Grid ColumnDefinitions="*,Auto">
                             <StackPanel Spacing="4">
                                 <TextBlock Text="{loc:Str Dictation.PauseMediaPlayback}"
                                            Classes="row-label" />
                                 <TextBlock Text="{Binding MediaPauseUnavailableReason}"
-                                           FontSize="11"
-                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                           FontSize="{DynamicResource TwFontCaption}"
+                                           Foreground="{DynamicResource TwTextSecondaryBrush}"
                                            IsVisible="{Binding ShowMediaPauseUnavailableReason}"
                                            TextWrapping="Wrap" />
                             </StackPanel>
@@ -1370,23 +1156,105 @@
                                           HorizontalAlignment="Right" />
                         </Grid>
                     </Border>
-                </Grid>
-            </Border>
-            <TextBlock Text="{loc:Str Dictation.Recovery}" Classes="group-title" />
-            <Border Classes="settings-panel">
-                <Border Classes="row">
-                    <Grid ColumnDefinitions="*,Auto">
-                        <StackPanel Spacing="4" Margin="0,0,16,0">
-                            <TextBlock Text="{loc:Str Dictation.RecoveryRetention}" Classes="row-label" />
-                            <TextBlock Text="{loc:Str Dictation.RecoveryRetentionHint}" TextWrapping="Wrap"
-                                       FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+            </Expander>
+
+            <Expander Header="{loc:Str Dictation.PreviewGroup}">
+                <StackPanel>
+                    <Border Classes="row">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="{loc:Str Dictation.LiveTranscriptionPreview}"
+                                           Classes="row-label" />
+                                <TextBlock
+                                    Text="{loc:Str Dictation.LiveTranscriptionPreviewHint}"
+                                    FontSize="{DynamicResource TwFontCaption}"
+                                    Foreground="{DynamicResource TwTextSecondaryBrush}"
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ToggleSwitch Grid.Column="1"
+                                          AutomationProperties.Name="{loc:Str Dictation.LiveTranscriptionPreview}"
+                                          IsChecked="{Binding LiveTranscriptionEnabled}"
+                                          HorizontalAlignment="Right" />
+                        </Grid>
+                    </Border>
+                    <Border Classes="row">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="{loc:Str Dictation.OnlineBatchLivePreview}"
+                                           Classes="row-label" />
+                                <TextBlock
+                                    Text="{loc:Str Dictation.OnlineBatchLivePreviewHint}"
+                                    FontSize="{DynamicResource TwFontCaption}"
+                                    Foreground="{DynamicResource TwTextSecondaryBrush}"
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ToggleSwitch Grid.Column="1"
+                                          AutomationProperties.Name="{loc:Str Dictation.OnlineBatchLivePreview}"
+                                          IsChecked="{Binding OnlineAsrBatchLiveTranscriptionEnabled}"
+                                          IsEnabled="{Binding LiveTranscriptionEnabled}"
+                                          HorizontalAlignment="Right" />
+                        </Grid>
+                    </Border>
+                    <Border Classes="row">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="{loc:Str Dictation.RealtimeStreamingLivePreview}"
+                                           Classes="row-label" />
+                                <TextBlock
+                                    Text="{loc:Str Dictation.RealtimeStreamingLivePreviewHint}"
+                                    FontSize="{DynamicResource TwFontCaption}"
+                                    Foreground="{DynamicResource TwTextSecondaryBrush}"
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ToggleSwitch Grid.Column="1"
+                                          AutomationProperties.Name="{loc:Str Dictation.RealtimeStreamingLivePreview}"
+                                          IsChecked="{Binding LiveTranscriptionStreamingEnabled}"
+                                          IsEnabled="{Binding LiveTranscriptionEnabled}"
+                                          HorizontalAlignment="Right" />
+                        </Grid>
+                    </Border>
+                    <Border Classes="row">
+                        <StackPanel Spacing="12">
+                            <Grid ColumnDefinitions="*,90" ColumnSpacing="12">
+                                <TextBlock Text="{loc:Str Dictation.CleanupWaitLimit}"
+                                           Classes="row-label" TextWrapping="Wrap" />
+                                <TextBox Grid.Column="1" Text="{Binding CleanupTimeoutSeconds}"
+                                         AutomationProperties.Name="{loc:Str Dictation.CleanupWaitLimit}"
+                                         HorizontalContentAlignment="Right" />
+                            </Grid>
+                            <TextBlock Text="{loc:Str Dictation.CleanupWaitLimitHint}"
+                                       FontSize="{DynamicResource TwFontCaption}" Foreground="{DynamicResource TwTextSecondaryBrush}" TextWrapping="Wrap" />
+                            <CheckBox IsChecked="{Binding LiveCleanupEnabled}"
+                                      IsEnabled="{Binding CanUseLiveCleanup}"
+                                      AutomationProperties.Name="{loc:Str Dictation.LiveCleanup}"
+                                      Content="{loc:Str Dictation.LiveCleanup}" />
+                            <TextBlock Text="{Binding LiveCleanupUnavailableReason}"
+                                       IsVisible="{Binding ShowLiveCleanupUnavailableReason}"
+                                       FontSize="{DynamicResource TwFontCaption}" Foreground="{DynamicResource TwWarningTextBrush}" TextWrapping="Wrap" />
+                            <TextBlock Text="{loc:Str Dictation.LiveCleanupHint}"
+                                       FontSize="{DynamicResource TwFontCaption}" Foreground="{DynamicResource TwTextSecondaryBrush}" TextWrapping="Wrap" />
                         </StackPanel>
-                        <TextBox Grid.Column="1" Width="80" VerticalAlignment="Center"
-                                 AutomationProperties.Name="{loc:Str Dictation.RecoveryRetention}"
-                                 Text="{Binding DictationRecoveryRetentionDays}" />
-                    </Grid>
-                </Border>
-            </Border>
+                    </Border>
+                </StackPanel>
+            </Expander>
+
+            <Expander Header="{loc:Str Dictation.Recovery}">
+                <StackPanel>
+                    <Border Classes="row">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <StackPanel Spacing="4" Margin="0,0,16,0">
+                                <TextBlock Text="{loc:Str Dictation.RecoveryRetention}" Classes="row-label" />
+                                <TextBlock Text="{loc:Str Dictation.RecoveryRetentionHint}" TextWrapping="Wrap"
+                                           FontSize="{DynamicResource TwFontCaption}" Foreground="{DynamicResource TwTextSecondaryBrush}" />
+                            </StackPanel>
+                            <TextBox Grid.Column="1" Width="80" VerticalAlignment="Center"
+                                     AutomationProperties.Name="{loc:Str Dictation.RecoveryRetention}"
+                                     Text="{Binding DictationRecoveryRetentionDays}" />
+                        </Grid>
+                    </Border>
+                </StackPanel>
+            </Expander>
         </StackPanel>
     </ScrollViewer>
 </UserControl>

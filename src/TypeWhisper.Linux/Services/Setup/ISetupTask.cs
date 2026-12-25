@@ -59,7 +59,11 @@ public sealed record SetupTaskState(
 ///     without error, not that the task is now satisfied — e.g. opening a browser install page
 ///     succeeds before the user clicks Install. The caller re-evaluates to learn the new state.
 /// </summary>
-public sealed record SetupActionOutcome(bool Success, string Message, string? Detail = null);
+public sealed record SetupActionOutcome(bool Success, string Message, string? Detail = null)
+{
+    /// <summary>The user closed the password prompt, so nothing else should ask for one.</summary>
+    public bool Cancelled { get; init; }
+}
 
 /// <summary>
 ///     One unit of machine setup driven by the onboarding wizard. Each task owns one capability
@@ -77,6 +81,13 @@ public interface ISetupTask
 
     /// <summary>Whether this task blocks completion when unsatisfied.</summary>
     SetupTaskSeverity Severity { get; }
+
+    /// <summary>
+    ///     The distribution package this task still needs, or null. "Fix everything" installs all of
+    ///     them with one password prompt, so name only packages that every supported distribution
+    ///     carries: one unknown name makes the whole install fail.
+    /// </summary>
+    string? MissingPackage => null;
 
     /// <summary>
     ///     Cheap, synchronous gate: does this task apply to the current machine?

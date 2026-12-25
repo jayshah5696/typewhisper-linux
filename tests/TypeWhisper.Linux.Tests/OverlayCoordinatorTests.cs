@@ -11,6 +11,29 @@ public sealed class OverlayCoordinatorTests
     private const int ConfiguredAutoHideMilliseconds = 1500;
 
     [Fact]
+    public void HeldFeedback_StaysUntilLetGo_AndNewFeedbackIsNotHeld()
+    {
+        var scheduler = new FakeScheduler();
+        var sut = new OverlayCoordinator(new FakeSettingsService(AppSettings.Default), action => action(), scheduler.Schedule);
+        var token = sut.Acquire(OverlayRequester.Dictation);
+        sut.Show(token, new DictationOverlayState { ShowFeedback = true, FeedbackText = "Inserted" });
+
+        sut.HoldPresentedFeedback(true);
+        scheduler.FirePending();
+        Assert.Equal("Inserted", sut.PresentedState.FeedbackText);
+
+        sut.HoldPresentedFeedback(false);
+        scheduler.FirePending();
+        Assert.Equal(DictationOverlayState.Hidden, sut.PresentedState);
+
+        sut.Show(token, new DictationOverlayState { ShowFeedback = true, FeedbackText = "First" });
+        sut.HoldPresentedFeedback(true);
+        sut.Show(token, new DictationOverlayState { ShowFeedback = true, FeedbackText = "Second" });
+        scheduler.FirePending();
+        Assert.Equal(DictationOverlayState.Hidden, sut.PresentedState);
+    }
+
+    [Fact]
     public void ForeignStaleAndReleasedTokens_AreNoOps()
     {
         var sut = CreateCoordinator();

@@ -13,6 +13,14 @@ public partial class WelcomeWizard : Window
     public WelcomeWizard()
     {
         InitializeComponent();
+        // The choice is made once the model loads or records. Closing the picker leaves room for the spoken text.
+        ModelPicker.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == IsEnabledProperty && !ModelPicker.IsEnabled)
+            {
+                ModelPicker.IsExpanded = false;
+            }
+        };
     }
 
     protected override void OnDataContextChanged(EventArgs e)

@@ -21,6 +21,10 @@ from isolated_app import make_runtime_dir
 
 
 class PrivateX11Desktop(HiddenDesktop):
+    def __init__(self, workdir: Path, size: str = "1280x1024"):
+        # Xvfb 26 reports one 1280x1024 monitor whatever the screen size is, so match it.
+        super().__init__(workdir, size)
+
     def start(self):
         for tool in ("Xvfb", "openbox", "dbus-daemon", "gdbus"):
             if not shutil.which(tool):

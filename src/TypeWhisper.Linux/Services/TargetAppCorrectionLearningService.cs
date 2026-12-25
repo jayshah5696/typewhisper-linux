@@ -1158,6 +1158,14 @@ public sealed class TargetAppCorrectionLearningService : IDisposable
         }
     }
 
+    /// <summary>Stops watching the last insertion, because the user took it back.</summary>
+    public void ForgetInsertion()
+    {
+        // Also overtakes an arm that is still reading the field.
+        Interlocked.Increment(ref _armEntrySequence);
+        Disarm();
+    }
+
     private void Disarm()
     {
         lock (_gate)

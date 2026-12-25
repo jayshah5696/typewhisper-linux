@@ -576,5 +576,7 @@ public sealed class OverlayCoordinationInterleavingTests
         }
 
         public Task<bool> SendEnterAsync() => Task.FromResult(true);
+
+        public Task<bool> SendUndoAsync() => Task.FromResult(true);
     }
 }

@@ -31,7 +31,7 @@ public sealed class TrayIconServiceTests
             Assert.True(sut.IsMenuBuilt);
             Assert.Equal(
                 [
-                    Loc.Instance["Tray.ToggleDictation"],
+                    Loc.Instance["Tray.StartDictation"],
                     Loc.Instance["Tray.Settings"],
                     Loc.Instance["Tray.Exit"],
                 ],
@@ -43,6 +43,34 @@ public sealed class TrayIconServiceTests
         {
             Loc.Instance.CurrentLanguage = originalLanguage;
         }
+    }
+
+    [Fact]
+    public void Activity_changes_the_tooltip_and_the_first_menu_item()
+    {
+        var runner = new FakeProcessRunner();
+        runner.RespondWith((file, _) => file == "gdbus", "(<true>,)\n");
+        using var sut = new TrayIconService(runner);
+        sut.Initialize();
+
+        sut.ShowActivity(TrayActivity.Recording);
+        Assert.Equal(Loc.Instance["Overlay.StopDictation"], sut.MenuLabels[0]);
+        Assert.Contains(Loc.Instance["Tray.Recording"], sut.ToolTip);
+
+        sut.ShowActivity(TrayActivity.Idle);
+        Assert.Equal(Loc.Instance["Tray.StartDictation"], sut.MenuLabels[0]);
+        Assert.Equal("TypeWhisper", sut.ToolTip);
+    }
+
+    [Fact]
+    public void Only_live_work_counts_as_activity()
+    {
+        var visible = new DictationOverlayState { IsOverlayVisible = true };
+
+        Assert.Equal(TrayActivity.Idle, TrayIconService.ActivityOf(DictationOverlayState.Hidden));
+        Assert.Equal(TrayActivity.Recording, TrayIconService.ActivityOf(visible with { IsRecording = true }));
+        Assert.Equal(TrayActivity.Working, TrayIconService.ActivityOf(visible));
+        Assert.Equal(TrayActivity.Idle, TrayIconService.ActivityOf(visible with { ShowFeedback = true }));
     }
 
     [Fact]
@@ -66,7 +94,7 @@ public sealed class TrayIconServiceTests
 
             Assert.True(sut.IsMenuBuilt);
             Assert.Equal(3, sut.MenuLabels.Count);
-            Assert.Equal(Loc.Instance["Tray.ToggleDictation"], sut.MenuLabels[0]);
+            Assert.Equal(Loc.Instance["Tray.StartDictation"], sut.MenuLabels[0]);
         }
         finally
         {

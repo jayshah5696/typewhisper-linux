@@ -90,7 +90,7 @@
                                     <TextBlock Name="PART_NoMatches"
                                                DockPanel.Dock="Top"
                                                Margin="12,6,12,8"
-                                               FontSize="12"
+                                               FontSize="{DynamicResource TwFontCaption}"
                                                Foreground="{DynamicResource TwTextSecondaryBrush}"
                                                TextWrapping="Wrap"
                                                IsVisible="False"

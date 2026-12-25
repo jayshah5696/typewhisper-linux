@@ -95,6 +95,18 @@ public sealed class LinuxSystemTtsProviderTests
         );
     }
 
+    [Fact]
+    public async Task A_requested_reading_says_why_when_no_speech_program_is_installed()
+    {
+        var provider = new LinuxSystemTtsProvider(
+            TestPluginManagerFactory.CreateSettings(new AppSettings()).Object, Mock.Of<IProcessRunner>(), null);
+
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => provider.SpeakAsync(
+            new TtsSpeakRequest("read this", Purpose: TtsPurpose.ManualReadback), CancellationToken.None));
+
+        Assert.Equal(Loc.Instance["Advanced.SpokenFeedbackUnavailable"], failure.Message);
+    }
+
     [Theory]
     [InlineData(null, "spoken text")]
     [InlineData("espeak", "   ")]

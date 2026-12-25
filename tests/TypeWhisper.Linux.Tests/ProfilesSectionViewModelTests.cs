@@ -1561,7 +1561,7 @@ public sealed class ProfilesSectionViewModelTests : IDisposable
             sut.AddCurrentProcessRuleCommand.Execute(null);
 
             Assert.Equal(["firefox"], sut.ProcessNameChips);
-            Assert.Equal("1 app rule(s), 0 URL rule(s)", sut.SelectedProfileSummary);
+            Assert.Equal("App rules: 1, website rules: 0", sut.SelectedProfileSummary);
         }
         finally
         {

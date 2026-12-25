@@ -193,9 +193,10 @@ public partial class DashboardSectionViewModel : ObservableObject, IDisposable
         ModelManagerService? models = null,
         HotkeyService? hotkey = null,
         IEnumerable<ISetupTask>? setupTasks = null,
-        Action<Action>? postToUi = null
+        Action<Action>? postToUi = null,
+        HomeSuggestionViewModel? suggestion = null
     )
-        : this(history, settings, insights, statistics, TimeZoneInfo.Local, plugins, postToUi: postToUi, models: models, hotkey: hotkey, setupTasks: setupTasks) { }
+        : this(history, settings, insights, statistics, TimeZoneInfo.Local, plugins, postToUi: postToUi, models: models, hotkey: hotkey, setupTasks: setupTasks, suggestion: suggestion) { }
 
     internal DashboardSectionViewModel(
         IHistoryService history,
@@ -209,9 +210,11 @@ public partial class DashboardSectionViewModel : ObservableObject, IDisposable
         ModelManagerService? models = null,
         HotkeyService? hotkey = null,
         IEnumerable<ISetupTask>? setupTasks = null,
-        Action? openWizard = null
+        Action? openWizard = null,
+        HomeSuggestionViewModel? suggestion = null
     )
     {
+        Suggestion = suggestion;
         _history = history;
         _settings = settings;
         _insights = insights;
@@ -228,6 +231,10 @@ public partial class DashboardSectionViewModel : ObservableObject, IDisposable
         if (_plugins is not null)
         {
             _plugins.PluginStateChanged += OnPluginStateChanged;
+            if (!_plugins.Initialization.IsCompleted)
+            {
+                _ = RefreshAfterStartupAsync(_plugins.Initialization);
+            }
         }
         if (_models is not null)
         {
@@ -249,6 +256,9 @@ public partial class DashboardSectionViewModel : ObservableObject, IDisposable
         _ = RefreshReadinessAsync();
     }
 
+    /// <summary>A habit Home offers to take over, or null in tests that do not need one.</summary>
+    public HomeSuggestionViewModel? Suggestion { get; }
+
     public ObservableCollection<DashboardRecentActivityRow> RecentActivity { get; } = [];
     public ObservableCollection<AppUsageInsightRow> TopApps { get; } = [];
     public ObservableCollection<DashboardActivityDayRow> ActivityDays { get; } = [];
@@ -266,7 +276,7 @@ public partial class DashboardSectionViewModel : ObservableObject, IDisposable
     public string StatisticsToggleLabel => Loc.Instance[IsStatisticsExpanded ? "Dashboard.HideStatistics" : "Dashboard.ShowStatistics"];
     public string StatisticsToggleAccessibleName => StatisticsToggleLabel;
     public string StatisticsSummaryLabel => WordCount > 0 ? Loc.Instance.GetString("Dashboard.ActivityRow", WordCount, TranscriptionCount) : Loc.Instance["Dashboard.StatisticsHint"];
-    public string RecentActivityCountLabel => RecentActivity.Count > 0 ? Loc.Instance.GetString("Dashboard.ActivityRow", RecentActivity.Sum(r => r.Record.WordCount), RecentActivity.Count) : "";
+    public string RecentActivityCountLabel => RecentActivity.Count > 0 ? Loc.Instance.GetString(RecentActivity.Count == 1 ? "Dashboard.ActivityRowOne" : "Dashboard.ActivityRow", RecentActivity.Sum(r => r.Record.WordCount), RecentActivity.Count) : "";
     public string EmptyActivityGuidance => IsDictationReady && !string.IsNullOrWhiteSpace(CurrentHotkeyDisplay)
         ? Loc.Instance.GetString("Dashboard.ReadinessReadyHint", CurrentHotkeyDisplay)
         : Loc.Instance["Dashboard.NoRecentActivityHint"];
@@ -427,6 +437,16 @@ public partial class DashboardSectionViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(StatisticsSummaryLabel));
     }
 
+    // A selected model whose plugin never appears must not stay on "Getting ready".
+    private async Task RefreshAfterStartupAsync(Task startup)
+    {
+        await startup.ConfigureAwait(false);
+        if (!_disposed)
+        {
+            _postToUi(() => _ = RefreshReadinessAsync());
+        }
+    }
+
     private void OnPluginStateChanged(object? sender, EventArgs e)
     {
         OnRecordsChanged();
@@ -479,7 +499,8 @@ public partial class DashboardSectionViewModel : ObservableObject, IDisposable
             RecentActivity.Add(
                 new DashboardRecentActivityRow(
                     r,
-                    PresentationDateTime.ToLocal(r.Timestamp, _timeZone)
+                    PresentationDateTime.ToLocal(r.Timestamp, _timeZone),
+                    DateOnly.FromDateTime(PresentationDateTime.ToLocal(now, _timeZone))
                 )
             );
         }
@@ -553,6 +574,7 @@ public partial class DashboardSectionViewModel : ObservableObject, IDisposable
             var selectedModelId = _settings.Current.SelectedModelId;
             var isModelReady = false;
             var isDownloading = false;
+            var isStarting = false;
             var downloadProgress = 0.0;
             string modelDetail;
             string modelDisplay;
@@ -573,7 +595,8 @@ public partial class DashboardSectionViewModel : ObservableObject, IDisposable
                         var engine = engines?.FirstOrDefault(e => e.GetTranscriptionSelectionId() == pluginId);
                         var modelInfo = engine?.TranscriptionModels.FirstOrDefault(m => m.Id == rawModelId);
                         var modelName = modelInfo?.DisplayName ?? rawModelId;
-                        modelDisplay = engine is not null ? $"{engine.ProviderDisplayName} · {modelName}" : selectedModelId;
+                        modelDisplay = engine is not null ? $"{engine.ProviderDisplayName} · {modelName}" : modelName;
+                        isStarting = engine is null && _plugins is { Initialization.IsCompleted: false };
                     }
                     catch
                     {
@@ -601,7 +624,7 @@ public partial class DashboardSectionViewModel : ObservableObject, IDisposable
                     }
                     else
                     {
-                        modelDetail = Loc.Instance["Dashboard.ModelNeedsDownload"];
+                        modelDetail = Loc.Instance[isStarting ? "Dashboard.Starting" : "Dashboard.ModelNeedsDownload"];
                     }
                 }
                 else
@@ -689,7 +712,8 @@ public partial class DashboardSectionViewModel : ObservableObject, IDisposable
                     }
                 }
 
-                if (nextTask is null)
+                // Optional setup must not stand in for what keeps dictation from working.
+                if (nextTask is null && isModelReady && isHotkeyReady)
                 {
                     foreach (var task in _setupTasks.Where(t => t.Severity == SetupTaskSeverity.Recommended))
                     {
@@ -725,7 +749,16 @@ public partial class DashboardSectionViewModel : ObservableObject, IDisposable
             string setupActionLabel;
             bool canRunDirectAction;
 
-            if (nextTask is not null && nextTaskState is not null)
+            if (isStarting)
+            {
+                nextTask = null;
+                hasSetupAction = false;
+                setupTitle = Loc.Instance["Dashboard.Starting"];
+                setupSummary = "";
+                setupActionLabel = Loc.Instance["Common.OpenWizard"];
+                canRunDirectAction = false;
+            }
+            else if (nextTask is not null && nextTaskState is not null)
             {
                 hasSetupAction = true;
                 setupTitle = nextTask.Title;
@@ -775,7 +808,15 @@ public partial class DashboardSectionViewModel : ObservableObject, IDisposable
             string readinessTone;
             string readinessGlyph;
 
-            if (isDownloading)
+            if (isStarting)
+            {
+                isReady = false;
+                readinessTone = "busy";
+                readinessGlyph = "…";
+                readinessStatus = Loc.Instance["Dashboard.Starting"];
+                readinessSubtitle = modelDisplay;
+            }
+            else if (isDownloading)
             {
                 isReady = false;
                 readinessTone = "busy";
@@ -1084,15 +1125,32 @@ public partial class DashboardSectionViewModel : ObservableObject, IDisposable
 
 public sealed class DashboardRecentActivityRow
 {
-    public DashboardRecentActivityRow(TranscriptionRecord record, DateTime localTimestamp)
+    private readonly DateOnly _today;
+
+    public DashboardRecentActivityRow(TranscriptionRecord record, DateTime localTimestamp, DateOnly today)
     {
         Record = record;
         LocalTimestamp = localTimestamp;
+        _today = today;
     }
 
     public TranscriptionRecord Record { get; }
     public DateTime LocalTimestamp { get; }
     public string Preview => Record.Preview;
+
+    /// <summary>"Today 14:02", "Yesterday 09:30", or the date and time for older entries.</summary>
+    public string WhenLabel
+    {
+        get
+        {
+            var day = DateOnly.FromDateTime(LocalTimestamp);
+            var dayLabel = day == _today ? Loc.Instance["History.GroupToday"]
+                : day == _today.AddDays(-1) ? Loc.Instance["History.GroupYesterday"]
+                : day.ToString("d MMM", System.Globalization.CultureInfo.CurrentUICulture);
+            return $"{dayLabel} {LocalTimestamp:HH:mm}";
+        }
+    }
+
     public string? AppName => Record.AppName;
     public bool HasText => !string.IsNullOrWhiteSpace(Record.FinalText);
 }

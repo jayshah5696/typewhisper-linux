@@ -113,17 +113,24 @@ public partial class DictationSectionViewModel
     private void RebuildLocalModelCards()
     {
         var previous = LocalModelCards.ToDictionary(card => card.ModelId);
-        LocalModelCards.Clear();
+        var cards = new List<LocalModelCard>();
         foreach (var engine in _pluginManager.TranscriptionEngines.Where(engine => engine.SupportsModelDownload))
         {
             foreach (var model in engine.TranscriptionModels)
             {
                 var id = ModelManagerService.GetPluginModelId(engine.GetTranscriptionSelectionId(), model.Id);
-                LocalModelCards.Add(previous.TryGetValue(id, out var existing)
+                cards.Add(previous.TryGetValue(id, out var existing)
                     && existing.Metadata == model && existing.EngineName == engine.ProviderDisplayName
                     ? existing : new LocalModelCard(id, model.DisplayName, engine.ProviderDisplayName,
                         model.SizeDescription, model.IsRecommended, model));
             }
+        }
+
+        var best = FindBestLocalModel(cards);
+        LocalModelCards.Clear();
+        foreach (var card in cards.OrderByDescending(card => card == best).ThenByDescending(KnowsInterfaceLanguage))
+        {
+            LocalModelCards.Add(card);
         }
 
         RefreshLocalModelLanguageFilters();
@@ -143,8 +150,10 @@ public partial class DictationSectionViewModel
         var statuses = LocalModelCards.ToDictionary(card => card, card => _models.GetTrackedStatus(card.ModelId));
         // A selection downloading or loading holds the model lock, so a removal would wait behind it.
         var anyBusy = statuses.Values.Any(IsBusy);
+        var best = FindBestLocalModel(LocalModelCards);
         foreach (var card in LocalModelCards)
         {
+            card.IsBestForUser = card == best;
             var status = statuses[card];
             var busy = IsBusy(status);
             if (!busy && (checkDisk || card.LastStatusType != status?.Type))
@@ -169,6 +178,20 @@ public partial class DictationSectionViewModel
         OnPropertyChanged(nameof(HasLocalModelFilters));
         OnPropertyChanged(nameof(LocalModelResultsText));
     }
+
+    // The same choice the first-run guide makes, limited to models that run here.
+    private static LocalModelCard? FindBestLocalModel(IEnumerable<LocalModelCard> cards)
+    {
+        var usable = cards.Where(card => string.IsNullOrWhiteSpace(card.Metadata.UnavailableReason)).ToList();
+        return (WelcomeWizardViewModel.DefaultModelFits(Loc.Instance.CurrentLanguage)
+                ? usable.FirstOrDefault(card => card.ModelId == WelcomeWizardViewModel.DefaultLocalModelId)
+                : null)
+            ?? usable.FirstOrDefault(card => card.IsRecommended && KnowsInterfaceLanguage(card));
+    }
+
+    // A model that does not say which languages it knows gets the benefit of the doubt.
+    private static bool KnowsInterfaceLanguage(LocalModelCard card) =>
+        card.Metadata.Languages?.Contains(Loc.Instance.CurrentLanguage, StringComparer.OrdinalIgnoreCase) != false;
 
     // An unavailable model folder or a deactivated plugin throws; show the model as not downloaded.
     private bool IsDownloadedOnDisk(string modelId)
@@ -223,6 +246,7 @@ public partial class DictationSectionViewModel
         if (!string.IsNullOrWhiteSpace(card.Metadata.UnavailableReason) && !busy)
             card.StateText = card.Metadata.UnavailableReason;
 
+        card.ShowState = busy || failed || !string.IsNullOrWhiteSpace(card.Metadata.UnavailableReason);
         card.ShowProgress = busy;
         card.IsProgressIndeterminate = !downloading;
         card.Progress = downloading ? Math.Clamp(status!.Progress, 0, 1) : 0;

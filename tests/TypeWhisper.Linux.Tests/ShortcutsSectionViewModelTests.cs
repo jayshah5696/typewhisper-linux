@@ -301,7 +301,7 @@ public sealed class ShortcutsSectionViewModelTests : IDisposable
         Assert.True(sut.ShowStaleIntegrationBanner);
         Assert.True(sut.CanRefreshDesktopIntegration);
         Assert.True(sut.CanRemoveDesktopIntegration);
-        Assert.Contains("old desktop shortcut may stay authoritative", sut.StaleIntegrationMessage);
+        Assert.Contains("the new one may not work", sut.StaleIntegrationMessage);
         Assert.Contains("Refresh desktop integration", sut.SetupAutomaticallyLabel);
         Assert.Equal(2, writer.IsInstalledCallCount);
         Assert.Equal(1, writer.IsManagedShortcutPresentCallCount);
@@ -589,8 +589,8 @@ public sealed class ShortcutsSectionViewModelTests : IDisposable
         Assert.False(sut.CanRefreshDesktopIntegration);
         Assert.False(sut.CanWriteDesktopIntegration);
         Assert.True(sut.CanRemoveDesktopIntegration);
-        Assert.Contains("can't refresh", sut.StaleIntegrationMessage);
-        Assert.Contains("remove the old integration", sut.StaleIntegrationMessage);
+        Assert.Contains("cannot update it", sut.StaleIntegrationMessage);
+        Assert.Contains("remove the desktop shortcut", sut.StaleIntegrationMessage);
         Assert.Equal(exactCallsBeforeChange, writer.IsInstalledCallCount);
         Assert.Equal(1, writer.IsManagedShortcutPresentCallCount);
         Assert.Equal(1, writer.WriteCallCount);
@@ -662,7 +662,7 @@ public sealed class ShortcutsSectionViewModelTests : IDisposable
         Assert.Equal(priorSuppression, hotkey.NativeDictationBindingActive);
         Assert.Equal(ManagedDesktopIntegrationState.Current, sut.DesktopIntegrationState);
         Assert.False(sut.ShowStaleIntegrationBanner);
-        Assert.Contains("reload or re-login", sut.IntegrationStatusMessage);
+        Assert.Contains("log in again", sut.IntegrationStatusMessage);
     }
 
     [Theory]
@@ -788,7 +788,7 @@ public sealed class ShortcutsSectionViewModelTests : IDisposable
         var sut = new ShortcutsSectionViewModel(hotkey, settings, [writer]);
 
         Assert.Contains(
-            "Fake Desktop can't install a native shortcut for Push to talk mode",
+            "Fake Desktop cannot run Push to talk mode through a desktop shortcut",
             sut.IntegrationPreview
         );
         Assert.DoesNotContain("preview:", sut.IntegrationPreview);
@@ -797,7 +797,7 @@ public sealed class ShortcutsSectionViewModelTests : IDisposable
 
         Assert.Equal(0, writer.WriteCallCount);
         Assert.Contains(
-            "Fake Desktop can't install a native shortcut for Push to talk mode",
+            "Fake Desktop cannot run Push to talk mode through a desktop shortcut",
             sut.IntegrationStatusMessage
         );
     }
@@ -813,7 +813,7 @@ public sealed class ShortcutsSectionViewModelTests : IDisposable
         var sut = new ShortcutsSectionViewModel(hotkey, settings, [writer]);
 
         Assert.StartsWith("preview:", sut.IntegrationPreview);
-        Assert.DoesNotContain("can't install a native shortcut", sut.IntegrationPreview);
+        Assert.DoesNotContain("through a desktop shortcut", sut.IntegrationPreview);
 
         await sut.SetupAutomaticallyCommand.ExecuteAsync(null);
 
@@ -875,7 +875,7 @@ public sealed class ShortcutsSectionViewModelTests : IDisposable
 
         Assert.False(hotkey.NativeDictationBindingActive);
         Assert.Equal(KeyCode.VcSpace, backend.LastSet?.DictationKey);
-        Assert.Contains("reload or re-login", sut.IntegrationStatusMessage);
+        Assert.Contains("log in again", sut.IntegrationStatusMessage);
     }
 
     [Theory]
@@ -923,7 +923,7 @@ public sealed class ShortcutsSectionViewModelTests : IDisposable
         Assert.False(hotkey.NativeDictationBindingActive);
         Assert.Equal(KeyCode.VcSpace, backend.LastSet?.DictationKey);
         Assert.Equal(KeyCode.VcP, backend.LastSet?.PromptPaletteKey);
-        Assert.Contains("manages its dictation hotkey again", sut.IntegrationStatusMessage);
+        Assert.Contains("manages its dictation shortcut again", sut.IntegrationStatusMessage);
     }
 
     [Theory]
@@ -957,7 +957,7 @@ public sealed class ShortcutsSectionViewModelTests : IDisposable
 
         Assert.True(hotkey.NativeDictationBindingActive);
         Assert.Equal(KeyCode.VcUndefined, backend.LastSet?.DictationKey);
-        Assert.Contains("reload or re-login", sut.IntegrationStatusMessage);
+        Assert.Contains("log in again", sut.IntegrationStatusMessage);
     }
 
     [Theory]

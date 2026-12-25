@@ -1,3 +1,4 @@
+using TypeWhisper.Core.Models;
 using TypeWhisper.Linux.Services;
 using Xunit;
 
@@ -61,12 +62,20 @@ public sealed class DictationOrchestratorActionResultTests
 
         var state = DictationOrchestrator.FeedbackState(
             prior,
-            "Insertion failed.",
-            isError: true
+            "Copied to clipboard",
+            isError: false
         );
 
         Assert.Null(state.ActionResultUrl);
         Assert.Null(state.NotificationIconName);
         Assert.Null(state.FeedbackDurationMilliseconds);
+    }
+
+    [Fact]
+    public void Error_feedback_stays_longer_than_ordinary_feedback()
+    {
+        var state = DictationOrchestrator.FeedbackState(DictationOverlayState.Hidden, "Could not read aloud.", isError: true);
+
+        Assert.True(state.FeedbackDurationMilliseconds >= AppSettings.MaxPreviewBubbleAutoHideMilliseconds);
     }
 }

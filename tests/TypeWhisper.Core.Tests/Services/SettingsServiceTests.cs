@@ -90,16 +90,41 @@ public sealed class SettingsServiceTests : IDisposable
         Assert.Contains("\"crashReportingEnabled\": true", File.ReadAllText(_filePath));
     }
 
-    [Fact]
-    public void InterfaceTheme_DefaultsDarkForExistingFiles_AndRoundTrips()
+    [Theory]
+    [InlineData("{}", OverlaySize.Full)]
+    [InlineData("{\"showFloatingControl\":true}", OverlaySize.Compact)]
+    [InlineData("{\"showFloatingControl\":true,\"overlaySize\":\"Full\"}", OverlaySize.Full)]
+    // The widget slots this choice replaced are ignored.
+    [InlineData("{\"overlayLeftWidget\":\"Clock\",\"overlayRightWidget\":\"Timer\"}", OverlaySize.Full)]
+    public void OverlaySize_KeepsTheSmallOverlayForExistingDockUsers(string json, OverlaySize expected)
     {
-        Assert.Equal(InterfaceTheme.Dark, new SettingsService(_filePath).Current.InterfaceTheme);
+        File.WriteAllText(_filePath, json);
+
+        Assert.Equal(expected, new SettingsService(_filePath).Current.OverlaySize);
+    }
+
+    [Fact]
+    public void InterfaceTheme_FollowsDesktopOnNewInstalls_StaysDarkForExistingFiles_AndRoundTrips()
+    {
+        Assert.Equal(InterfaceTheme.System, new SettingsService(_filePath).Current.InterfaceTheme);
         File.WriteAllText(_filePath, "{\"uiLanguage\":\"de\"}");
         Assert.Equal(InterfaceTheme.Dark, new SettingsService(_filePath).Current.InterfaceTheme);
 
         new SettingsService(_filePath).Save(AppSettings.Default with { InterfaceTheme = InterfaceTheme.Light });
 
         Assert.Equal(InterfaceTheme.Light, new SettingsService(_filePath).Current.InterfaceTheme);
+    }
+
+    [Theory]
+    [InlineData("{}", 100)]
+    [InlineData("{\"interfaceTextSizePercent\":125}", 125)]
+    [InlineData("{\"interfaceTextSizePercent\":0}", 90)]
+    [InlineData("{\"interfaceTextSizePercent\":9000}", 150)]
+    public void InterfaceTextSize_IsKeptWithinReadableBounds(string json, int expected)
+    {
+        File.WriteAllText(_filePath, json);
+
+        Assert.Equal(expected, new SettingsService(_filePath).Current.InterfaceTextSizePercent);
     }
 
     [Fact]

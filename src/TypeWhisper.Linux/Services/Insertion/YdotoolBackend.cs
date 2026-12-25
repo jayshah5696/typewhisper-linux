@@ -71,6 +71,12 @@ internal static class YdotoolBackend
         return ["key", "--key-delay", KeyEventDelayMs, $"{LeftCtrlKey}:1", $"{LeftShiftKey}:1", $"{CKey}:1", $"{CKey}:0", $"{LeftShiftKey}:0", $"{LeftCtrlKey}:0"];
     }
 
+    /// <summary>Ctrl plus the key with this kernel key code.</summary>
+    public static IReadOnlyList<string> ControlKeyArgs(int key)
+    {
+        return ["key", "--key-delay", KeyEventDelayMs, $"{LeftCtrlKey}:1", $"{key}:1", $"{key}:0", $"{LeftCtrlKey}:0"];
+    }
+
     public static IReadOnlyList<string> EnterArgs()
     {
         return ["key", $"{EnterKey}:1", $"{EnterKey}:0"];

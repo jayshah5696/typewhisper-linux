@@ -4471,6 +4471,29 @@ public sealed class TextInsertionServiceTests
         Assert.Equal(["-k", "Return"], call.Arguments);
     }
 
+    [Theory]
+    [InlineData(44, "ydotool", "key --key-delay 25 29:1 44:1 44:0 29:0")]
+    // French: the key that types Z is where W is on a US keyboard.
+    [InlineData(17, "ydotool", "key --key-delay 25 29:1 17:1 17:0 29:0")]
+    // An unknown layout must not press a guessed key; wtype sends the letter itself.
+    [InlineData(null, "wtype", "-M ctrl z -m ctrl")]
+    public async Task LinuxTextInsertionPlatform_UndoPressesTheKeyThatTypesZ(int? key, string tool, string arguments)
+    {
+        var runner = new RecordingProcessRunner();
+        var platform = new LinuxTextInsertionPlatform(
+            SnapshotFor("Wayland", false, true, "hyprland", true, true),
+            (file, args, _) => runner.Run(file, args),
+            async (file, args) => (await runner.Run(file, args), string.Empty),
+            findKeyCode: letter => letter == 'z' ? key : null
+        );
+
+        Assert.True(await platform.SendUndoAsync());
+
+        var call = Assert.Single(runner.Calls);
+        Assert.Equal(tool, call.FileName);
+        Assert.Equal(arguments.Split(' '), call.Arguments);
+    }
+
     [Fact]
     public async Task LinuxTextInsertionPlatform_WaylandActivateWindowReturnsTrueWithoutInvocation()
     {
@@ -5765,6 +5788,11 @@ public sealed class TextInsertionServiceTests
         {
             EnterSent = true;
             OnEnterSent?.Invoke();
+            return Task.FromResult(true);
+        }
+
+        public Task<bool> SendUndoAsync()
+        {
             return Task.FromResult(true);
         }
     }

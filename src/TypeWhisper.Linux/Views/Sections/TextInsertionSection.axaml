@@ -5,44 +5,8 @@
              x:Class="TypeWhisper.Linux.Views.Sections.TextInsertionSection"
              x:DataType="vm:TextInsertionSectionViewModel">
     <UserControl.Styles>
-        <Style Selector="Border.section-panel">
-            <Setter Property="Background" Value="{DynamicResource TwSurfaceBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource TwBorderSubtleBrush}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="14" />
-            <Setter Property="Margin" Value="0,0,0,18" />
-        </Style>
-        <Style Selector="Border.section-row">
-            <Setter Property="Padding" Value="18,14" />
-        </Style>
-        <Style Selector="TextBlock.page-title">
-            <Setter Property="FontSize" Value="16" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Margin" Value="0,0,0,6" />
-        </Style>
-        <Style Selector="TextBlock.page-subtitle">
-            <Setter Property="FontSize" Value="13" />
-            <Setter Property="Foreground" Value="{DynamicResource TwTextSecondaryBrush}" />
-            <Setter Property="TextWrapping" Value="Wrap" />
-        </Style>
-        <Style Selector="TextBlock.section-label">
-            <Setter Property="FontSize" Value="11" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Foreground" Value="{DynamicResource TwTextTertiaryBrush}" />
-            <Setter Property="Margin" Value="0,0,0,8" />
-        </Style>
-        <Style Selector="TextBlock.row-title">
-            <Setter Property="FontSize" Value="12.5" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-        </Style>
-        <Style Selector="TextBlock.row-hint">
-            <Setter Property="FontSize" Value="12" />
-            <Setter Property="Foreground" Value="{DynamicResource TwTextSecondaryBrush}" />
-            <Setter Property="TextWrapping" Value="Wrap" />
-            <Setter Property="Margin" Value="0,4,0,0" />
-        </Style>
         <Style Selector="TextBlock.status-pill">
-            <Setter Property="FontSize" Value="11" />
+            <Setter Property="FontSize" Value="{DynamicResource TwFontCaption}" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Padding" Value="6,2" />
         </Style>
@@ -50,11 +14,9 @@
 
     <ScrollViewer VerticalScrollBarVisibility="Auto"
                   HorizontalScrollBarVisibility="Disabled">
-        <StackPanel Margin="28"
-                    MaxWidth="860">
+        <StackPanel Margin="28,10,28,28"
+                    MaxWidth="{DynamicResource TwPageMaxWidth}">
             <StackPanel Margin="0,0,0,18">
-                <TextBlock Text="{loc:Str TextInsertion.Title}"
-                           Classes="page-title" />
                 <TextBlock
                     Text="{loc:Str TextInsertion.Subtitle}"
                     Classes="page-subtitle" />
@@ -138,7 +100,7 @@
                                         Margin="0,8,0,0">
                                     <SelectableTextBlock Text="{Binding ManualInstallCommand}"
                                                          FontFamily="Cascadia Mono, JetBrains Mono, monospace"
-                                                         FontSize="12"
+                                                         FontSize="{DynamicResource TwFontCaption}"
                                                          TextWrapping="Wrap" />
                                 </Border>
                             </StackPanel>
@@ -158,7 +120,7 @@
                                         Margin="0,8,0,0">
                                     <SelectableTextBlock Text="{Binding SetupPreview}"
                                                          FontFamily="Cascadia Mono, JetBrains Mono, monospace"
-                                                         FontSize="12"
+                                                         FontSize="{DynamicResource TwFontCaption}"
                                                          TextWrapping="Wrap" />
                                 </Border>
 
@@ -192,12 +154,12 @@
                             <Border Background="{DynamicResource TwSurfaceAltBrush}"
                                     BorderBrush="{DynamicResource TwBorderSubtleBrush}"
                                     BorderThickness="1"
-                                    CornerRadius="8"
+                                    CornerRadius="6"
                                     Padding="10,6"
                                     Margin="0,10,0,0"
                                     IsVisible="{Binding IntegrationStatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
                                 <TextBlock Text="{Binding IntegrationStatusMessage}"
-                                           FontSize="12"
+                                           FontSize="{DynamicResource TwFontCaption}"
                                            Foreground="{DynamicResource TwTextBodyBrush}"
                                            TextWrapping="Wrap" />
                             </Border>
@@ -209,11 +171,11 @@
             <Border Background="{DynamicResource TwSurfaceAltBrush}"
                     BorderBrush="{DynamicResource TwBorderSubtleBrush}"
                     BorderThickness="1"
-                    CornerRadius="12"
+                    CornerRadius="10"
                     Padding="16,12"
                     IsVisible="{Binding StatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
                 <TextBlock Text="{Binding StatusMessage}"
-                           FontSize="12"
+                           FontSize="{DynamicResource TwFontCaption}"
                            Foreground="{DynamicResource TwTextBodyBrush}"
                            TextWrapping="Wrap" />
             </Border>

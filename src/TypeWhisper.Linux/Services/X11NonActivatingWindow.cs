@@ -3,10 +3,10 @@ using System.Runtime.InteropServices;
 
 namespace TypeWhisper.Linux.Services;
 
-/// <summary>Keep pointer-operated overlay buttons from becoming the keyboard input target.</summary>
+/// <summary>Keeps the overlay from ever taking the keyboard from the app that gets the text.</summary>
 internal static partial class X11NonActivatingWindow
 {
-    public static void Apply(nuint window, bool floatingControl)
+    public static void Apply(nuint window)
     {
         if (window == 0)
             return;
@@ -23,7 +23,7 @@ internal static partial class X11NonActivatingWindow
                 {
                     var hints = pointer == IntPtr.Zero ? default : Marshal.PtrToStructure<WindowHints>(pointer);
                     hints.Flags |= 1; // ICCCM InputHint. Preserve every other window-manager hint.
-                    hints.Input = floatingControl ? 0 : 1;
+                    hints.Input = 0;
                     XSetWMHints(display, window, ref hints);
                     XFlush(display);
                 }

@@ -15,12 +15,12 @@
     <Grid RowDefinitions="Auto,Auto" Margin="20">
         <StackPanel Spacing="10">
             <TextBlock x:Name="TitleTextBlock"
-                       FontSize="20"
+                       FontSize="{DynamicResource TwFontHeading}"
                        FontWeight="SemiBold" />
             <TextBlock x:Name="MessageTextBlock"
                        TextWrapping="Wrap"
                        MaxWidth="380"
-                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                       Foreground="{DynamicResource TwTextSecondaryBrush}" />
             <CheckBox x:Name="AcknowledgementCheckBox"
                       IsVisible="False"
                       IsCheckedChanged="AcknowledgementCheckBox_OnIsCheckedChanged" />

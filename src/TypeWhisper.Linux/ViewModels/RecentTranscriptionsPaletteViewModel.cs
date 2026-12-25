@@ -1,6 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using System.Collections.ObjectModel;
+using System.Globalization;
 using TypeWhisper.Core.Models;
 using TypeWhisper.Linux.Services;
 using TypeWhisper.Linux.Services.Localization;
@@ -12,6 +13,8 @@ namespace TypeWhisper.Linux.ViewModels;
 // ReSharper disable UnusedParameterInPartialMethod
 public partial class RecentTranscriptionsPaletteViewModel : ObservableObject
 {
+    private const int NumberKeyCount = 9;
+
     private readonly IReadOnlyList<RecentTranscriptionPaletteItem> _allItems;
     private readonly Action<RecentTranscriptionPaletteItem> _onSelect;
     private readonly Func<RecentTranscriptionEntry, CancellationToken, Task<CleanupResult>>? _cleanAgain;
@@ -44,7 +47,10 @@ public partial class RecentTranscriptionsPaletteViewModel : ObservableObject
     )
     {
         _allItems = entries
-            .Select(entry => new RecentTranscriptionPaletteItem(entry, BuildSubtitle(entry)))
+            .Select((entry, index) => new RecentTranscriptionPaletteItem(entry, BuildSubtitle(entry))
+            {
+                NumberKey = index < NumberKeyCount ? (index + 1).ToString(CultureInfo.InvariantCulture) : "",
+            })
             .ToList();
         _onSelect = onSelect;
         _cleanAgain = cleanAgain;
@@ -54,6 +60,9 @@ public partial class RecentTranscriptionsPaletteViewModel : ObservableObject
 
     public ObservableCollection<RecentTranscriptionPaletteItem> FilteredEntries { get; } = [];
     public bool HasFilteredEntries => FilteredEntries.Count > 0;
+
+    /// <summary>Digits pick an entry only until the user starts a search.</summary>
+    public bool NumberKeysActive => SearchQuery.Length == 0;
     public string SelectedFinalText => SelectedItem?.FinalText ?? "";
     public string SelectedOriginalText => SelectedItem?.Entry.RawText ?? "";
     public string SelectedCleanupStatus => SelectedItem?.Entry.CleanupOutcome?.FallbackReason is { } reason
@@ -136,6 +145,12 @@ public partial class RecentTranscriptionsPaletteViewModel : ObservableObject
         CopyOriginalCommand.NotifyCanExecuteChanged();
     }
 
+    /// <summary>The entry a typed digit picks, or null when the digit belongs to the search.</summary>
+    public RecentTranscriptionPaletteItem? ItemForNumberKey(string? typed) =>
+        NumberKeysActive && !string.IsNullOrEmpty(typed)
+            ? _allItems.FirstOrDefault(item => item.NumberKey == typed)
+            : null;
+
     public void MoveSelection(int offset)
     {
         if (FilteredEntries.Count == 0)
@@ -167,6 +182,7 @@ public partial class RecentTranscriptionsPaletteViewModel : ObservableObject
     partial void OnSearchQueryChanged(string value)
     {
         RefreshFilteredEntries();
+        OnPropertyChanged(nameof(NumberKeysActive));
     }
 
     private void RefreshFilteredEntries()
@@ -204,6 +220,9 @@ public partial class RecentTranscriptionsPaletteViewModel : ObservableObject
 public sealed record RecentTranscriptionPaletteItem(RecentTranscriptionEntry Entry, string Subtitle)
 {
     public string FinalText => Entry.FinalText;
+
+    /// <summary>The digit that inserts this entry, empty past the ninth.</summary>
+    public string NumberKey { get; init; } = "";
 
     // The subtitle tells apart entries with the same text, which a screen reader hears only by name.
     public string AccessibleName => $"{FinalText}, {Subtitle}";

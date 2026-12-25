@@ -25,7 +25,7 @@ public sealed class DictationLocalModelCardsTests
         local.Downloaded.Add("small");
         using var context = new CardsTestContext(local, new CloudEngine());
 
-        Assert.Equal(["Small", "Large", "Medium"], context.Sut.LocalModelCards.Select(card => card.DisplayName));
+        Assert.Equal(["Large", "Small", "Medium"], context.Sut.LocalModelCards.Select(card => card.DisplayName));
         var small = context.Card("small");
         var large = context.Card("large");
         Assert.Equal($"{Loc.Instance["Dictation.ModelDownloadSize"]}: ~200 MB · Local engine", small.DetailText);
@@ -212,7 +212,7 @@ public sealed class DictationLocalModelCardsTests
         context.Sut.ShowAllLocalModels = true;
         var languages = context.Sut.LocalModelLanguageFilters.ToArray();
         languages.Single(option => option.Code == "en").IsSelected = true;
-        Assert.Equal(["Small", "Large"], context.Sut.LocalModelCards.Where(card => card.IsListed).Select(card => card.DisplayName));
+        Assert.Equal(["Large", "Small"], context.Sut.LocalModelCards.Where(card => card.IsListed).Select(card => card.DisplayName));
         languages.Single(option => option.Code == "de").IsSelected = true;
         Assert.Equal(["Large"], context.Sut.LocalModelCards.Where(card => card.IsListed).Select(card => card.DisplayName));
         Assert.Equal(languages, context.Sut.LocalModelLanguageFilters);
@@ -285,7 +285,7 @@ public sealed class DictationLocalModelCardsTests
             Assert.Equal("25%", large.PercentText);
             Assert.True(large.ShowCancel);
             Assert.Equal(Loc.Instance["Dictation.ModelCardDownloading"], large.BadgeText);
-            Assert.Contains(Loc.Instance["Dictation.ModelMetadataYes"], large.CapabilityText);
+            Assert.Contains(Loc.Instance["Dictation.ModelStreaming"], large.CapabilityText);
             Assert.Equal(Loc.Instance.GetString("Dictation.ModelFilterResults", 1, 3), context.Sut.LocalModelResultsText);
             context.Settings.Verify(settings => settings.Update(It.IsAny<Func<AppSettings, AppSettings>>()), Times.Never);
             context.Sut.CancelLocalModelDownloadCommand.Execute(large);
@@ -295,6 +295,70 @@ public sealed class DictationLocalModelCardsTests
         {
             Loc.Instance.CurrentLanguage = originalLanguage;
         }
+    }
+
+    [Fact]
+    public void Comparison_UsesTheUsersLanguageAndTheRunWithoutAGraphicsCard()
+    {
+        var originalLanguage = Loc.Instance.CurrentLanguage;
+        try
+        {
+            var local = new DownloadableEngine
+            {
+                TranscriptionModels =
+                [
+                    new("measured", "Measured")
+                    {
+                        ReferenceBenchmarks =
+                        [
+                            new("FLEURS test", "en", "WER percent", 4, "https://example.org", ""),
+                            new("FLEURS test", "de", "WER percent", 10, "https://example.org", ""),
+                            new("30-second dictation reference", "und", "seconds", 3, "https://example.org", "CPU"),
+                            new("30-second dictation reference", "und", "seconds", 1.2, "https://example.org", "Vulkan"),
+                        ],
+                    },
+                    new("other", "Other") { ReferenceBenchmarks = [new("LibriSpeech", "en", "WER", 2, "https://example.org", "")] },
+                ],
+            };
+            Loc.Instance.CurrentLanguage = "de";
+            using var context = new CardsTestContext(local);
+            var measured = context.Card("measured");
+            Assert.Equal(90, measured.Accuracy);
+            Assert.Equal(80, measured.Speed, 3);
+
+            // No German or Japanese result for this one, so English stands in and says so.
+            Loc.Instance.CurrentLanguage = "ja";
+            Assert.Equal(96, measured.Accuracy);
+
+            // A result from other recordings cannot be compared, so it gets no bar and no ability is guessed.
+            var other = context.Card("other");
+            Assert.False(other.HasComparison);
+            Assert.Equal("", other.CapabilityText);
+        }
+        finally
+        {
+            Loc.Instance.CurrentLanguage = originalLanguage;
+        }
+    }
+
+    [Fact]
+    public void BestForUser_IsOneRecommendedModelThatKnowsTheLanguage()
+    {
+        var local = new DownloadableEngine
+        {
+            TranscriptionModels =
+            [
+                new("blocked", "Blocked") { IsRecommended = true, UnavailableReason = "Terms need review" },
+                new("french", "French") { IsRecommended = true, Languages = ["fr"] },
+                new("first", "First") { IsRecommended = true, Languages = ["en", "de"] },
+                new("second", "Second") { IsRecommended = true, Languages = ["en"] },
+            ],
+        };
+        using var context = new CardsTestContext(local);
+
+        Assert.Equal("First", Assert.Single(context.Sut.LocalModelCards, card => card.IsBestForUser).DisplayName);
+        // The list opens with it, and a model for another language does not come before one for this one.
+        Assert.Equal(["First", "Blocked", "Second", "French"], context.Sut.LocalModelCards.Select(card => card.DisplayName));
     }
 
     [Fact]

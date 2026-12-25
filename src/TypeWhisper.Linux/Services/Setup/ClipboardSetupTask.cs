@@ -24,6 +24,9 @@ public sealed class ClipboardSetupTask : ISetupTask
     public string Title => Loc.Instance["Setup.ClipboardTitle"];
     public SetupTaskSeverity Severity => SetupTaskSeverity.Required;
 
+    public string? MissingPackage =>
+        _commands.GetSnapshot() is { HasClipboardTool: false } snapshot ? snapshot.ClipboardToolName : null;
+
     public bool AppliesToThisMachine()
     {
         return true;

@@ -27,7 +27,12 @@ public partial class HistorySection : UserControl
                 viewModel.CancelRecovery();
         };
         // A Dashboard click that switched to this section revealed its entry before the view existed.
-        Loaded += (_, _) => ScrollToRevealedRecord();
+        Loaded += (_, _) =>
+        {
+            ScrollToRevealedRecord();
+            // Posted after the reveal above, which must win over the newest entry.
+            Dispatcher.UIThread.Post(() => _viewModel?.OpenNewestIfNoneOpen(), DispatcherPriority.Background);
+        };
     }
 
     protected override void OnDataContextChanged(EventArgs e)
@@ -104,7 +109,7 @@ public partial class HistorySection : UserControl
     // ReSharper disable once AsyncVoidEventHandlerMethod -- Avalonia UI event handler; the void return is required by the RoutedEventHandler delegate signature
     private async void OnCopyRecord(object? sender, RoutedEventArgs e)
     {
-        if (sender is not Button { Tag: string text } || string.IsNullOrWhiteSpace(text))
+        if (sender is not Control { Tag: string text } || string.IsNullOrWhiteSpace(text))
         {
             return;
         }
@@ -217,9 +222,9 @@ public partial class HistorySection : UserControl
         {
             var dialog = new MessageDialogWindow();
             var confirmed = await dialog.ShowConfirmationAsync(
-                "Clear all history",
-                "Delete all transcription history entries? This will also remove any session audio still attached to those records.",
-                "Clear all"
+                Loc.Instance["History.ClearAllTitle"],
+                Loc.Instance["History.ClearAllMessage"],
+                Loc.Instance["History.ClearAll"]
             );
 
             if (confirmed)
@@ -264,37 +269,6 @@ public partial class HistorySection : UserControl
         catch (Exception ex)
         {
             Trace.WriteLine($"[HistorySection] Delete selected failed: {ex.Message}");
-        }
-    }
-
-    // ReSharper disable once AsyncVoidEventHandlerMethod -- Avalonia UI event handler; the void return is required by the RoutedEventHandler delegate signature
-    private async void OnDeleteRecord(object? sender, RoutedEventArgs e)
-    {
-        if (
-            DataContext is not HistorySectionViewModel viewModel
-            || sender is not Button { Tag: HistoryRecordRow row }
-        )
-        {
-            return;
-        }
-
-        try
-        {
-            var dialog = new MessageDialogWindow();
-            var confirmed = await dialog.ShowConfirmationAsync(
-                "Delete history entry",
-                "Delete this history entry? Any session audio still attached to it will also be removed.",
-                "Delete"
-            );
-
-            if (confirmed)
-            {
-                viewModel.DeleteRecordCommand.Execute(row);
-            }
-        }
-        catch (Exception ex)
-        {
-            Trace.WriteLine($"[HistorySection] Delete record failed: {ex.Message}");
         }
     }
 }

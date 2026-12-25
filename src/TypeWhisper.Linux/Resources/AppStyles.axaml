@@ -1,0 +1,191 @@
+<!-- Shared look of the settings pages and app windows. A view adds a local style only for
+     something no other view uses. The dictation overlay and toasts keep their own look. -->
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- Cards: a filled surface without an outline. -->
+    <Style Selector="Border.panel, Border.section-panel, Border.entry-tile">
+        <Setter Property="Background" Value="{DynamicResource TwSurfaceBrush}" />
+        <Setter Property="CornerRadius" Value="10" />
+    </Style>
+    <Style Selector="Border.section-panel">
+        <Setter Property="Margin" Value="0,0,0,18" />
+    </Style>
+    <Style Selector="Border.section-row, Border.row">
+        <Setter Property="Padding" Value="18,12" />
+    </Style>
+
+    <!-- Text roles. -->
+    <Style Selector="TextBlock.page-title">
+        <Setter Property="FontSize" Value="{DynamicResource TwFontHeading}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{DynamicResource TwTextStrongBrush}" />
+    </Style>
+    <Style Selector="TextBlock.page-subtitle">
+        <Setter Property="FontSize" Value="{DynamicResource TwFontBody}" />
+        <Setter Property="Foreground" Value="{DynamicResource TwTextSecondaryBrush}" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style Selector="TextBlock.section-title">
+        <Setter Property="FontSize" Value="{DynamicResource TwFontTitle}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Margin" Value="0,4,0,8" />
+    </Style>
+    <Style Selector="TextBlock.section-label, TextBlock.field-label">
+        <Setter Property="FontSize" Value="{DynamicResource TwFontCaption}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{DynamicResource TwTextTertiaryBrush}" />
+        <Setter Property="Margin" Value="0,0,0,8" />
+    </Style>
+    <Style Selector="TextBlock.row-title, TextBlock.row-label">
+        <Setter Property="FontSize" Value="{DynamicResource TwFontBody}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style Selector="TextBlock.row-label, TextBlock.row-value">
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBlock.row-value">
+        <Setter Property="FontSize" Value="{DynamicResource TwFontBody}" />
+        <Setter Property="HorizontalAlignment" Value="Right" />
+    </Style>
+    <Style Selector="TextBlock.row-hint">
+        <Setter Property="FontSize" Value="{DynamicResource TwFontCaption}" />
+        <Setter Property="Foreground" Value="{DynamicResource TwTextSecondaryBrush}" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+        <Setter Property="Margin" Value="0,4,0,0" />
+    </Style>
+    <Style Selector="TextBlock.card-title">
+        <Setter Property="FontSize" Value="{DynamicResource TwFontBody}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    </Style>
+    <Style Selector="TextBlock.card-subtitle">
+        <Setter Property="FontSize" Value="{DynamicResource TwFontCaption}" />
+        <Setter Property="Foreground" Value="{DynamicResource TwTextSecondaryBrush}" />
+        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    </Style>
+
+    <!-- Pills. -->
+    <Style Selector="Border.badge, Border.chip">
+        <Setter Property="Background" Value="{DynamicResource TwSurfaceRaisedBrush}" />
+        <Setter Property="CornerRadius" Value="999" />
+        <Setter Property="Padding" Value="8,3" />
+    </Style>
+    <Style Selector="Border.chip">
+        <Setter Property="Margin" Value="0,0,6,6" />
+    </Style>
+    <Style Selector="Border.kbd">
+        <Setter Property="Background" Value="{DynamicResource TwSurfaceRaisedBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource TwBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1,1,1,2" />
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="Padding" Value="7,2" />
+    </Style>
+
+    <!-- Buttons: quiet by default. Only one action per view uses "accent". -->
+    <Style Selector="Button, ToggleButton, ComboBox, TextBox, NumericUpDown">
+        <Setter Property="MinHeight" Value="32" />
+    </Style>
+    <Style Selector="ButtonSpinner RepeatButton, Slider RepeatButton, NumericUpDown TextBox">
+        <Setter Property="MinHeight" Value="0" />
+    </Style>
+    <!-- Text-only buttons keep a 28 px target without adding visual weight. -->
+    <Style Selector="Button.link-button, Button.quiet">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="8,4" />
+        <Setter Property="MinHeight" Value="28" />
+        <Setter Property="FontSize" Value="{DynamicResource TwFontCaption}" />
+    </Style>
+    <Style Selector="Button.link-button">
+        <Setter Property="Foreground" Value="{DynamicResource TwAccentTextBrush}" />
+    </Style>
+    <Style Selector="Button.chip-remove">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Width" Value="24" />
+        <Setter Property="Height" Value="24" />
+        <Setter Property="MinHeight" Value="24" />
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Foreground" Value="{DynamicResource TwTextSecondaryBrush}" />
+    </Style>
+    <Style Selector="Button.accent">
+        <Setter Property="Background" Value="{DynamicResource TwAccentBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource TwOnAccentBrush}" />
+    </Style>
+
+    <!-- Tab strips (page groups, Dictionary, Plugins): the selected tab is raised, not accent-filled. -->
+    <Style Selector="Button.tab">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource TwTextSecondaryBrush}" />
+    </Style>
+    <Style Selector="Button.tab.selected">
+        <Setter Property="Background" Value="{DynamicResource TwSurfaceStrongBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource TwTextStrongBrush}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+
+    <!-- The switch position already says On or Off, so the words are left out everywhere. -->
+    <Style Selector="ToggleSwitch">
+        <Setter Property="OnContent" Value="{x:Null}" />
+        <Setter Property="OffContent" Value="{x:Null}" />
+        <Setter Property="MinWidth" Value="0" />
+    </Style>
+
+    <!-- Lists: a quiet hover and one selection color. -->
+    <Style Selector="ListBoxItem">
+        <Setter Property="CornerRadius" Value="6" />
+    </Style>
+    <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource TwFillSubtleBrush}" />
+    </Style>
+    <Style Selector="ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter, ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource TwNavSelectedBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource TwTextStrongBrush}" />
+    </Style>
+    <Style Selector="Expander">
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="CornerRadius" Value="10" />
+        <Setter Property="Margin" Value="0,0,0,8" />
+    </Style>
+
+    <!-- Every dialog uses the app's window color unless it sets its own (the overlay is transparent). -->
+    <Style Selector="Window">
+        <Setter Property="Background" Value="{DynamicResource TwWindowBackgroundBrush}" />
+    </Style>
+
+    <!-- Every empty state: icon, one line, one next step. -->
+    <Style Selector="StackPanel.empty-state">
+        <Setter Property="Spacing" Value="10" />
+        <Setter Property="Margin" Value="24,40" />
+        <Setter Property="MaxWidth" Value="420" />
+        <Setter Property="HorizontalAlignment" Value="Center" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="StackPanel.empty-state > TextBlock">
+        <Setter Property="TextAlignment" Value="Center" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+        <Setter Property="Foreground" Value="{DynamicResource TwTextSecondaryBrush}" />
+    </Style>
+    <Style Selector="StackPanel.empty-state > TextBlock.section-title">
+        <Setter Property="Foreground" Value="{DynamicResource TwTextStrongBrush}" />
+        <Setter Property="Margin" Value="0" />
+    </Style>
+    <Style Selector="StackPanel.empty-state > Button">
+        <Setter Property="HorizontalAlignment" Value="Center" />
+    </Style>
+
+    <!-- "motion" is set on a window only when the desktop allows animations (MotionPreference). -->
+    <Style Selector="Window.motion Button /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Transitions">
+            <Transitions>
+                <BrushTransition Property="Background" Duration="0:0:0.12" />
+            </Transitions>
+        </Setter>
+    </Style>
+</Styles>

@@ -50,12 +50,16 @@ public partial class SnippetsSectionViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private bool _showEditor;
 
+    private readonly UndoBarViewModel? _undoBar;
+
     public SnippetsSectionViewModel(
         ISnippetService snippets,
         IDictionaryService dictionary,
-        IErrorLogService? errorLog = null
+        IErrorLogService? errorLog = null,
+        UndoBarViewModel? undoBar = null
     )
     {
+        _undoBar = undoBar;
         _snippets = snippets;
         _dictionary = dictionary;
         _errorLog = errorLog;
@@ -236,7 +240,13 @@ public partial class SnippetsSectionViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void Delete(Snippet snippet)
     {
-        TryMutate(() => _snippets.DeleteSnippet(snippet.Id), "delete a snippet");
+        if (TryMutate(() => _snippets.DeleteSnippet(snippet.Id), "delete a snippet"))
+        {
+            _undoBar?.OfferDeleted(
+                snippet.Trigger,
+                () => TryMutate(() => _snippets.AddSnippet(snippet), "restore a snippet")
+            );
+        }
     }
 
     [RelayCommand]
