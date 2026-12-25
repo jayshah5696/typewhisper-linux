@@ -8,6 +8,8 @@ using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Microsoft.Extensions.DependencyInjection;
+using TypeWhisper.Core.Interfaces;
+using TypeWhisper.Core.Models;
 using TypeWhisper.Linux;
 using TypeWhisper.Linux.Services;
 using TypeWhisper.Linux.Services.Localization;
@@ -124,6 +126,10 @@ public sealed class MainWindowRenderTests(UiSession ui)
     private List<RenderedFinding> RenderAll(string language)
     {
         Loc.Instance.CurrentLanguage = language;
+        // The error log is empty on a healthy machine, so add one entry of each kind to check it too.
+        var errorLog = ui.Services.GetRequiredService<IErrorLogService>();
+        foreach (var category in s_errorCategories)
+            errorLog.AddEntry("0x0", category);
         try
         {
             var knownKeys = KnownKeys();
@@ -161,6 +167,7 @@ public sealed class MainWindowRenderTests(UiSession ui)
         }
         finally
         {
+            errorLog.ClearAll();
             Loc.Instance.CurrentLanguage = "en";
         }
     }
@@ -214,6 +221,12 @@ public sealed class MainWindowRenderTests(UiSession ui)
             ? null
             : $"{distinct.Count} {kind} finding(s) in '{language}' (full list: {file}):\n" + string.Join("\n", distinct.Take(40));
     }
+
+    private static readonly string[] s_errorCategories =
+    [
+        ErrorCategory.General, ErrorCategory.Transcription, ErrorCategory.Recording, ErrorCategory.Prompt,
+        ErrorCategory.Plugin, ErrorCategory.Insertion, ErrorCategory.Detection,
+    ];
 
     private static readonly JsonSerializerOptions s_indented = new() { WriteIndented = true };
 

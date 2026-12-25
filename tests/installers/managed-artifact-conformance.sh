@@ -129,6 +129,35 @@ expect_fixture_failure "$case_root" remove
 [ -L "$case_root/home/.local/bin/typewhisper" ] \
   || fail "validate-before-remove deleted the recorded launcher"
 
+# The shell's locale decides how `sort` orders names, so a shim stands in for another locale here.
+printf '==> upgrade from a shell with another locale\n'
+case_root="$TEST_ROOT/locale"
+other_locale="$TEST_ROOT/other-locale"
+mkdir -p "$other_locale"
+printf '#!/usr/bin/env bash\n[ "${LC_ALL-}" = C ] || set -- -r "$@"\nexec %q "$@"\n' "$(command -v sort)" \
+  >"$other_locale/sort"
+chmod 0755 "$other_locale/sort"
+prepare_source "$case_root" v1
+LC_ALL=C run_fixture "$case_root" install
+prepare_source "$case_root" v2
+LC_ALL='' PATH="$other_locale:$PATH" run_fixture "$case_root" install
+assert_file_text "$case_root/install/typewhisper-app/typewhisper" "application v2"
+
+printf '==> manifest recorded in the locale of the shell\n'
+recorded="$(cut -f3 <(grep '^app' "$case_root/state/installation.manifest"))"
+in_shell_order="$(
+  source "$LIBRARY"
+  LC_ALL='' PATH="$other_locale:$PATH" ma_directory_fingerprint "$case_root/install/typewhisper-app" ''
+)"
+[ "$recorded" != "$in_shell_order" ] || fail "the sort shim does not change the order"
+sed -i "s/$recorded/$in_shell_order/" "$case_root/state/installation.manifest"
+prepare_source "$case_root" v3
+printf 'user customization\n' >>"$case_root/install/typewhisper-app/typewhisper"
+LC_ALL='' PATH="$other_locale:$PATH" expect_fixture_failure "$case_root" install
+printf 'application v2\n' >"$case_root/install/typewhisper-app/typewhisper"
+LC_ALL='' PATH="$other_locale:$PATH" run_fixture "$case_root" install
+assert_file_text "$case_root/install/typewhisper-app/typewhisper" "application v3"
+
 printf '==> exact legacy adoption\n'
 case_root="$TEST_ROOT/legacy"
 prepare_source "$case_root" v1

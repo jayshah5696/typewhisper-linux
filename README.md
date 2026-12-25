@@ -4,109 +4,125 @@
 [![Linux](https://img.shields.io/badge/Linux-Desktop-FCC624.svg)](https://kernel.org)
 [![.NET](https://img.shields.io/badge/.NET-10-512BD4.svg)](https://dotnet.microsoft.com)
 
-Speech-to-text and AI text processing for the Linux desktop. This repository is a Linux desktop port forked from the TypeWhisper project, which provides macOS and Windows versions. I ported it so I could use TypeWhisper on Linux, and I am making this branch available for other Linux users who want the same.
+Press a key, talk, and get clean, punctuated text in the app you are using. TypeWhisper can also transcribe audio files, record longer sessions, and rewrite selected text with an AI prompt. Local speech models keep your audio on your computer.
 
-If the TypeWhisper project releases an official Linux version, or if this port is merged into the main TypeWhisper branch, I plan to use the upstream Linux version instead. Until then, this branch exists as a practical Linux port adapted around Avalonia, Linux desktop services, and Linux-friendly install and startup behavior.
+![The Overview page shows that dictation is ready, and lists recent dictations](docs/images/overview.png)
 
-Press a key, talk, and have clean, punctuated text land in whatever app you're in — tuned to feel as close to [Wispr Flow](https://wisprflow.ai/) as possible on Linux. TypeWhisper lets you dictate into other applications, transcribe audio files, record longer WAV sessions, apply dictionary, snippet, and spoken-number post-processing, and run prompt-based AI text actions through plugins.
+This is a fork of [csmashe/typewhisper-linux](https://github.com/csmashe/typewhisper-linux), the Linux port of the TypeWhisper project for macOS and Windows. It follows that repository and adds the changes below. The fork has no packaged releases, so you [build it from source](#install).
 
-## New in 0.20.0
+## What this fork adds
 
-A **local Russian engine (GigaAM v3)**, **Parakeet on AMD, Intel and NVIDIA graphics cards through Vulkan**, and **dictionary terms for local Whisper** while you dictate. Cloud transcription now **retries brief provider outages** and **splits uploads a provider rejects as too large**. Dictations can **fit the text around the cursor**, a **Preserve clipboard content** switch can leave dictated text on the clipboard, Wayland **restores rich clipboards** after a paste, a profile can **press Enter after every dictation**, and **audio ducking** now lowers apps that start mid-recording and recovers after a crash. Providers: **Soniox moves to v6** (v5 retires on 2026-12-15, so update before then), **Voxtral moves to Transcribe 3**, and **AssemblyAI**, **Reson8**, **ElevenLabs** and **Groq** get updates. Also new: **update notices while the app keeps running**, **transcription and LLM times in History**, **searchable dropdowns**, **shell tab completion** for `typewhisper-cli` and a **browser extension integration** for website profiles. See the [0.20.0 release notes](docs/releases/v0.20.0.md) for the full changes and upgrade notes, and the [0.19.4 release notes](docs/releases/v0.19.4.md) for the previous release.
+### An overlay you can act on
 
-## Documentation
+![While you speak, the overlay shows the sound level, time, language, target app and your words](docs/images/recording.png)
 
-**The full, step-by-step documentation lives in the [Wiki](https://github.com/csmashe/typewhisper-linux/wiki).** This README is a short overview — the wiki has the how-to detail, per-distro setup, and troubleshooting.
+The Full overlay shows your words while you speak and lets you switch the profile or microphone during a recording. It warns you when the microphone is silent.
 
-- **Getting started** — [Installation](https://github.com/csmashe/typewhisper-linux/wiki/Installation) · [Quick Start](https://github.com/csmashe/typewhisper-linux/wiki/Quick-Start) · [Setup Wizard](https://github.com/csmashe/typewhisper-linux/wiki/Setup-Wizard) · [Requirements](https://github.com/csmashe/typewhisper-linux/wiki/Requirements)
-- **Using it** — [Dictation](https://github.com/csmashe/typewhisper-linux/wiki/Dictation) · [Global Hotkeys](https://github.com/csmashe/typewhisper-linux/wiki/Global-Hotkeys) · [Text Insertion](https://github.com/csmashe/typewhisper-linux/wiki/Text-Insertion) · [Profiles](https://github.com/csmashe/typewhisper-linux/wiki/Profiles) · [Text Cleanup](https://github.com/csmashe/typewhisper-linux/wiki/Text-Cleanup)
-- **Platform** — [Wayland Notes](https://github.com/csmashe/typewhisper-linux/wiki/Wayland-Notes) · [GPU & CUDA](https://github.com/csmashe/typewhisper-linux/wiki/GPU-and-CUDA) · [Desktop Integration](https://github.com/csmashe/typewhisper-linux/wiki/Desktop-Integration) · [Tested Configurations](https://github.com/csmashe/typewhisper-linux/wiki/Tested-Configurations) · [Troubleshooting](https://github.com/csmashe/typewhisper-linux/wiki/Troubleshooting)
-- **Automation** — [HTTP API](https://github.com/csmashe/typewhisper-linux/wiki/HTTP-API) · [CLI](https://github.com/csmashe/typewhisper-linux/wiki/CLI)
-- **Plugins** — [Plugins](https://github.com/csmashe/typewhisper-linux/wiki/Plugins) · [Transcription Engines](https://github.com/csmashe/typewhisper-linux/wiki/Transcription-Engines) · [LLM Providers](https://github.com/csmashe/typewhisper-linux/wiki/LLM-Providers) · [Plugin SDK](https://github.com/csmashe/typewhisper-linux/wiki/Plugin-SDK)
-- **Project** — [Data & File Paths](https://github.com/csmashe/typewhisper-linux/wiki/Data-and-File-Paths) · [Roadmap](https://github.com/csmashe/typewhisper-linux/wiki/Roadmap) · [Contributing](https://github.com/csmashe/typewhisper-linux/wiki/Contributing)
+![After a dictation, the overlay offers Undo and Copy text](docs/images/delivered.png)
+
+After a paste, you can undo it, swap in your original words, or copy the text. Undo is not offered in terminals, for typed text, or after an automatic Enter. If a transcription fails, **Try again** uses the saved recording. For a smaller overlay, select **Settings → Appearance → Size → Compact**, which shows only the state and has no Undo or copy buttons.
+
+**Show floating control**, on the same page, keeps a small bar on screen. Hover over it for dictation, recorder and settings, or drag it to a screen edge.
+
+### One-off instructions for selected text
+
+![The prompt palette shows the rewritten text, with buttons to cancel, copy or replace](docs/images/prompt-palette.png)
+
+Select text in any app and open the prompt palette. Pick a saved prompt, or type what you want done. You see the result before it replaces your text. Set the shortcut under **Settings → Shortcuts → Prompt Palette**, and choose an AI provider under **Modes → Prompts**.
+
+### Search for any page or setting
+
+![Search results for the word paste](docs/images/search.png)
+
+Press Ctrl+K in the main window. Pages are grouped under Home, Vocabulary, Modes, Files and Settings, and settings save when you change them.
+
+### A History page for fixing results
+
+![History lists dictations beside a reading pane](docs/images/history.png)
+
+Read an entry beside the list, compare it with your original words, clean it up again, or run it with another profile. The saved entry stays the same. See [Recover a dictation](docs/dictation-recovery.md).
+
+### More models and hardware
+
+- **Needle Whistle**: a small local engine for seven languages. It runs on the CPU.
+- **transcribe.cpp**: a local GGUF engine with a model catalog, links to your own model files, and Vulkan support.
+- **AMD MIGraphX and WebGPU** for sherpa-onnx, next to NVIDIA CUDA. The app reports the backend that is running, and why it fell back to the CPU.
+- **Cleanup wait limit**: Medium and High cleanup fall back to local Light cleanup after five seconds by default.
+
+### Light and dark themes
+
+![The Appearance page in the light theme](docs/images/appearance-light.png)
+
+The app follows the desktop theme, or you can choose one. You can also change the text size.
 
 ## What it does
 
-Our fork also provides [dictation recovery](docs/dictation-recovery.md) in History entries. Copy the original transcript or preview another cleanup attempt without changing the previous result. New dictations report when AI cleanup falls back to basic cleanup.
+- **Dictation**: toggle, push-to-talk, or both on one shortcut. Text is pasted, typed or copied, and you can choose the method per app.
+- **Transcription engines**: local engines such as whisper.cpp, sherpa-onnx and GigaAM, and cloud engines through plugins. See [Transcription Engines](https://github.com/csmashe/typewhisper-linux/wiki/Transcription-Engines).
+- **Graphics cards**: CUDA, Vulkan, MIGraphX and WebGPU, depending on the engine and your card. See [GPU and CUDA](https://github.com/csmashe/typewhisper-linux/wiki/GPU-and-CUDA).
+- **AI cleanup**: removes filler words and fixes punctuation with the model you choose. With a cloud provider, your text leaves your computer. See [Text Cleanup](https://github.com/csmashe/typewhisper-linux/wiki/Text-Cleanup).
+- **Spoken commands**: say a keyphrase, then an instruction, to edit the selected text. This is off by default.
+- **Vocabulary**: a dictionary, term packs and snippets. The app can also learn from your corrections, which is off by default because it reads the focused field.
+- **Profiles**: different settings per app or website.
+- **Files**: batch transcription, watch folders, SRT and VTT export, and a recorder.
+- **Automation**: a local [HTTP API](https://github.com/csmashe/typewhisper-linux/wiki/HTTP-API) and the `typewhisper-cli` [command-line tool](https://github.com/csmashe/typewhisper-linux/wiki/CLI).
+- **Languages**: the interface is available in English, German, Spanish, Russian, Japanese and Simplified Chinese.
+- **Your data**: export everything to one archive without API keys, or delete it all. See [Backup and Restore](https://github.com/csmashe/typewhisper-linux/wiki/Backup-and-Restore).
 
-Enable **Appearance → Show floating control** for a quiet idle bar. Hover or click for dictation, recorder, and settings controls. Hold the bar and drag to dock at the top, bottom, left, or right center of a display. The app remembers that display and edge. Recording shows a compact waveform, timer, Stop and Cancel. After Stop, a cancellable “Finishing…” indicator replaces the recording controls. Delivery, clipboard fallback, and failures have distinct feedback. Failed delivery offers Copy text without pasting into another field. There are no popup tooltips around the control. It is off by default, and tiling desktops retain their notification fallback. The recorder captures the selected input; it does not automatically record both sides of a meeting.
-
-- **Global dictation** with Toggle, Push-to-talk, and Hybrid activation modes, a configurable recording overlay, recent-transcriptions, paste-last-transcription and transform-selection hotkeys, cancel-in-flight, and a built-in microphone test. See [Dictation](https://github.com/csmashe/typewhisper-linux/wiki/Dictation) and [Global Hotkeys](https://github.com/csmashe/typewhisper-linux/wiki/Global-Hotkeys).
-- **Plugin-backed transcription** — local engines (whisper.cpp, sherpa-onnx, …) and cloud engines, with optional real-time websocket streaming and token-by-token LLM response streaming. See [Transcription Engines](https://github.com/csmashe/typewhisper-linux/wiki/Transcription-Engines).
-- **Local GPU acceleration** supports optional NVIDIA CUDA for whisper.cpp and sherpa-onnx, Vulkan for whisper.cpp and Parakeet on AMD, Intel, and NVIDIA GPUs, and AMD MIGraphX for sherpa-onnx on supported ROCm systems. Whisper and Sherpa transcribe in supervised worker processes. Crashed requests are retried, and repeated GPU crashes fall back to the CPU. See [GPU acceleration](docs/gpu-acceleration.md).
-- **Smart per-app text insertion** — `Auto` / `Clipboard Paste` / `Direct Typing` / `Copy Only` keyed by process name, with session-aware Wayland backends (`wtype` / `ydotool` / `xdotool`). See [Text Insertion](https://github.com/csmashe/typewhisper-linux/wiki/Text-Insertion).
-- **AI text cleanup & formatting** in the Wispr-Flow style, driven by your own LLM, with profile style presets, developer-safe formatting, and opt-in on-screen and clipboard text as spelling reference for names and identifiers. Dictation settings include an AI cleanup wait limit. Medium and High cleanup fall back to local Light cleanup after five seconds by default. Set the limit to `0` to wait without a deadline. Enable **Clean drafts while recording** to process revisable previews with your selected LLM while speaking. This requires live transcription and Medium or High cleanup. Cloud providers can charge per draft. Matching results are reused after stop; changed final text goes through normal cleanup. Translation and profile prompt actions use final processing. Text is inserted once after stop. See [Text Cleanup](https://github.com/csmashe/typewhisper-linux/wiki/Text-Cleanup).
-- **Voice-native editing** — start a dictation with a keyphrase ("TypeWhisper") and the rest becomes a command that edits your highlighted text or writes new text at the cursor, instead of being typed verbatim. Ships disabled; enable it in [Prompts](https://github.com/csmashe/typewhisper-linux/wiki/Prompts).
-- **File transcription and a recorder** — batch queues, watch folders, subtitle (SRT/VTT) export, and longer WAV captures with pause/resume and in-app playback. See [File Transcription](https://github.com/csmashe/typewhisper-linux/wiki/File-Transcription) and [Recorder](https://github.com/csmashe/typewhisper-linux/wiki/Recorder).
-- **Personalization** — searchable history, a dictionary with term packs and optional acoustic boosting (misheard terms are checked against the audio, not just their spelling), snippets, and app/URL-matched profiles, each of which can choose its own memory source for prompt actions. History also has an opt-in **Inspect** panel that shows exactly what was sent to the LLM for each entry — the raw→final diff, the exact prompt, injected memory context, and the reply, with local-vs-cloud labelling. See [Profiles](https://github.com/csmashe/typewhisper-linux/wiki/Profiles) and [History](https://github.com/csmashe/typewhisper-linux/wiki/History).
-- **Learns from your corrections** in the Wispr-Flow style — when you type over a dictated word in the target app to fix it, TypeWhisper silently learns the correction (via AT-SPI) and auto-applies it to future dictations. A brief toast shows what was learned and offers **Undo**. Off by default (it reads the focused field); enable it under [Dictation](https://github.com/csmashe/typewhisper-linux/wiki/Dictation) settings, and review or remove learned entries in the [Dictionary](https://github.com/csmashe/typewhisper-linux/wiki/Dictionary).
-- **A localized interface** — English, German, Spanish, Russian, Japanese, or Simplified Chinese, switched live (or Auto, to follow your system locale). See [General Settings](https://github.com/csmashe/typewhisper-linux/wiki/General-Settings).
-- **Automation** — a local, authenticated [HTTP API](https://github.com/csmashe/typewhisper-linux/wiki/HTTP-API) and a `typewhisper-cli` [CLI](https://github.com/csmashe/typewhisper-linux/wiki/CLI) bundled in every package, with tab completion for bash, zsh and fish.
-- **Authenticated provider CLIs** — use installed, signed-in Codex, Claude Code, or OpenCode tools for LLM text processing through the Authenticated CLIs plugin, including further sessions (for example a second account) as their own providers. These are separate from `typewhisper-cli`; their providers may process your text remotely. See [LLM Providers](https://github.com/csmashe/typewhisper-linux/wiki/LLM-Providers).
-- **Dictation recovery** — retry a failed dictation from History while its recording is available. The recovered result is copied to the clipboard. Recovery audio is kept locally for **30 days by default**; change **Dictation → Recovery → Keep dictation recordings for recovery (days)**, or use `-1` to delete captures when the app closes. History saving must be enabled. See [History](https://github.com/csmashe/typewhisper-linux/wiki/History).
-- **Your data, exportable** — **Export All Data** writes one archive of your settings, history, dictionary, profiles and (optionally) recordings, with every credential removed and a settings backup that Restore accepts. **Delete All Data** starts over like a new installation, keeping installed plugins and, unless you choose otherwise, downloaded models. See [Backup and Restore](https://github.com/csmashe/typewhisper-linux/wiki/Backup-and-Restore).
-- **Desktop integration** — tray icon (with paste/copy last transcription), XDG autostart, single-instance handoff, and a user-level installer. See [Desktop Integration](https://github.com/csmashe/typewhisper-linux/wiki/Desktop-Integration).
-
-Everything here is Linux-specific work adapted from the upstream macOS/Windows project: Wayland/X11 global hotkeys, compositor-native window and URL detection, session audio handling, and Linux packaging. The deep how-and-why for each lives in the wiki — start with [Wayland Notes](https://github.com/csmashe/typewhisper-linux/wiki/Wayland-Notes) if you're on Wayland.
-
-## My Setup
-
-I run this branch as my daily driver and tune it to feel as close to [Wispr Flow](https://wisprflow.ai/) as I can get on Linux: press a key, talk, and have clean, punctuated text land in whatever app I'm in.
-
-The stack I actually use day to day:
-
-- **Transcription** — the bundled whisper.cpp engine on the GPU (CUDA 12), running the full `large-v3` model. Since I'm running on a GPU there's headroom for it, so I moved up from `large-v3-turbo` to the full model. It's fully local, runs fine on my GTX 1070, and accurate enough that I rarely re-record.
-- **Cleanup** — an OpenAI-compatible LLM server (Ollama) running on a separate machine on my LAN — an RTX 3090 box. I now run cleanup through a custom dictation-cleanup model we're still putting together; it isn't released yet (more on that below). If you want the same setup today, I recommend `mistral-small:24b` — it's what I ran before and still works well. My **Auto Clean Up Text** prompt drives the model, and it's written to clean dictation the way Wispr Flow does: strip filler words ("um", "uh", "like"), fix capitalization and punctuation, apply spoken self-corrections in place, and format lists when I clearly ask for one — without ever adding, answering, or dropping anything I actually said. The **Auto Format** profile binds that prompt to a single hotkey (`Ctrl+Alt+E`), so dictation goes straight through cleanup before it's inserted. Both ship seeded but disabled on a fresh install, so you can turn them on and point the cleanup at your own LLM. If your server runs a reasoning model, its thinking is stripped before insertion, and each OpenAI-compatible endpoint has a **Thinking Mode** setting to turn it off for cleanup entirely.
-- **Insertion** — auto-paste is on, and on GNOME Wayland the text is delivered through `ydotool`.
-- **Hotkeys** — I run in **Hybrid** activation mode: a quick tap toggles recording, and holding acts as push-to-talk.
-
-I keep the rest deliberately minimal for latency and predictability — audio ducking, media pause, sound feedback, live/streaming transcription, and silence auto-stop are all off. In this setup, the cleanup LLM is the only network hop for audio and text, and it lives on a separate box on my own LAN. Optional Sentry diagnostic reporting is described below.
-
-**Where this is going:** the cleanup model I run now is an early, not-yet-released build of a model we're putting together purpose-built for dictation cleanup, so the behavior lives in the weights instead of being carried by a long system prompt (see [`docs/prompts/`](docs/prompts/) for the prompt-driven approach `mistral-small:24b` still uses). The goal is cleanup that's faster, more consistent, and far less sensitive to prompt wording than leaning on a general model. Until it ships, `mistral-small:24b` is the one to use — and if you find a model that works better, let me know and I will update the documentation.
+The current base version is 0.20.0. See its [release notes](docs/releases/v0.20.0.md).
 
 ## Install
 
-Tagged releases on [GitHub Releases](https://github.com/csmashe/typewhisper-linux/releases) ship four `linux-x64` formats — **AppImage**, Debian/Ubuntu **`.deb`**, Fedora/RHEL **`.rpm`**, and a no-root **tarball** — each bundling the self-contained .NET runtime and the Linux plugins. See **[Installation](https://github.com/csmashe/typewhisper-linux/wiki/Installation)** for which format to pick and the per-format commands, and **[Requirements](https://github.com/csmashe/typewhisper-linux/wiki/Requirements)** for the optional desktop helpers (`pactl`, `playerctl`, `wtype` / `ydotool` / `xdotool`, `pw-play` / `paplay` / `aplay`, …).
-
-### Tarball and AppImage system libraries
-
-The `.deb` and `.rpm` install required system libraries through the package manager; tarball and AppImage users must install the equivalent libraries from the [Requirements](https://github.com/csmashe/typewhisper-linux/wiki/Requirements) page first.
-
-Whichever format you install, the first-run [Setup Wizard](https://github.com/csmashe/typewhisper-linux/wiki/Setup-Wizard) checks what's needed and gets you set up with everything required — the typing/paste backend, the global-dictation hotkey, active-window detection, and more — so you don't have to wire it up by hand.
-
-### Build from source
-
-Requires the **.NET 10 SDK** and `python3`. `global.json` pins a 10.0.100 floor so CI is reproducible, and rolls forward from there — your distribution's package is enough:
+You need the **.NET 10 SDK** and `python3`:
 
 ```bash
 sudo dnf install dotnet-sdk-10.0      # Fedora / RHEL
 sudo apt install dotnet-sdk-10.0      # Debian / Ubuntu
 ```
 
-The floor is deliberately on the `10.0.1xx` feature band. Fedora, RHEL and Debian ship *source-built* .NET, which only ever tracks that band, so pinning one of Microsoft's `10.0.2xx`/`10.0.3xx` bands would lock every distro contributor out — `rollForward` only rolls forward, never back. Microsoft's own builds are newer bands and satisfy the pin too, if you prefer one.
-
-The build bundles the Linux plugins, reading the authoritative list in `plugins/catalog.json` via `scripts/plugin-catalog-deploy-map.py`. Skip that step with `-p:DeployBundledLinuxPlugins=false`.
+Clone this fork, then install the app for your user. The script adds a launcher and an icon, and bundles the plugins:
 
 ```bash
-git clone https://github.com/csmashe/typewhisper-linux.git
+git clone https://github.com/jayshah5696/typewhisper-linux.git
 cd typewhisper-linux
-dotnet build
-dotnet run --project src/TypeWhisper.Linux
+./scripts/install-linux-app.sh
 ```
 
-To install a clickable launcher and icon for the current user (publishes self-contained, bundles the Linux plugins, and registers a `.desktop` entry):
+On first start, a setup guide helps you choose a model and a shortcut, installs missing desktop tools, and lets you try a dictation. See [Requirements](https://github.com/csmashe/typewhisper-linux/wiki/Requirements) for the system libraries and optional tools.
+
+The AppImage, `.deb`, `.rpm` and tarball on the [upstream releases page](https://github.com/csmashe/typewhisper-linux/releases) do not contain this fork's changes.
+
+### Upgrade
 
 ```bash
-./scripts/install-linux-app.sh
-# ./scripts/uninstall-linux-app.sh removes the app and keeps your data.
+git pull
+just upgrade
 ```
 
-For later version upgrades, run `just upgrade`. It builds the app and matching
-plugins, tests the upgrade in isolation, then installs and restarts the installed
-app. This check requires the downloaded Whistle model and the hidden desktop
-dependencies, including `xclip`. See [upgrade verification](scripts/verification/README.md).
-Use `just restart` for development. It keeps development plugin assemblies in
-`artifacts/local-dev/Plugins` while retaining your models and settings.
+`just upgrade` builds the app and plugins, tests the upgrade on a scratch copy, then installs it and restarts the app. Your settings, history and models stay in place. The test needs the downloaded Whistle model and a few desktop tools, including `mutter` and `xclip`. See [upgrade verification](scripts/verification/README.md). Without them, run `./scripts/install-linux-app.sh` again.
+
+### Remove
+
+`./scripts/uninstall-linux-app.sh` removes the app and keeps your data. Add `--purge` to delete your data too.
+
+## Documentation
+
+The [upstream wiki](https://github.com/csmashe/typewhisper-linux/wiki) has setup guides and troubleshooting. It describes the upstream app, so page names and screenshots can differ from this fork.
+
+- **Start**: [Quick Start](https://github.com/csmashe/typewhisper-linux/wiki/Quick-Start), [Requirements](https://github.com/csmashe/typewhisper-linux/wiki/Requirements), [Wayland Notes](https://github.com/csmashe/typewhisper-linux/wiki/Wayland-Notes), [Troubleshooting](https://github.com/csmashe/typewhisper-linux/wiki/Troubleshooting)
+- **Use**: [Dictation](https://github.com/csmashe/typewhisper-linux/wiki/Dictation), [Global Hotkeys](https://github.com/csmashe/typewhisper-linux/wiki/Global-Hotkeys), [Text Insertion](https://github.com/csmashe/typewhisper-linux/wiki/Text-Insertion), [Profiles](https://github.com/csmashe/typewhisper-linux/wiki/Profiles)
+- **Plugins**: [Plugins](https://github.com/csmashe/typewhisper-linux/wiki/Plugins), [LLM Providers](https://github.com/csmashe/typewhisper-linux/wiki/LLM-Providers), [Plugin SDK](https://github.com/csmashe/typewhisper-linux/wiki/Plugin-SDK)
+
+## Develop
+
+```bash
+just build        # Debug build with bundled plugins
+just restart      # stop the idle app, build, and start the Debug build
+just pre-push     # the checks to run before a push
+just --list       # everything else
+```
+
+`just restart` keeps development plugins in `artifacts/local-dev/Plugins`. It uses your existing models and settings. The project's design notes are in [`lat.md/`](lat.md/lat.md).
 
 ## Project Layout
 
@@ -119,7 +135,7 @@ typewhisper-linux/
 │   └── TypeWhisper.Cli/         # CLI client for talking to the local API
 ├── plugins/                     # Plugin source projects
 ├── scripts/                     # Linux build, deploy, and install scripts
-├── docs/                        # Release notes and prompts
+├── docs/                        # Release notes, guides, prompts and README images
 └── tests/                       # Automated tests
 ```
 
@@ -129,22 +145,18 @@ Launch with `TYPEWHISPER_DISABLE_OVERLAYS=1` to use desktop notifications instea
 
 ## Optional crash and performance reporting
 
-**Sending reports to Sentry is off by default.** We would appreciate you turning it on, especially if you are having crashes, errors, or slow dictation: these reports help us find and fix problems across Linux setups.
+**Sending reports to Sentry is off by default.** If you turn on **Settings → Advanced → Send anonymous crash and performance reports**, the app sends diagnostic data to the upstream maintainer's Excel on the Web Sentry project: app version, OS and hardware details, engine and model names, error types and stack traces, and startup and dictation timings. Reports also include audio duration and transcript character count, but **never audio, transcript or prompt text, clipboard contents, window titles, or API keys**. Exception message text and persistent user or install identifiers are excluded.
 
-Enable **Advanced → Data → Send anonymous crash and performance reports**. When enabled, TypeWhisper sends diagnostic data to the Excel on the Web Sentry project: app version, OS and hardware details, engine and model names, error types and stack traces, and startup/dictation timings. Reports also include audio duration and transcript character count, but **never audio, transcript or prompt text, clipboard contents, window titles, or API keys**. Exception message text and persistent user/install identifiers are excluded.
+You can turn reporting off at any time. It stops immediately, and queued reports are discarded. See the [Privacy Policy](docs/PRIVACY.md). Cloud transcription and AI providers have their own data flows, independent of this switch.
 
-You can turn reporting off at any time; it stops immediately, and queued reports are discarded. This feature does not keep an offline report cache. See the [Privacy Policy](docs/PRIVACY.md) for the full details. Cloud transcription and LLM providers have their own data flows, independent of this switch.
+Two local options help with a support request instead. **Keep a local diagnostic log**, also on the Advanced page, records dictation steps, timings and error types in a file on your computer. **Settings → About → Export Report** saves a JSON description of the app's state. Neither contains audio, transcripts, prompts, names, file paths, API keys or error messages, and neither is sent anywhere.
 
-If you would rather not send anything, two local options help with a support request instead: **Advanced → Data → Keep a local diagnostic log** (off by default) records dictation steps, timings and error types to a file on your computer, and **About → Support Report → Export Report** saves a JSON description of the app's current state. Neither contains audio, transcripts, prompts, names, file paths, API keys or error messages, and neither is sent anywhere.
+## Contributing and support
 
-## Contributing & Support
-
-This branch is tested on Pop!_OS (GNOME/X11), Linux Mint (Cinnamon/X11), Fedora (GNOME and KDE Wayland), and Arch (Hyprland/Wayland) — see [Tested Configurations](https://github.com/csmashe/typewhisper-linux/wiki/Tested-Configurations) for the per-setup detail. Other Wayland compositors should work via their compositor-native providers but are untested.
-
-If you hit a setup-specific issue, please open an issue or pull request with your distribution, desktop environment, display server, reproduction steps, and any relevant logs (the About page's Error Log captures errors, and **Export Report** there saves a content-free support report you can attach). See [Troubleshooting](https://github.com/csmashe/typewhisper-linux/wiki/Troubleshooting) and [Contributing](https://github.com/csmashe/typewhisper-linux/wiki/Contributing).
+For a problem with a change listed under [What this fork adds](#what-this-fork-adds), open a [pull request in this repository](https://github.com/jayshah5696/typewhisper-linux/pulls). Issues are turned off here. For anything that also happens in the upstream app, use the [upstream issue tracker](https://github.com/csmashe/typewhisper-linux/issues). Include your distribution, desktop, display server and the steps to reproduce the problem.
 
 ## License
 
-GPLv3 — see [LICENSE](LICENSE) for details. Trademark policy — see [TRADEMARK.md](TRADEMARK.md).
+GPLv3: see [LICENSE](LICENSE) for details. Trademark policy: see [TRADEMARK.md](TRADEMARK.md).
 
-Copyright and attribution — see [NOTICE](NOTICE). TypeWhisper for Linux is © 2026 Excel on the Web and incorporates code from the upstream TypeWhisper project (© 2026 TypeWhisper).
+Copyright and attribution: see [NOTICE](NOTICE). TypeWhisper for Linux is © 2026 Excel on the Web and incorporates code from the upstream TypeWhisper project (© 2026 TypeWhisper).
