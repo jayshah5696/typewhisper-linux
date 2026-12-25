@@ -49,7 +49,7 @@ The floating widget in [[src/TypeWhisper.Linux/Views/DictationOverlayWindow.axam
 
 The tray icon and its menu show whether a recording runs, and the app follows desktop theme, accent, motion, and text size choices.
 
-[[src/TypeWhisper.Linux/Services/TrayIconService.cs|The tray icon]] adds a red dot and changes its title and its Start or Stop entry with the recording state. [[src/TypeWhisper.Linux/Services/AccentColor.cs|The accent color]] is adjusted until text on it stays readable. [[src/TypeWhisper.Linux/Services/MotionPreference.cs|Reduced motion]] turns off animations when the desktop asks for it. A text size setting scales every type size in the main window.
+[[src/TypeWhisper.Linux/Services/TrayIconService.cs|The tray icon]] adds a red dot and changes its title and its Start or Stop entry with the recording state. While the Recorder captures audio, a record button replaces the icon, and [[src/TypeWhisper.Linux/Services/RecorderIndicatorService.cs|a notification]] announces a recording started through the local API. [[src/TypeWhisper.Linux/Services/AccentColor.cs|The accent color]] is adjusted until text on it stays readable. [[src/TypeWhisper.Linux/Services/MotionPreference.cs|Reduced motion]] turns off animations when the desktop asks for it. A text size setting scales every type size in the main window.
 
 ## Audio device changes
 

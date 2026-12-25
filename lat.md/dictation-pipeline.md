@@ -64,7 +64,7 @@ The prompt palette runs a saved prompt or a typed one-off instruction on the sel
 
 History and recovery retain completed transcripts when delivery fails, subject to the user's retention and recording settings. They do not guarantee recovery of every interrupted capture or failed recognition.
 
-History shows the list beside a reading pane. An entry can be cleaned up again, or processed again with another profile; [[src/TypeWhisper.Linux/Services/DictationOrchestrator.Recovery.cs|both previews]] leave the saved entry, statistics, and learning data unchanged until the user copies the result.
+History shows the list beside a reading pane. [[src/TypeWhisper.Linux/Views/Sections/HistorySection.axaml.cs|The search box]] filters after a short pause in typing, and never while the user edits an entry. An entry can be cleaned up again, or processed again with another profile; [[src/TypeWhisper.Linux/Services/DictationOrchestrator.Recovery.cs|both previews]] leave the saved entry, statistics, and learning data unchanged until the user copies the result.
 
 If delivery fails, the recovery overlay opens the History entry where the user can copy the original or run cleanup again. History also summarizes transcription time and the provider, model, and time of recorded LLM calls. Detailed prompts and replies follow the separate provenance setting. See [[verification#Virtual Audio and Needle Smoke]].
 

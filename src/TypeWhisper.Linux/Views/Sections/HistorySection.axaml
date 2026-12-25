@@ -7,7 +7,8 @@
              xmlns:models="using:TypeWhisper.Core.Models"
              xmlns:icons="using:FluentIcons.Avalonia"
              x:Class="TypeWhisper.Linux.Views.Sections.HistorySection"
-             x:DataType="vm:HistorySectionViewModel">
+             x:DataType="vm:HistorySectionViewModel"
+             LostFocus="OnPageLostFocus">
     <UserControl.Styles>
         <Style Selector="TextBlock.recovery-status">
             <Setter Property="Foreground" Value="{DynamicResource TwTextSecondaryBrush}" />
@@ -68,8 +69,10 @@
           MaxWidth="{DynamicResource TwPageMaxWidth}"
           RowDefinitions="Auto,Auto,*">
         <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-            <TextBox AutomationProperties.Name="{loc:Str History.Search}"
-                     Text="{Binding SearchQuery}"
+            <TextBox x:Name="SearchBox"
+                     AutomationProperties.Name="{loc:Str History.Search}"
+                     Text="{Binding SearchQuery, UpdateSourceTrigger=Explicit}"
+                     TextChanged="OnSearchTextChanged"
                      PlaceholderText="{loc:Str History.SearchPlaceholder}" />
             <controls:SearchableComboBox Grid.Column="1"
                                          AutomationProperties.Name="{loc:Str History.App}"
@@ -94,7 +97,8 @@
 
         <StackPanel Grid.Row="1" Spacing="8" Margin="0,8,0,10">
             <WrapPanel ItemSpacing="8" LineSpacing="8" IsVisible="{Binding IsSelecting}">
-                <Button Content="{loc:Str History.SelectAllShown}" Command="{Binding SelectAllShownCommand}" />
+                <Button Content="{loc:Str History.SelectAllShown}" Command="{Binding SelectAllShownCommand}"
+                        Click="OnSelectAllShown" />
                 <Button Content="{loc:Str History.ExportSelected}" Click="OnExport" IsEnabled="{Binding HasSelection}" />
                 <Button Content="{loc:Str History.DeleteSelected}" Click="OnDeleteSelected"
                         IsEnabled="{Binding HasSelection}" Foreground="{DynamicResource TwErrorTextBrush}" />
@@ -136,7 +140,7 @@
             <Button Content="{loc:Str History.ClearFilters}" Command="{Binding ClearFiltersCommand}" />
         </StackPanel>
 
-        <Grid Grid.Row="2" ColumnSpacing="16" IsVisible="{Binding ShowTimeline}">
+        <Grid x:Name="Timeline" Grid.Row="2" ColumnSpacing="16" IsVisible="{Binding ShowTimeline}">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="2*" MinWidth="240" MaxWidth="400" />
                 <ColumnDefinition Width="3*" />

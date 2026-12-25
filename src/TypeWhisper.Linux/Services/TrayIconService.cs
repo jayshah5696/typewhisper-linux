@@ -24,6 +24,7 @@ public enum TrayActivity
 /// </summary>
 public sealed class TrayIconService : IDisposable
 {
+    private const string AppIconPng = "typewhisper-32.png";
     private readonly IProcessRunner _runner;
     private readonly Dictionary<TrayActivity, WindowIcon?> _icons = [];
     private TrayActivity _activity;
@@ -34,6 +35,7 @@ public sealed class TrayIconService : IDisposable
     private NativeMenuItem? _pasteLastMenuItem;
     private NativeMenuItem? _settingsMenuItem;
     private bool _iconsRegistered;
+    private WindowIcon? _recordingIcon;
     private TrayIcon? _trayIcon;
     private TrayIcons? _trayIcons;
 
@@ -70,12 +72,13 @@ public sealed class TrayIconService : IDisposable
         }
 
         var available = ProbeTrayAvailable();
-        if (available != IsTrayAvailable)
+        if (available == IsTrayAvailable)
         {
-            IsTrayAvailable = available;
-            AvailabilityChanged?.Invoke(this, EventArgs.Empty);
+            return available;
         }
 
+        IsTrayAvailable = available;
+        AvailabilityChanged?.Invoke(this, EventArgs.Empty);
         return available;
     }
 
@@ -112,7 +115,8 @@ public sealed class TrayIconService : IDisposable
         {
             _trayIcon = new TrayIcon
             {
-                ToolTipText = "TypeWhisper", IsVisible = true, Menu = BuildMenu(), Icon = IconFor(_activity),
+                ToolTipText = "TypeWhisper", IsVisible = true, Menu = BuildMenu(),
+                Icon = TrayIconImage(),
             };
             _trayIcon.Clicked += (_, _) => ShowSettingsRequested?.Invoke(this, EventArgs.Empty);
 
@@ -139,7 +143,7 @@ public sealed class TrayIconService : IDisposable
         : state.IsRecording ? TrayActivity.Recording
         : TrayActivity.Working;
 
-    /// <summary>Shows on the icon, tooltip and first menu item what the app is doing. UI thread only.</summary>
+    /// <summary>Shows on the icon, tooltip and first menu item what dictation is doing. UI thread only.</summary>
     public void ShowActivity(TrayActivity activity)
     {
         if (_disposed || _activity == activity)
@@ -153,7 +157,7 @@ public sealed class TrayIconService : IDisposable
             return;
         }
 
-        _trayIcon.Icon = IconFor(activity);
+        _trayIcon.Icon = TrayIconImage();
         RefreshActivityText();
     }
 
@@ -173,15 +177,36 @@ public sealed class TrayIconService : IDisposable
     private string DictationLabel =>
         Loc.Instance[_activity == TrayActivity.Recording ? "Overlay.StopDictation" : "Tray.StartDictation"];
 
+    /// <summary>Whether the tray shows the Recorder's record button in place of the app icon.</summary>
+    internal bool IsRecorderMarkShown { get; private set; }
+
+    /// <summary>Shows a red record button while the Recorder captures audio. UI thread only.</summary>
+    public void SetRecorderRecording(bool recording)
+    {
+        if (_disposed || recording == IsRecorderMarkShown)
+        {
+            return;
+        }
+
+        IsRecorderMarkShown = recording;
+        _trayIcon?.Icon = TrayIconImage();
+    }
+
+    // The Recorder can run for hours in the background, so its mark outranks a dictation's dot.
+    private WindowIcon? TrayIconImage() =>
+        IsRecorderMarkShown
+            ? _recordingIcon ??= LoadIcon("typewhisper-recording-64.png", null) ?? IconFor(_activity)
+            : IconFor(_activity);
+
     private WindowIcon? IconFor(TrayActivity activity)
     {
         if (!_icons.TryGetValue(activity, out var icon))
         {
             icon = activity switch
             {
-                TrayActivity.Recording => LoadIcon(Color.Parse("#E5484D")),
-                TrayActivity.Working => LoadIcon(Color.Parse("#F5A524")),
-                TrayActivity.Idle or _ => LoadIcon(null),
+                TrayActivity.Recording => LoadDottedIcon(Color.Parse("#E5484D")),
+                TrayActivity.Working => LoadDottedIcon(Color.Parse("#F5A524")),
+                TrayActivity.Idle or _ => LoadIcon(AppIconPng, "typewhisper.ico"),
             };
             _icons[activity] = icon;
         }
@@ -266,29 +291,38 @@ public sealed class TrayIconService : IDisposable
         return new WindowIcon(image);
     }
 
-    private static WindowIcon? LoadIcon(Color? dot)
+    private static WindowIcon? LoadDottedIcon(Color dot)
     {
-        // 32x32 PNG is preferred; most SNI hosts downscale cleanly from there.
-        // Fall back to the .ico if the PNG is missing.
-        var baseDir = AppContext.BaseDirectory;
-        var png = Path.Join(baseDir, "Resources", "typewhisper-32.png");
-        var ico = Path.Join(baseDir, "Resources", "typewhisper.ico");
+        try
+        {
+            var png = ResourcePath(AppIconPng);
+            using var logo = File.Exists(png)
+                ? new Bitmap(png)
+                : new Bitmap(AssetLoader.Open(new Uri("avares://typewhisper/Resources/" + AppIconPng)));
+            return WithDot(logo, dot);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"[TrayIconService] Icon load failed: {ex.Message}");
+            return null;
+        }
+    }
+
+    private static string ResourcePath(string name) => Path.Join(AppContext.BaseDirectory, "Resources", name);
+
+    private static WindowIcon? LoadIcon(string pngName, string? icoName)
+    {
+        // Most SNI hosts downscale cleanly from the PNG. Fall back to the .ico if the PNG is missing.
+        var png = ResourcePath(pngName);
 
         try
         {
-            if (dot is { } color)
-            {
-                using var logo = File.Exists(png)
-                    ? new Bitmap(png)
-                    : new Bitmap(AssetLoader.Open(new Uri("avares://typewhisper/Resources/typewhisper-32.png")));
-                return WithDot(logo, color);
-            }
-
             if (File.Exists(png))
             {
                 return new WindowIcon(png);
             }
 
+            var ico = icoName is null ? null : ResourcePath(icoName);
             if (File.Exists(ico))
             {
                 return new WindowIcon(ico);
@@ -296,7 +330,7 @@ public sealed class TrayIconService : IDisposable
 
             // Last resort: embedded Avalonia asset (single-file publish path).
             return new WindowIcon(
-                AssetLoader.Open(new Uri("avares://typewhisper/Resources/typewhisper-32.png"))
+                AssetLoader.Open(new Uri("avares://typewhisper/Resources/" + pngName))
             );
         }
         catch (Exception ex)
