@@ -1,3 +1,4 @@
+using System.Globalization;
 using Moq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -810,6 +811,20 @@ public sealed class DictationSectionViewModelTests
     public void GetLanguageDisplayName_UsesCapitalizedNativeNameOrNothing(string code, string? expected)
     {
         Assert.Equal(expected, DictationSectionViewModel.GetLanguageDisplayName(code));
+    }
+
+    // Capitalizing skips each language's own casing rules, which are slow to load. A culture whose
+    // name needs them (a Turkic name starting with a dotted i) must fail here.
+    [Fact]
+    public void GetLanguageDisplayName_MatchesEveryCulturesOwnCapitalization()
+    {
+        string[] catalogued = ["ba", "ht", "jw", "la", "oc", "vo"];
+        Assert.All(
+            CultureInfo.GetCultures(CultureTypes.NeutralCultures)
+                .Where(culture => culture.Name.Length > 0 && !catalogued.Contains(culture.Name)),
+            culture => Assert.Equal(
+                culture.TextInfo.ToUpper(culture.NativeName[0]) + culture.NativeName[1..],
+                DictationSectionViewModel.GetLanguageDisplayName(culture.Name)));
     }
 
     [Fact]

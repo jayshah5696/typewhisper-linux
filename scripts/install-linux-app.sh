@@ -6,6 +6,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 # shellcheck source=lib/managed-artifacts.sh
 source "$ROOT/scripts/lib/managed-artifacts.sh"
+# shellcheck source=lib/prune-foreign-runtimes.sh
+source "$ROOT/scripts/lib/prune-foreign-runtimes.sh"
 
 PROJECT="$ROOT/src/TypeWhisper.Linux/TypeWhisper.Linux.csproj"
 CONFIG="${CONFIGURATION:-Release}"
@@ -55,6 +57,7 @@ if [ "$MODE" != --from-publish ]; then
     -r "$RID" \
     --self-contained true \
     /p:PublishSingleFile=false \
+    /p:PublishReadyToRun=true \
     /p:DebugType=None \
     /p:DebugSymbols=false \
     /p:DeployBundledLinuxPlugins=false \
@@ -68,6 +71,8 @@ if [ "$MODE" != --from-publish ]; then
     rm -rf -- "$PUBLISH_DIR/Plugins"
     cp -R "$ROOT/src/TypeWhisper.Linux/bin/$CONFIG/net10.0/Plugins" "$PUBLISH_DIR/Plugins"
   fi
+
+  prune_foreign_runtimes "$PUBLISH_DIR" "$RID"
 fi
 
 # Refuse stale or incompatible output before replacing any installed files.

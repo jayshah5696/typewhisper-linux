@@ -65,6 +65,7 @@ Changing the interface language refreshes displayed labels and status messages w
 The Linux application packages required platform runtimes and desktop utilities for standard distributions.
 
 Scripts in `scripts/` provide installation, packaging, and upgrade orchestration:
-- `scripts/install-linux-app.sh` installs binaries to user or system prefixes.
+- `scripts/install-linux-app.sh` publishes precompiled (ReadyToRun) binaries and installs them for the current user.
+- `scripts/lib/prune-foreign-runtimes.sh` removes native libraries for other platforms from both local installs and release packages. The target platform's own libraries always survive.
 - `scripts/upgrade-local-app.sh` builds and verifies the payload, then installs and restarts the app while preserving user profiles, models, and history.
 - Packaging bundles shared dependencies, desktop launcher files, and icon assets.

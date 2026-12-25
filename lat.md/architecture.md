@@ -61,6 +61,8 @@ The [[src/TypeWhisper.Cli]] executable provides file transcription, control comm
 
 File transcription can run headlessly. Control commands communicate with the running desktop host; they do not replace that host's dictation lifecycle.
 
+The app executable also accepts `record`, `status` and `--help`. [[src/TypeWhisper.Linux/Program.cs|`Program`]] answers these before any app startup work, so a desktop shortcut starts recording sooner, stdout holds only the reply, and the running app keeps its boot log.
+
 ## Dashboard and settings
 
 The desktop Dashboard shows model and shortcut readiness, setup actions, and recent activity before expandable usage statistics.
