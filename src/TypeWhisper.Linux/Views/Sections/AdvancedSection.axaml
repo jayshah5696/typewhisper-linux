@@ -6,24 +6,11 @@
              xmlns:loc="using:TypeWhisper.Linux.Services.Localization"
              x:Class="TypeWhisper.Linux.Views.Sections.AdvancedSection"
              x:DataType="vm:AdvancedSectionViewModel">
-    <UserControl.Styles>
-        <Style Selector="Border.panel">
-            <Setter Property="Background" Value="{DynamicResource TwSurfaceBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource TwBorderSubtleBrush}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="14" />
-        </Style>
-        <Style Selector="TextBlock.section-title">
-            <Setter Property="FontSize" Value="14.5" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Margin" Value="0,4,0,10" />
-        </Style>
-    </UserControl.Styles>
 
     <ScrollViewer VerticalScrollBarVisibility="Auto"
                   HorizontalScrollBarVisibility="Disabled">
-        <StackPanel Margin="28"
-                    MaxWidth="980"
+        <StackPanel Margin="28,10,28,28"
+                    MaxWidth="{DynamicResource TwPageMaxWidth}"
                     Spacing="18">
             <TextBlock Text="{loc:Str Advanced.Memory}"
                        Classes="section-title" />
@@ -49,7 +36,7 @@
                             BorderThickness="0,1,0,0"
                             Padding="18,12">
                         <TextBlock Text="{Binding MemoryHint}"
-                                   FontSize="12"
+                                   FontSize="{DynamicResource TwFontCaption}"
                                    Foreground="{DynamicResource TwTextSecondaryBrush}"
                                    TextWrapping="Wrap" />
                     </Border>
@@ -68,7 +55,7 @@
                                 <TextBlock Text="{loc:Str Advanced.UseScreenContext}"
                                            FontWeight="SemiBold" />
                                 <TextBlock Text="{loc:Str Advanced.UseScreenContextHint}"
-                                           FontSize="12"
+                                           FontSize="{DynamicResource TwFontCaption}"
                                            Foreground="{DynamicResource TwTextSecondaryBrush}"
                                            TextWrapping="Wrap"
                                            Margin="0,4,0,0" />
@@ -89,7 +76,7 @@
                                 <TextBlock Text="{loc:Str Advanced.UseClipboardContext}"
                                            FontWeight="SemiBold" />
                                 <TextBlock Text="{loc:Str Advanced.UseClipboardContextHint}"
-                                           FontSize="12"
+                                           FontSize="{DynamicResource TwFontCaption}"
                                            Foreground="{DynamicResource TwTextSecondaryBrush}"
                                            TextWrapping="Wrap"
                                            Margin="0,4,0,0" />
@@ -199,7 +186,7 @@
                             BorderThickness="0,1,0,0"
                             Padding="18,12">
                         <TextBlock Text="{Binding SpokenFeedbackHint}"
-                                   FontSize="12"
+                                   FontSize="{DynamicResource TwFontCaption}"
                                    Foreground="{DynamicResource TwTextSecondaryBrush}" />
                     </Border>
                 </Grid>
@@ -235,7 +222,7 @@
                                            VerticalAlignment="Center"
                                            TextWrapping="Wrap" />
                                 <TextBlock Text="{loc:Str Advanced.CaptureProvenanceHint}"
-                                           FontSize="12"
+                                           FontSize="{DynamicResource TwFontCaption}"
                                            Foreground="{DynamicResource TwTextSecondaryBrush}"
                                            TextWrapping="Wrap" />
                             </StackPanel>
@@ -256,7 +243,7 @@
                                            FontWeight="SemiBold" VerticalAlignment="Center"
                                            TextWrapping="Wrap" />
                                 <TextBlock Text="{loc:Str Advanced.CrashReportingHint}"
-                                           FontSize="12" Foreground="{DynamicResource TwTextSecondaryBrush}" TextWrapping="Wrap" />
+                                           FontSize="{DynamicResource TwFontCaption}" Foreground="{DynamicResource TwTextSecondaryBrush}" TextWrapping="Wrap" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" IsChecked="{Binding CrashReportingEnabled}"
                                           AutomationProperties.Name="{loc:Str Advanced.CrashReporting}"
@@ -273,7 +260,7 @@
                                     <TextBlock Text="{loc:Str Advanced.DiagnosticLog}"
                                                FontWeight="SemiBold" VerticalAlignment="Center" />
                                     <TextBlock Text="{loc:Str Advanced.DiagnosticLogHint}"
-                                               FontSize="12" Foreground="{DynamicResource TwTextSecondaryBrush}" TextWrapping="Wrap" />
+                                               FontSize="{DynamicResource TwFontCaption}" Foreground="{DynamicResource TwTextSecondaryBrush}" TextWrapping="Wrap" />
                                 </StackPanel>
                                 <ToggleSwitch Grid.Column="1" IsChecked="{Binding DiagnosticLogEnabled}"
                                               AutomationProperties.Name="{loc:Str Advanced.DiagnosticLog}"
@@ -302,7 +289,7 @@
                                         Click="OnDeleteDiagnosticLog" />
                             </StackPanel>
                             <TextBlock Text="{Binding DiagnosticLogStatus}"
-                                       FontSize="12" Foreground="{DynamicResource TwTextSecondaryBrush}" TextWrapping="Wrap"
+                                       FontSize="{DynamicResource TwFontCaption}" Foreground="{DynamicResource TwTextSecondaryBrush}" TextWrapping="Wrap"
                                        IsVisible="{Binding DiagnosticLogStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                         </StackPanel>
                     </Border>
@@ -335,7 +322,8 @@
                             BorderThickness="0,1,0,0"
                             Padding="18,12">
                         <TextBlock Text="{loc:Str Advanced.HistoryDisabledHint}"
-                                   FontSize="12"
+                                   TextWrapping="Wrap"
+                                   FontSize="{DynamicResource TwFontCaption}"
                                    Foreground="{DynamicResource TwTextSecondaryBrush}" />
                     </Border>
                 </Grid>

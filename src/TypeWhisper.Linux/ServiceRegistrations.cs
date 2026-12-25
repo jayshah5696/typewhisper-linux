@@ -277,6 +277,7 @@ internal static class ServiceRegistrations
         services.AddSingleton<GeneralSectionViewModel>();
         services.AddSingleton<AppearanceSectionViewModel>();
         services.AddSingleton<AdvancedSectionViewModel>();
+        services.AddSingleton<UndoBarViewModel>();
         services.AddSingleton<ShortcutsSectionViewModel>();
         services.AddSingleton<TextInsertionSectionViewModel>();
         services.AddSingleton<FileTranscriptionSectionViewModel>();
@@ -287,6 +288,7 @@ internal static class ServiceRegistrations
         services.AddSingleton<SnippetsSectionViewModel>();
         services.AddSingleton<ProfilesSectionViewModel>();
         services.AddSingleton<PromptsSectionViewModel>();
+        services.AddSingleton<HomeSuggestionViewModel>();
         services.AddSingleton<DashboardSectionViewModel>();
         services.AddSingleton<DictationSectionViewModel>();
         services.AddSingleton<AboutSectionViewModel>();
@@ -295,6 +297,7 @@ internal static class ServiceRegistrations
         // Tiling WM recording indicator (desktop notification instead of overlay; no-op on DEs).
         services.AddSingleton<RecordingNotificationService>();
         services.AddSingleton<InterfaceThemeService>();
+        services.AddSingleton<MotionPreference>();
         // Tiling WM learned-corrections feedback: same suppressed-overlay situation as above,
         // so the "Learned X → Y" toast + Undo is delivered as a desktop notification instead.
         services.AddSingleton<LearnedCorrectionsNotificationService>();

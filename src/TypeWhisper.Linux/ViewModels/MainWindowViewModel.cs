@@ -5,7 +5,6 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using FluentIcons.Common;
 using Microsoft.Extensions.DependencyInjection;
-using System.Collections.ObjectModel;
 using TypeWhisper.Linux.Services;
 using TypeWhisper.Linux.Services.Localization;
 using TypeWhisper.Linux.ViewModels.Sections;
@@ -33,6 +32,7 @@ public partial class MainWindowViewModel : ObservableObject
     public MainWindowViewModel(
         IServiceProvider services,
         UpdateCheckService updateCheck,
+        UndoBarViewModel undoBar,
         DashboardSectionViewModel dashboard,
         DictationSectionViewModel dictation,
         ShortcutsSectionViewModel shortcuts,
@@ -53,6 +53,7 @@ public partial class MainWindowViewModel : ObservableObject
     {
         _services = services;
         _updateCheck = updateCheck;
+        UndoBar = undoBar;
         _updateCheck.ResultChanged += OnUpdateResultChanged;
         Loc.Instance.LanguageChanged += (_, _) => RefreshUpdateBannerText();
         ApplyUpdateResult(_updateCheck.LastResult);
@@ -73,36 +74,46 @@ public partial class MainWindowViewModel : ObservableObject
         Advanced = advanced;
         About = about;
 
-        NavItems =
+        Groups =
         [
-            new NavItem("Nav.GroupOverview", null, null, true),
-            new NavItem("Nav.Dashboard", Symbol.Home, Dashboard, false),
-            new NavItem("Nav.GroupCapture", null, null, true),
-            new NavItem("Nav.Dictation", Symbol.Mic, Dictation, false),
-            new NavItem("Nav.Shortcuts", Symbol.Keyboard, Shortcuts, false),
-            new NavItem("Nav.TextInsertion", Symbol.TextAlignLeft, TextInsertion, false),
-            new NavItem("Nav.FileTranscription", Symbol.DocumentText, FileTranscription, false),
-            new NavItem("Nav.Recorder", Symbol.Record, Recorder, false),
-            new NavItem("Nav.GroupText", null, null, true),
-            new NavItem("Nav.Dictionary", Symbol.Book, Dictionary, false),
-            new NavItem("Nav.Snippets", Symbol.Cut, Snippets, false),
-            new NavItem("Nav.Profiles", Symbol.Person, Profiles, false),
-            new NavItem("Nav.GroupLibrary", null, null, true),
-            new NavItem("Nav.History", Symbol.History, History, false),
-            new NavItem("Nav.GroupAi", null, null, true),
-            new NavItem("Nav.Prompts", Symbol.Prompt, Prompts, false),
-            new NavItem("Nav.Plugins", Symbol.PlugConnected, Plugins, false),
-            new NavItem("Nav.GroupSystem", null, null, true),
-            new NavItem("Nav.General", Symbol.Settings, General, false),
-            new NavItem("Nav.Appearance", Symbol.Color, Appearance, false),
-            new NavItem("Nav.Advanced", Symbol.AppsSettings, Advanced, false),
-            new NavItem("Nav.About", Symbol.Info, About, false),
+            new NavGroup("Nav.Home", Symbol.Home,
+                new NavItem("Nav.Dashboard", Dashboard),
+                new NavItem("Nav.History", History)),
+            new NavGroup("Nav.Vocabulary", Symbol.Book,
+                new NavItem("Nav.Dictionary", Dictionary),
+                new NavItem("Nav.Snippets", Snippets)),
+            new NavGroup("Nav.Modes", Symbol.Person,
+                new NavItem("Nav.Profiles", Profiles),
+                new NavItem("Nav.Prompts", Prompts)),
+            new NavGroup("Nav.Files", Symbol.DocumentText,
+                new NavItem("Nav.FileTranscription", FileTranscription),
+                new NavItem("Nav.Recorder", Recorder)),
+            new NavGroup("Nav.Settings", Symbol.Settings,
+                new NavItem("Nav.Dictation", Dictation),
+                new NavItem("Nav.Shortcuts", Shortcuts),
+                new NavItem("Nav.TextInsertion", TextInsertion),
+                new NavItem("Nav.Plugins", Plugins),
+                new NavItem("Nav.Appearance", Appearance),
+                new NavItem("Nav.General", General),
+                new NavItem("Nav.Advanced", Advanced),
+                new NavItem("Nav.About", About)),
         ];
+        NavItems = [.. Groups.SelectMany(group => group.Pages)];
+        Palette = new CommandPaletteViewModel(ReadPaletteEntries);
 
         SelectedItem = NavItems.First(i => i.Content is DashboardSectionViewModel);
         CurrentSection = SelectedItem.Content;
 
-        History.NavigateToDictationAction = () => Navigate<DictationSectionViewModel>();
+        if (Dashboard.Suggestion is { } suggestion)
+        {
+            suggestion.ProfileCreated += id =>
+            {
+                Navigate<ProfilesSectionViewModel>();
+                Profiles.OpenProfile(id);
+            };
+        }
+
+        History.StartDictationAction = StartDictation;
         History.NavigateToFileTranscriptionAction = () => Navigate<FileTranscriptionSectionViewModel>();
     }
 
@@ -124,7 +135,18 @@ public partial class MainWindowViewModel : ObservableObject
     private AdvancedSectionViewModel Advanced { get; }
     private AboutSectionViewModel About { get; }
 
-    public ObservableCollection<NavItem> NavItems { get; }
+    /// <summary>The sidebar: five places, each holding one or more pages.</summary>
+    public IReadOnlyList<NavGroup> Groups { get; }
+
+    /// <summary>Every page in sidebar order.</summary>
+    public IReadOnlyList<NavItem> NavItems { get; }
+
+    public CommandPaletteViewModel Palette { get; }
+
+    public UndoBarViewModel UndoBar { get; }
+
+    /// <summary>Raised after navigation when search picked one setting; the argument is its label.</summary>
+    public event Action<string>? RevealSettingRequested;
 
     // ReSharper disable once MemberCanBeMadeStatic.Global
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "XAML binding surface; ViewModel properties must be instance members for compiled bindings")]
@@ -151,7 +173,7 @@ public partial class MainWindowViewModel : ObservableObject
         Task pluginsSettled
     )
     {
-        var target = NavItems.FirstOrDefault(i => i.Content?.GetType() == page.Section);
+        var target = NavItems.FirstOrDefault(i => i.Content.GetType() == page.Section);
         if (target is not null)
         {
             SelectedItem = target;
@@ -192,7 +214,12 @@ public partial class MainWindowViewModel : ObservableObject
             item.IsSelected = item == value;
         }
 
-        if (value is { IsHeader: false, Content: not null })
+        foreach (var group in Groups)
+        {
+            group.OnPageSelected(value);
+        }
+
+        if (value is not null)
         {
             CurrentSection = value.Content;
             if (ReferenceEquals(value.Content, Plugins))
@@ -208,9 +235,48 @@ public partial class MainWindowViewModel : ObservableObject
     [RelayCommand]
     private void NavigateToItem(NavItem? item)
     {
-        if (item is { IsHeader: false })
+        if (item is not null)
         {
             SelectedItem = item;
+        }
+    }
+
+    [RelayCommand]
+    private void NavigateToGroup(NavGroup? group)
+    {
+        if (group is { IsSelected: false })
+        {
+            SelectedItem = group.LastPage;
+        }
+    }
+
+    [RelayCommand]
+    private void StartDictation() => _ = _services.GetRequiredService<DictationOrchestrator>().StartAsync();
+
+    private IEnumerable<PaletteEntry> ReadPaletteEntries()
+    {
+        yield return new PaletteEntry(Loc.Instance["Palette.StartDictation"], "", Symbol.Mic, StartDictation);
+        yield return new PaletteEntry(Loc.Instance["Shortcuts.CopyLastTranscription"], "", Symbol.Copy,
+            () => _ = _services.GetRequiredService<RecentTranscriptionsService>().CopyLastTranscriptionToClipboardAsync());
+        yield return new PaletteEntry(Loc.Instance["Palette.OpenSetup"], "", Symbol.Wand, OpenWizard);
+
+        foreach (var group in Groups)
+        {
+            foreach (var page in group.Pages)
+            {
+                yield return new PaletteEntry(page.Label, group.Label, group.Icon, () => SelectedItem = page);
+            }
+        }
+
+        foreach (var (labelKey, section) in SettingsCatalog.All)
+        {
+            var page = NavItems.First(item => item.Content.GetType() == section);
+            var label = Loc.Instance[labelKey];
+            yield return new PaletteEntry(label, page.Label, Symbol.Settings, () =>
+            {
+                SelectedItem = page;
+                RevealSettingRequested?.Invoke(label);
+            });
         }
     }
 
@@ -291,6 +357,7 @@ public partial class MainWindowViewModel : ObservableObject
     }
 }
 
+/// <summary>One page: its label and the view model the main window shows for it.</summary>
 public partial class NavItem : ObservableObject
 {
     // ReSharper disable once ReplaceWithFieldKeyword -- set in the constructor (where `field` is inaccessible); Label must stay a computed property to re-resolve localization on language change.
@@ -299,19 +366,47 @@ public partial class NavItem : ObservableObject
     [ObservableProperty]
     private bool _isSelected;
 
-    public NavItem(string labelKey, Symbol? icon, object? content, bool isHeader)
+    public NavItem(string labelKey, object content)
     {
         _labelKey = labelKey;
-        Icon = icon ?? (isHeader ? null : Symbol.Home);
         Content = content;
-        IsHeader = isHeader;
         // Refresh the label whenever the interface language changes. NavItems
         // live for the app's lifetime, so this handler is never orphaned.
         Loc.Instance.PropertyChanged += (_, _) => OnPropertyChanged(nameof(Label));
     }
 
     public string Label => Loc.Instance[_labelKey];
-    public Symbol? Icon { get; }
-    public object? Content { get; }
-    public bool IsHeader { get; }
+    public object Content { get; }
+}
+
+/// <summary>A place in the sidebar. Selecting it returns to the page last used there.</summary>
+public partial class NavGroup : ObservableObject
+{
+    private readonly string _labelKey;
+
+    [ObservableProperty]
+    private bool _isSelected;
+
+    public NavGroup(string labelKey, Symbol icon, params NavItem[] pages)
+    {
+        _labelKey = labelKey;
+        Icon = icon;
+        Pages = pages;
+        LastPage = pages[0];
+        Loc.Instance.PropertyChanged += (_, _) => OnPropertyChanged(nameof(Label));
+    }
+
+    public string Label => Loc.Instance[_labelKey];
+    public Symbol Icon { get; }
+    public IReadOnlyList<NavItem> Pages { get; }
+    public NavItem LastPage { get; private set; }
+
+    internal void OnPageSelected(NavItem? page)
+    {
+        IsSelected = page is not null && Pages.Contains(page);
+        if (IsSelected)
+        {
+            LastPage = page!;
+        }
+    }
 }

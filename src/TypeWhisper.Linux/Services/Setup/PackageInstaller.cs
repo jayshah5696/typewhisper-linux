@@ -120,7 +120,10 @@ public sealed class PackageInstaller
                 false,
                 Loc.Instance["Setup.AdminAuthCancelled"],
                 Loc.Instance.GetString("Setup.YouCanAlsoRun", fallback)
-            );
+            )
+            {
+                Cancelled = result.ExitCode == 126,
+            };
         }
 
         var detail = string.IsNullOrWhiteSpace(result.StandardError)

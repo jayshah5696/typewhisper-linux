@@ -61,14 +61,24 @@ The [[src/TypeWhisper.Cli]] executable provides file transcription, control comm
 
 File transcription can run headlessly. Control commands communicate with the running desktop host; they do not replace that host's dictation lifecycle.
 
-## Dashboard and settings
+## Navigation and search
 
-The desktop Dashboard shows model and shortcut readiness, setup actions, and recent activity before expandable usage statistics.
+The main window groups its pages under Home, Vocabulary, Modes, Files, and Settings, and one search box reaches every page and setting.
 
-Readiness is based on runtime services and required setup checks. Failed required checks prevent a ready indication, and stale asynchronous refreshes cannot replace newer state. History, Profiles, and Plugins distinguish empty states, while Shortcuts and Dictionary put frequent controls first. Render tests cover six languages, two window sizes, and Light and Dark themes.
+[[src/TypeWhisper.Linux/ViewModels/MainWindowViewModel.cs|The main window]] shows the pages of the open group only. Page names accepted by `--page` stay stable when a page moves to another group. Ctrl+K opens [[src/TypeWhisper.Linux/ViewModels/CommandPaletteViewModel.cs|the search palette]], which lists pages, actions, and the settings in [[src/TypeWhisper.Linux/Services/SettingsCatalog.cs|the settings catalog]]. Choosing a setting opens its page and section, scrolls to the control, and focuses it. [[tests/TypeWhisper.Linux.Tests/SettingsCatalogTests.cs|Catalog tests]] fail when a page has a setting that search cannot find.
 
-Recent Dashboard rows open the corresponding History entry and offer a Copy action. [[src/TypeWhisper.Linux/Controls/SearchableComboBox.cs|Searchable dropdowns]] let users filter long option lists by typing. [[src/TypeWhisper.Core/Models/AppSettings.cs|Settings saves]] retain unknown properties written by a newer build.
+Settings save when they change; there are no Apply buttons. [[src/TypeWhisper.Linux/Controls/ShortcutBox.cs|Shortcut boxes]] record pressed keys or accept typed text. Deleting one item takes effect at once and offers Undo through [[src/TypeWhisper.Linux/ViewModels/UndoBarViewModel.cs|the undo bar]]. Bulk deletes still ask first.
 
-[[src/TypeWhisper.Linux/Services/UpdateCheckService.cs|Update checks]] run while the app is open. The window header grows when the update banner wraps its actions to keep the version readable. The Dashboard keeps the setup wizard action.
+## Overview and settings
+
+The Overview page says whether dictation is ready, names the one thing that blocks it, and lists recent activity.
+
+Readiness is based on runtime services and required setup checks. Failed required checks prevent a ready indication; optional checks appear as a quiet row. While plugins load, the page says it is getting ready. Stale asynchronous refreshes cannot replace newer state. History, Profiles, and Plugins distinguish empty states, while Shortcuts and Dictionary put frequent controls first. Render tests cover six languages, two window sizes, and Light and Dark themes.
+
+[[src/TypeWhisper.Linux/ViewModels/HomeSuggestionViewModel.cs|Home suggestions]] offer at most one card at a time, from local history only: add a correction the user keeps making, or create a profile for an app the user often dictates in. [[src/TypeWhisper.Core/Services/UsageSuggestions.cs|The suggestion rules]] skip what the user dismissed or already has.
+
+Recent rows open the corresponding History entry and offer a Copy action. [[src/TypeWhisper.Linux/Controls/SearchableComboBox.cs|Searchable dropdowns]] let users filter long option lists by typing. [[src/TypeWhisper.Core/Models/AppSettings.cs|Settings saves]] retain unknown properties written by a newer build.
+
+[[src/TypeWhisper.Linux/Services/UpdateCheckService.cs|Update checks]] run while the app is open. The window header grows when the update banner wraps its actions to keep the version readable. The setup guide stays available from Overview.
 
 Profile selection is painted by the rounded profile tile. The list item's theme presenter stays transparent so the desktop accent does not leak into square corners or the spacing below the tile.

@@ -86,6 +86,12 @@ public sealed class LinuxSystemTtsProvider : ITtsProviderPlugin
         var command = _speechFeedbackCommand();
         if (command is null)
         {
+            // Announcements stay quiet, but a reading the user asked for must say why nothing plays.
+            if (request.Purpose == TtsPurpose.ManualReadback)
+            {
+                throw new InvalidOperationException(Loc.Instance["Advanced.SpokenFeedbackUnavailable"]);
+            }
+
             return Task.FromResult<ITtsPlaybackSession>(InactiveTtsPlaybackSession.Instance);
         }
 

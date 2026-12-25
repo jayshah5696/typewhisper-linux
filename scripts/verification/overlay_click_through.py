@@ -20,7 +20,7 @@ from pathlib import Path
 gi.require_version("Gtk","3.0")
 from gi.repository import Gtk,Gdk
 window=Gtk.Window(title="Overlay click-through target")
-window.set_decorated(False);window.set_default_size(1000,200);window.move(220,700)
+window.set_decorated(False);window.set_default_size(1000,200);window.move(int(sys.argv[2])//2-500,int(sys.argv[3])-200)
 area=Gtk.DrawingArea();area.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
 events=[]
 def pressed(widget,event):
@@ -88,7 +88,7 @@ def run(out, kind, payload):
                 return geometry()
 
             log=out/'clicks.json'
-            receiver=subprocess.Popen(['/usr/bin/python3','-c',SENSOR,str(log)],
+            receiver=subprocess.Popen(['/usr/bin/python3','-c',SENSOR,str(log),*desktop.size.split('x')],
                 env={**app.env,'GDK_BACKEND':'x11'},stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
             try:
                 wait_value(log.exists,bool,"click target")

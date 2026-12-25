@@ -678,5 +678,10 @@ public sealed class TransformSelectionServiceTests
         {
             return Task.FromResult(false);
         }
+
+        public Task<bool> SendUndoAsync()
+        {
+            return Task.FromResult(false);
+        }
     }
 }

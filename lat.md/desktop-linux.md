@@ -31,14 +31,25 @@ Hotkeys are registered at application launch. Key requirements include:
 
 A lightweight, non-stealing overlay window provides immediate visual feedback on dictation state, audio levels, and live transcription drafts.
 
+[[src/TypeWhisper.Core/Models/OverlaySize.cs|Two overlay sizes]] exist. Full also shows the profile, language, app, and live words, and lets the user switch profile or microphone during a recording. Compact shows state only. After a delivery the Full overlay can offer Undo, Use original, Copy, or Retry.
+
+[[src/TypeWhisper.Linux/Services/DictationOrchestrator.Overlay.cs|Overlay actions]] offer Undo only for a paste that one undo keystroke can take back. Typed text, terminals, and text followed by Enter do not qualify, and the target window must still have focus. A silent microphone produces a warning while recording instead of an empty result later.
+
 The floating widget in [[src/TypeWhisper.Linux/Views/DictationOverlayWindow.axaml.cs|DictationOverlayWindow]] maintains the following behavioral guarantees:
 - The control is designed to preserve the target application's focus.
 - The quiet control snaps to a display edge via [[src/TypeWhisper.Linux/Services/OverlayDocking.cs|OverlayDocking]]; when floating control docking is disabled, [[src/TypeWhisper.Linux/Views/DictationOverlayWindow.axaml.cs|DictationOverlayWindow]] tracks window-manager moves and persists settled custom coordinates.
+- The dock hint stays on the screen it is dragged across.
 - Mouse clicks beside the collapsed control or through transparent margins pass directly to underlying windows via [[src/TypeWhisper.Linux/Services/X11InputPassthrough.cs]].
 
 [[src/TypeWhisper.Linux/Services/Hotkey/DeSetup/DesktopDetector.cs|Desktop detection]] selects notification-only mode on known tiling desktops or when `TYPEWHISPER_DISABLE_OVERLAYS=1`. This startup override suppresses overlays even when the saved floating-control setting is enabled. [[src/TypeWhisper.Linux/ViewModels/Sections/AppearanceSectionViewModel.cs|Appearance settings]] also hides overlay controls in that mode. Removing the override requires a restart.
 
 [[src/TypeWhisper.Linux/Services/RecordingNotificationService.cs|Recording notifications]] report recording, processing, and terminal feedback only in notification mode. Overlay mode uses the floating controls instead; it does not also send recording notifications.
+
+## Tray and appearance
+
+The tray icon and its menu show whether a recording runs, and the app follows desktop theme, accent, motion, and text size choices.
+
+[[src/TypeWhisper.Linux/Services/TrayIconService.cs|The tray icon]] adds a red dot and changes its title and its Start or Stop entry with the recording state. [[src/TypeWhisper.Linux/Services/AccentColor.cs|The accent color]] is adjusted until text on it stays readable. [[src/TypeWhisper.Linux/Services/MotionPreference.cs|Reduced motion]] turns off animations when the desktop asks for it. A text size setting scales every type size in the main window.
 
 ## Audio device changes
 

@@ -10,64 +10,17 @@
              x:Class="TypeWhisper.Linux.Views.Sections.ProfilesSection"
              x:DataType="vm:ProfilesSectionViewModel">
     <UserControl.Styles>
-        <Style Selector="TextBlock.panel-title">
-            <Setter Property="FontSize" Value="14.5" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Margin" Value="0,0,0,4" />
-        </Style>
-        <Style Selector="TextBlock.page-subtitle">
-            <Setter Property="Foreground" Value="{DynamicResource TwTextSecondaryBrush}" />
-            <Setter Property="FontSize" Value="12.5" />
-            <Setter Property="TextWrapping" Value="Wrap" />
-        </Style>
-        <Style Selector="TextBlock.field-label">
-            <Setter Property="FontSize" Value="11.5" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Foreground" Value="{DynamicResource TwTextTertiaryBrush}" />
-            <Setter Property="Margin" Value="0,0,0,8" />
-        </Style>
-        <Style Selector="TextBlock.row-label">
-            <Setter Property="FontSize" Value="12" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Foreground" Value="{DynamicResource TwTextPrimaryBrush}" />
-            <Setter Property="TextWrapping" Value="Wrap" />
-        </Style>
         <!-- A long selected value wraps rather than clipping in the narrow editor. -->
         <Style Selector=":is(ComboBox) TextBlock">
             <Setter Property="TextWrapping" Value="Wrap" />
         </Style>
-        <Style Selector="Border.section-panel">
-            <Setter Property="Background" Value="{DynamicResource TwSurfaceBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource TwBorderSubtleBrush}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="14" />
-        </Style>
-        <Style Selector="Border.chip">
-            <Setter Property="Background" Value="{DynamicResource TwSurfaceRaisedBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource TwBorderBrush}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="999" />
-            <Setter Property="Padding" Value="8,4" />
-            <Setter Property="Margin" Value="0,0,6,6" />
-        </Style>
-        <Style Selector="Button.chip-remove">
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="BorderBrush" Value="Transparent" />
-            <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Padding" Value="0" />
-            <Setter Property="Width" Value="18" />
-            <Setter Property="Height" Value="18" />
-            <Setter Property="HorizontalContentAlignment" Value="Center" />
-            <Setter Property="VerticalContentAlignment" Value="Center" />
-            <Setter Property="Foreground" Value="{DynamicResource TwTextSecondaryBrush}" />
-        </Style>
         <Style Selector="Border.profile-tile">
             <Setter Property="Background" Value="{DynamicResource TwSurfaceBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource TwBorderBrush}" />
+            <Setter Property="BorderBrush" Value="Transparent" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="12" />
+            <Setter Property="CornerRadius" Value="10" />
             <Setter Property="Padding" Value="14,12" />
-            <Setter Property="Margin" Value="0,0,0,10" />
+            <Setter Property="Margin" Value="0,0,0,6" />
         </Style>
         <Style Selector="ListBox.profile-list">
             <Setter Property="Background" Value="Transparent" />
@@ -93,37 +46,17 @@
         </Style>
     </UserControl.Styles>
 
-    <Grid Margin="24">
+    <Grid Margin="28,10,28,28">
         <!-- Empty state when no profiles exist -->
-        <Border Classes="section-panel"
-                Padding="36,32"
-                HorizontalAlignment="Center"
-                VerticalAlignment="Center"
-                MaxWidth="540"
-                IsVisible="{Binding ShowEmptyState}">
-            <StackPanel Spacing="14" HorizontalAlignment="Center">
-                <icons:SymbolIcon Symbol="Person"
-                                  FontSize="36"
-                                  Foreground="{DynamicResource TwTextDisabledBrush}"
-                                  HorizontalAlignment="Center" />
-                <TextBlock Text="{loc:Str Profiles.EmptyTitle}"
-                           FontSize="18"
-                           FontWeight="SemiBold"
-                           HorizontalAlignment="Center" />
-                <TextBlock Text="{loc:Str Profiles.EmptySubtitle}"
-                           FontSize="13"
-                           Foreground="{DynamicResource TwTextSecondaryBrush}"
-                           TextWrapping="Wrap"
-                           TextAlignment="Center"
-                           HorizontalAlignment="Center" />
-                <Button Content="{loc:Str Profiles.CreateFirst}"
-                        Command="{Binding AddProfileCommand}"
-                        Classes="accent"
-                        HorizontalAlignment="Center"
-                        Padding="16,9"
-                        Margin="0,8,0,0" />
-            </StackPanel>
-        </Border>
+        <StackPanel Classes="empty-state" IsVisible="{Binding ShowEmptyState}">
+            <icons:SymbolIcon Symbol="Person" FontSize="28" HorizontalAlignment="Center"
+                              Foreground="{DynamicResource TwTextTertiaryBrush}" />
+            <TextBlock Classes="section-title" Text="{loc:Str Profiles.EmptyTitle}" />
+            <TextBlock Text="{loc:Str Profiles.EmptySubtitle}" />
+            <Button Content="{loc:Str Profiles.CreateFirst}"
+                    Command="{Binding AddProfileCommand}"
+                    Classes="accent" />
+        </StackPanel>
 
         <!-- Populated 2-column view -->
         <Grid IsVisible="{Binding HasProfiles}">
@@ -135,8 +68,6 @@
             <Grid Grid.Column="0"
                   RowDefinitions="Auto,*,Auto">
                 <StackPanel Margin="0,0,0,8">
-                    <TextBlock Text="{loc:Str Profiles.Title}"
-                               Classes="panel-title" />
                 <TextBlock Text="{Binding Summary}"
                            Classes="page-subtitle" />
             </StackPanel>
@@ -200,7 +131,7 @@
         </Grid>
 
         <Border Grid.Column="2"
-                Classes="section-panel"
+                Classes="panel"
                 IsVisible="{Binding HasSelectedProfile}">
             <Grid RowDefinitions="*,Auto">
                 <ScrollViewer Grid.Row="0"
@@ -208,7 +139,7 @@
                               HorizontalScrollBarVisibility="Disabled">
                     <StackPanel Margin="18,18,18,18"
                                 MaxWidth="940">
-                        <Border Background="#FFC371"
+                        <Border Background="{DynamicResource TwWarningSubtleBrush}"
                                 CornerRadius="6"
                                 Padding="12,10"
                                 Margin="0,0,0,12"
@@ -217,8 +148,8 @@
                                   RowSpacing="8">
                                 <TextBlock Grid.Row="0"
                                            Text="{Binding WaylandDetectionWarning}"
-                                           Foreground="#222"
-                                           FontSize="12"
+                                           Foreground="{DynamicResource TwWarningTextBrush}"
+                                           FontSize="{DynamicResource TwFontCaption}"
                                            TextWrapping="Wrap" />
                                 <Button Grid.Row="1"
                                         HorizontalAlignment="Left"
@@ -230,7 +161,7 @@
                             </Grid>
                         </Border>
 
-                        <Border Classes="section-panel"
+                        <Border Classes="panel"
                                 Padding="14,12"
                                 Margin="0,0,0,12"
                                 IsVisible="{Binding BrowserAccessibilityStatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
@@ -238,7 +169,7 @@
                                   RowSpacing="8">
                                 <TextBlock Grid.Row="0"
                                            Text="{Binding BrowserAccessibilityStatusMessage}"
-                                           FontSize="12"
+                                           FontSize="{DynamicResource TwFontCaption}"
                                            TextWrapping="Wrap" />
                                 <!-- Horizontal scrolling is off here, so the buttons wrap to fit a narrow window. -->
                                 <WrapPanel Grid.Row="1"
@@ -258,7 +189,7 @@
                             </Grid>
                         </Border>
 
-                        <Border Classes="section-panel"
+                        <Border Classes="panel"
                                 Padding="18,16"
                                 Margin="0,0,0,18">
                             <StackPanel>
@@ -289,7 +220,7 @@
                                                 <StackPanel Orientation="Horizontal"
                                                             Spacing="6">
                                                     <TextBlock Text="{Binding}"
-                                                               FontSize="11" />
+                                                               FontSize="{DynamicResource TwFontCaption}" />
                                                     <!-- ReSharper disable once Xaml.PossibleNullReferenceException — compiled-binding path is null-safe at runtime; analyzer cannot prove non-null -->
                                                     <Button Content="×"
                                                             Classes="chip-remove"
@@ -334,7 +265,7 @@
                                                     <StackPanel Orientation="Horizontal"
                                                                 Spacing="6">
                                                         <TextBlock Text="{Binding}"
-                                                                   FontSize="11" />
+                                                                   FontSize="{DynamicResource TwFontCaption}" />
                                                         <!-- ReSharper disable once Xaml.PossibleNullReferenceException — compiled-binding path is null-safe at runtime; analyzer cannot prove non-null -->
                                                         <Button Content="×"
                                                                 Classes="chip-remove"
@@ -383,11 +314,11 @@
                         </Border>
 
                         <TextBlock Text="{loc:Str Profiles.Overrides}"
-                                   FontSize="14.5"
+                                   FontSize="{DynamicResource TwFontTitle}"
                                    FontWeight="SemiBold"
                                    Margin="0,0,0,8" />
 
-                        <Border Classes="section-panel"
+                        <Border Classes="panel"
                                 Margin="0,0,0,18">
                             <Grid RowDefinitions="Auto,1,Auto,1,Auto,1,Auto,1,Auto,1,Auto,1,Auto,1,Auto,1,Auto,1,Auto,1,Auto,1,Auto,1,Auto,1,Auto,1,Auto">
                                 <Border Padding="18,14">
@@ -760,9 +691,9 @@
                                                 Margin="0,6,0,0" />
                                         </StackPanel>
                                         <StackPanel Grid.Row="1" Spacing="8">
-                                            <TextBox Text="{Binding EditHotkeyData}"
-                                                     AutomationProperties.Name="{loc:Str Profiles.ProfileHotkey}"
-                                                     PlaceholderText="{loc:Str Profiles.HotkeyWatermark}" />
+                                            <controls:ShortcutBox Text="{Binding EditHotkeyData}"
+                                                                  Hotkeys="{Binding Hotkeys}"
+                                                                  AutomationProperties.Name="{loc:Str Profiles.ProfileHotkey}" />
                                             <ComboBox HorizontalAlignment="Stretch"
                                                       AutomationProperties.Name="{loc:Str Profiles.HotkeyBehavior}"
                                                       ItemsSource="{Binding HotkeyBehaviorOptions}"
@@ -776,7 +707,7 @@
                                             <TextBlock Text="{Binding HotkeyValidationMessage}"
                                                        IsVisible="{Binding HotkeyValidationMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                                                        Foreground="{DynamicResource TwWarningTextBrush}"
-                                                       FontSize="12"
+                                                       FontSize="{DynamicResource TwFontCaption}"
                                                        TextWrapping="Wrap" />
                                         </StackPanel>
                                     </Grid>
@@ -785,11 +716,11 @@
                         </Border>
 
                         <TextBlock Text="{loc:Str Profiles.Activation}"
-                                   FontSize="14.5"
+                                   FontSize="{DynamicResource TwFontTitle}"
                                    FontWeight="SemiBold"
                                    Margin="0,0,0,8" />
 
-                        <Border Classes="section-panel"
+                        <Border Classes="panel"
                                 Margin="0,0,0,18">
                             <Border Padding="18,14">
                                 <Grid ColumnDefinitions="*,Auto"
@@ -820,17 +751,14 @@
                                    ItemSpacing="10"
                                    LineSpacing="10">
                         <Button Content="{loc:Str Common.Delete}"
-                                Click="OnDeleteProfile"
+                                Command="{Binding DeleteSelectedProfileCommand}"
                                 Padding="12,8" />
                         <Button Content="{loc:Str Profiles.OpenLiveContext}"
                                 Command="{Binding OpenLiveContextWindowCommand}"
                                 Padding="12,8" />
                         <Button Content="{loc:Str Common.Save}"
                                 Command="{Binding SaveProfileCommand}"
-                                Padding="16,8"
-                                Background="{DynamicResource TwAccentBrush}"
-                                BorderBrush="{DynamicResource TwAccentBrush}"
-                                Foreground="{DynamicResource TwOnAccentBrush}" />
+                                Padding="16,8" Classes="accent" />
                         </WrapPanel>
                     </StackPanel>
                 </Border>
@@ -838,20 +766,20 @@
         </Border>
 
         <Border Grid.Column="2"
-                Classes="section-panel"
+                Classes="panel"
                 IsVisible="{Binding HasSelectedProfile, Converter={x:Static local:InverseBoolConverter.Instance}}">
             <Grid>
                 <Border Background="{DynamicResource TwSurfaceRaisedBrush}"
                         BorderBrush="{DynamicResource TwBorderSubtleBrush}"
                         BorderThickness="1"
-                        CornerRadius="14"
+                        CornerRadius="10"
                         Padding="20,18"
                         HorizontalAlignment="Center"
                         VerticalAlignment="Center"
                         Width="312">
                     <StackPanel>
                         <TextBlock Text="{loc:Str Profiles.SelectProfile}"
-                                   FontSize="16"
+                                   FontSize="{DynamicResource TwFontTitle}"
                                    FontWeight="SemiBold"
                                    HorizontalAlignment="Center"
                                    Margin="0,0,0,8" />

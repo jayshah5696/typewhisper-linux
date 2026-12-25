@@ -101,6 +101,15 @@ public partial class RecentTranscriptionsPaletteWindow : Window
                 RequestClose();
                 e.Handled = true;
                 break;
+            // The typed symbol, not the key: the digit row types letters on some layouts.
+            default:
+                if (SearchBox.IsFocused && _viewModel.ItemForNumberKey(e.KeySymbol) is { } picked)
+                {
+                    SelectAndClose(picked);
+                    e.Handled = true;
+                }
+
+                break;
         }
     }
 
@@ -114,6 +123,9 @@ public partial class RecentTranscriptionsPaletteWindow : Window
             e.Handled = true;
         }
     }
+
+    private void Entry_DoubleTapped(object? sender, TappedEventArgs e) =>
+        SelectAndClose((sender as Control)?.DataContext as RecentTranscriptionPaletteItem);
 
     private void InsertSelected_Click(object? sender, Avalonia.Interactivity.RoutedEventArgs e) =>
         SelectAndClose(_viewModel.SelectedItem);

@@ -4,7 +4,6 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:vm="using:TypeWhisper.Linux.ViewModels"
         xmlns:icons="using:FluentIcons.Avalonia"
-        xmlns:fluent="using:FluentIcons.Common"
         xmlns:vms="using:TypeWhisper.Linux.ViewModels.Sections"
         xmlns:sections="using:TypeWhisper.Linux.Views.Sections"
         xmlns:loc="using:TypeWhisper.Linux.Services.Localization"
@@ -15,14 +14,36 @@
         Icon="avares://typewhisper/Resources/typewhisper.ico"
         Width="1200" Height="780"
         Background="{DynamicResource TwWindowBackgroundBrush}">
+    <Window.KeyBindings>
+        <KeyBinding Gesture="Ctrl+K" Command="{Binding Palette.OpenCommand}" />
+        <KeyBinding Gesture="Ctrl+Z" Command="{Binding UndoBar.UndoCommand}" />
+    </Window.KeyBindings>
+
     <Window.Styles>
-        <Style Selector="Border.nav-item">
+        <Style Selector="Button.nav-group, Button.nav-page">
             <Setter Property="Background" Value="Transparent" />
-            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Foreground" Value="{DynamicResource TwTextPrimaryBrush}" />
         </Style>
-        <Style Selector="Border.nav-item.selected">
+        <Style Selector="Button.nav-group">
+            <Setter Property="Padding" Value="10,7" />
+            <Setter Property="MinHeight" Value="36" />
+            <Setter Property="FontSize" Value="{DynamicResource TwFontBody}" />
+        </Style>
+        <Style Selector="Button.nav-group.selected">
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource TwTextStrongBrush}" />
+        </Style>
+        <Style Selector="Button.nav-page">
+            <Setter Property="Padding" Value="36,4,10,4" />
+            <Setter Property="MinHeight" Value="30" />
+            <Setter Property="Foreground" Value="{DynamicResource TwTextSecondaryBrush}" />
+        </Style>
+        <Style Selector="Button.nav-page.selected, Button.nav-page.selected:pointerover">
             <Setter Property="Background" Value="{DynamicResource TwNavSelectedBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource TwBorderAccentSubtleBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource TwTextStrongBrush}" />
         </Style>
     </Window.Styles>
 
@@ -36,82 +57,99 @@
         </DataTemplate>
     </Window.Resources>
 
-    <Grid ColumnDefinitions="272,1,*" RowDefinitions="*">
-        <Grid Grid.Column="0" Margin="18,18,0,18" RowDefinitions="Auto,*">
-            <Grid Grid.Row="0" Margin="2,8,14,14" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+    <Panel>
+    <Grid ColumnDefinitions="Auto,1,*" RowDefinitions="*">
+        <Grid Grid.Column="0" Width="{DynamicResource TwSidebarWidth}" Margin="14,18,14,14" RowDefinitions="Auto,Auto,*">
+            <Grid Margin="10,2,4,14" ColumnDefinitions="*,Auto" ColumnSpacing="8">
                 <TextBlock Text="{Binding AppTitle}"
-                           FontSize="15"
-                           FontWeight="SemiBold"
-                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                           TextTrimming="CharacterEllipsis"
+                           FontSize="{DynamicResource TwFontTitle}"
+                           FontWeight="SemiBold" />
                 <TextBlock Grid.Column="1"
                            Text="{Binding VersionLabel}"
-                           FontSize="11"
-                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                           VerticalAlignment="Center"
+                           FontSize="{DynamicResource TwFontCaption}"
+                           Foreground="{DynamicResource TwTextTertiaryBrush}" />
             </Grid>
 
-            <ScrollViewer Grid.Row="1"
-                          VerticalScrollBarVisibility="Auto"
-                          HorizontalScrollBarVisibility="Disabled"
-                          Margin="0,0,14,0">
-                <ItemsControl ItemsSource="{Binding NavItems}">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="vm:NavItem">
-                            <Grid>
-                                <TextBlock Text="{Binding Label}"
-                                           FontSize="11"
-                                           FontWeight="SemiBold"
-                                           Foreground="{DynamicResource TwTextTertiaryBrush}"
-                                           Margin="2,14,0,8"
-                                           IsVisible="{Binding IsHeader}" />
+            <Button Grid.Row="1"
+                    x:Name="SearchButton"
+                    Margin="0,0,0,12"
+                    Padding="10,6"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Stretch"
+                    Command="{Binding Palette.OpenCommand}"
+                    AutomationProperties.Name="{loc:Str Palette.Search}">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                    <icons:SymbolIcon Symbol="Search" FontSize="14" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1"
+                               Text="{loc:Str Palette.Search}"
+                               TextTrimming="CharacterEllipsis"
+                               VerticalAlignment="Center"
+                               Foreground="{DynamicResource TwTextSecondaryBrush}" />
+                    <TextBlock Grid.Column="2"
+                               Text="Ctrl K"
+                               VerticalAlignment="Center"
+                               FontSize="{DynamicResource TwFontCaption}"
+                               Foreground="{DynamicResource TwTextTertiaryBrush}" />
+                </Grid>
+            </Button>
 
-                                <Button IsVisible="{Binding !IsHeader}"
+            <ScrollViewer Grid.Row="2"
+                          VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled">
+                <ItemsControl ItemsSource="{Binding Groups}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:NavGroup">
+                            <StackPanel Spacing="2" Margin="0,0,0,4">
+                                <Button Classes="nav-group"
+                                        Classes.selected="{Binding IsSelected}"
                                         AutomationProperties.Name="{Binding Label}"
-                                        Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).NavigateToItemCommand, FallbackValue={x:Null}}"
-                                        CommandParameter="{Binding}"
-                                        Background="Transparent"
-                                        BorderThickness="0"
-                                        HorizontalContentAlignment="Stretch"
-                                        Padding="0"
-                                        MinHeight="0">
-                                    <Button.Styles>
-                                        <Style Selector="Button">
-                                            <Setter Property="Foreground" Value="{DynamicResource TwTextPrimaryBrush}" />
-                                        </Style>
-                                        <Style Selector="Button:pointerover">
-                                            <Setter Property="Foreground" Value="{DynamicResource TwTextStrongBrush}" />
-                                        </Style>
-                                    </Button.Styles>
-                                    <Border CornerRadius="6"
-                                            Padding="12,9"
-                                            Classes="nav-item"
-                                            Classes.selected="{Binding IsSelected}"
-                                            BorderThickness="1">
-                                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
-                                            <icons:SymbolIcon
-                                                Symbol="{Binding Icon, TargetNullValue={x:Static fluent:Symbol.Home}, FallbackValue={x:Static fluent:Symbol.Home}}"
-                                                FontSize="14"
-                                                VerticalAlignment="Center" />
-                                            <TextBlock Grid.Column="1"
-                                                       Text="{Binding Label}"
-                                                       VerticalAlignment="Center"
-                                                       FontSize="13" />
-                                        </Grid>
-                                    </Border>
+                                        Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).NavigateToGroupCommand, FallbackValue={x:Null}}"
+                                        CommandParameter="{Binding}">
+                                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                                        <icons:SymbolIcon Symbol="{Binding Icon}" FontSize="16" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="1"
+                                                   Text="{Binding Label}"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   VerticalAlignment="Center" />
+                                    </Grid>
                                 </Button>
-                            </Grid>
+                                <!-- Only the open place lists its pages, so the sidebar always fits. -->
+                                <ItemsControl ItemsSource="{Binding Pages}" IsVisible="{Binding IsSelected}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:NavItem">
+                                            <Button Classes="nav-page"
+                                                    Classes.selected="{Binding IsSelected}"
+                                                    AutomationProperties.Name="{Binding Label}"
+                                                    Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).NavigateToItemCommand, FallbackValue={x:Null}}"
+                                                    CommandParameter="{Binding}">
+                                                <TextBlock Text="{Binding Label}" TextWrapping="Wrap" />
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
             </ScrollViewer>
         </Grid>
 
-        <Border Grid.Column="1" Background="{DynamicResource TwSurfaceStrongBrush}" Margin="0,18,0,18" />
+        <Border Grid.Column="1" Background="{DynamicResource TwBorderSubtleBrush}" />
 
-        <Grid Grid.Column="2" Margin="0,18,18,18" RowDefinitions="Auto,1,*">
-            <Grid Grid.Row="0" Margin="28,0,28,0" MinHeight="16">
+        <Grid Grid.Column="2" RowDefinitions="Auto,*">
+            <!-- The one page header. Pages do not repeat their own title. -->
+            <DockPanel Grid.Row="0" Margin="28,18,28,6" MinHeight="32" MaxWidth="{DynamicResource TwPageMaxWidth}">
+                <TextBlock DockPanel.Dock="Left"
+                           Classes="page-title"
+                           Text="{Binding SelectedItem.Label, FallbackValue=''}"
+                           AutomationProperties.HeadingLevel="1"
+                           VerticalAlignment="Center"
+                           Margin="0,0,20,0" />
                 <Border x:Name="UpdateBanner"
                         IsVisible="{Binding UpdateBannerVisible}"
-                        HorizontalAlignment="Left"
+                        HorizontalAlignment="Right"
                         VerticalAlignment="Center"
                         Background="{DynamicResource TwAccentSubtleBrush}"
                         BorderBrush="{DynamicResource TwBorderAccentSubtleBrush}"
@@ -132,13 +170,13 @@
                                 <TextBlock DockPanel.Dock="Left"
                                            Text="↓"
                                            Margin="0,0,7,0"
-                                           FontSize="14"
+                                           FontSize="{DynamicResource TwFontTitle}"
                                            FontWeight="Bold"
                                            Foreground="{DynamicResource TwAccentTextBrush}"
                                            VerticalAlignment="Center" />
                                 <!-- Every language ends the label with the version, so trim its start. -->
                                 <TextBlock Text="{Binding UpdateBannerText}"
-                                           FontSize="12"
+                                           FontSize="{DynamicResource TwFontCaption}"
                                            TextTrimming="PrefixCharacterEllipsis"
                                            Foreground="{DynamicResource TwAccentSubtleTextBrush}"
                                            VerticalAlignment="Center" />
@@ -146,7 +184,7 @@
                         </Button>
                         <Button Command="{Binding OpenReleaseNotesCommand}"
                                 Content="{loc:Str Update.ReleaseNotes}"
-                                FontSize="12"
+                                FontSize="{DynamicResource TwFontCaption}"
                                 Background="Transparent"
                                 BorderThickness="0"
                                 Padding="6,4"
@@ -154,7 +192,7 @@
                                 Foreground="{DynamicResource TwAccentTextBrush}" />
                         <Button Command="{Binding SnoozeUpdateCommand}"
                                 Content="{loc:Str Update.Later}"
-                                FontSize="12"
+                                FontSize="{DynamicResource TwFontCaption}"
                                 Background="Transparent"
                                 BorderThickness="0"
                                 Padding="6,4"
@@ -163,7 +201,7 @@
                                 ToolTip.Tip="{loc:Str Update.LaterTooltip}" />
                         <Button Command="{Binding DismissUpdateCommand}"
                                 Content="{loc:Str Update.SkipVersion}"
-                                FontSize="12"
+                                FontSize="{DynamicResource TwFontCaption}"
                                 Background="Transparent"
                                 BorderThickness="0"
                                 Padding="6,4"
@@ -172,14 +210,11 @@
                                 ToolTip.Tip="{loc:Str Update.SkipVersionTooltip}" />
                     </WrapPanel>
                 </Border>
-
-            </Grid>
-
-            <Border Grid.Row="1" Background="{DynamicResource TwSurfaceStrongBrush}" />
+            </DockPanel>
 
             <!-- Content area — bind CurrentSection to the right view via DataTemplates -->
-            <ContentControl Grid.Row="2" Content="{Binding CurrentSection}">
-                <ContentControl.DataTemplates>
+            <TransitioningContentControl x:Name="PageHost" Grid.Row="1" Content="{Binding CurrentSection}" PageTransition="{x:Null}">
+                <TransitioningContentControl.DataTemplates>
                     <DataTemplate DataType="vms:DashboardSectionViewModel">
                         <sections:DashboardSection />
                     </DataTemplate>
@@ -228,8 +263,94 @@
                     <DataTemplate DataType="vms:AboutSectionViewModel">
                         <sections:AboutSection />
                     </DataTemplate>
-                </ContentControl.DataTemplates>
-            </ContentControl>
+                </TransitioningContentControl.DataTemplates>
+            </TransitioningContentControl>
         </Grid>
     </Grid>
+
+    <!-- Deleting takes effect at once; this offers to take it back. -->
+    <Border IsVisible="{Binding UndoBar.IsVisible}"
+            x:Name="UndoBar"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Bottom"
+            Margin="24"
+            MaxWidth="640"
+            Padding="16,8,8,8"
+            CornerRadius="10"
+            Background="{DynamicResource TwSurfaceStrongBrush}"
+            BoxShadow="0 4 16 0 #40000000">
+        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+            <TextBlock Text="{Binding UndoBar.Message}"
+                       AutomationProperties.LiveSetting="Polite"
+                       TextTrimming="CharacterEllipsis"
+                       VerticalAlignment="Center" />
+            <Button Grid.Column="1"
+                    Classes="link-button"
+                    Content="{loc:Str Common.Undo}"
+                    ToolTip.Tip="Ctrl+Z"
+                    Command="{Binding UndoBar.UndoCommand}" />
+            <Button Grid.Column="2"
+                    Classes="quiet"
+                    AutomationProperties.Name="{loc:Str Common.Dismiss}"
+                    Command="{Binding UndoBar.DismissCommand}">
+                <icons:SymbolIcon Symbol="Dismiss" FontSize="14" />
+            </Button>
+        </Grid>
+    </Border>
+
+    <!-- Ctrl+K: pages, settings and actions in one search. -->
+    <Panel x:Name="PaletteLayer" IsVisible="{Binding Palette.IsOpen}">
+        <Border Background="#66000000" PointerPressed="OnPaletteBackdropPressed" />
+        <Border Width="560"
+                MaxHeight="460"
+                Margin="24,72,24,24"
+                VerticalAlignment="Top"
+                CornerRadius="10"
+                Padding="10"
+                Background="{DynamicResource TwSurfaceRaisedBrush}"
+                BorderBrush="{DynamicResource TwBorderBrush}"
+                BorderThickness="1"
+                BoxShadow="0 12 40 0 #66000000">
+            <Grid RowDefinitions="Auto,*" RowSpacing="8">
+                <TextBox x:Name="PaletteQuery"
+                         Text="{Binding Palette.Query}"
+                         PlaceholderText="{loc:Str Palette.Placeholder}"
+                         AutomationProperties.Name="{loc:Str Palette.Search}"
+                         KeyDown="OnPaletteKeyDown" />
+                <ListBox Grid.Row="1"
+                         x:Name="PaletteResults"
+                         Background="Transparent"
+                         ItemsSource="{Binding Palette.Results}"
+                         SelectedItem="{Binding Palette.SelectedEntry}"
+                         AutomationProperties.Name="{loc:Str Palette.Results}"
+                         Tapped="OnPaletteResultTapped">
+                    <ListBox.Styles>
+                        <Style Selector="ListBoxItem">
+                            <Setter Property="Padding" Value="10,7" />
+                            <Setter Property="CornerRadius" Value="6" />
+                        </Style>
+                        <Style Selector="ListBoxItem" x:DataType="vm:PaletteEntry">
+                            <Setter Property="AutomationProperties.Name" Value="{Binding}" />
+                        </Style>
+                    </ListBox.Styles>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:PaletteEntry">
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                                <icons:SymbolIcon Symbol="{Binding Icon}" FontSize="14" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Grid.Column="2" Text="{Binding Detail}" Classes="card-subtitle" VerticalAlignment="Center" />
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+                <TextBlock Grid.Row="1"
+                           IsVisible="{Binding Palette.HasNoResults}"
+                           Text="{loc:Str Palette.NoResults}"
+                           Margin="0,24"
+                           HorizontalAlignment="Center"
+                           Foreground="{DynamicResource TwTextSecondaryBrush}" />
+            </Grid>
+        </Border>
+    </Panel>
+    </Panel>
 </Window>

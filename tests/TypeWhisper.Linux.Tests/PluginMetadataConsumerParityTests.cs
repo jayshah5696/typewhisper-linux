@@ -33,81 +33,22 @@ public sealed class PluginMetadataConsumerParityTests
             networkAccess,
             [PluginCategory.Tts]
         );
-        var settings = TestPluginManagerFactory.CreateSettings(AppSettings.Default);
         using var pluginManager = TestPluginManagerFactory.Create(
             loadedPlugins: [loaded]
         );
-        using var models = new ModelManagerService(pluginManager, settings.Object);
-        using var hotkey = new HotkeyService(
-            new BackendSelector(static () => new TestShortcutBackend())
-        );
-        using var audio = new AudioRecordingService(_ => { }, () => 0, () => { });
-        var textInsertion = new TextInsertionService(
-            new NoOpTextInsertionPlatform()
-        );
-        var dictionary = new Mock<IDictionaryService>();
-        var wizard = new WelcomeWizardViewModel(
-            models,
-            pluginManager,
-            hotkey,
-            audio,
-            CreateCommandsWithoutHostProbes(),
-            textInsertion,
-            [],
-            dictionary.Object,
-            settings.Object,
-            availableMics: []
-        );
 
-        try
-        {
-            var wizardRow = Assert.Single(wizard.ExtensionPlugins);
-            var settingsViewModel = new PluginsSectionViewModel(pluginManager);
-            var settingsGroup = Assert.Single(
-                settingsViewModel.EnabledGroups.Concat(settingsViewModel.DisabledGroups)
-            );
-            var settingsRow = Assert.Single(settingsGroup.Plugins);
-
-            Assert.Equal("Text-to-Speech", settingsGroup.Title);
-            Assert.Equal(networkAccess, loaded.Metadata.NetworkAccess);
-            Assert.Equal(networkAccess, wizardRow.NetworkAccess);
-            Assert.Equal(networkAccess, settingsRow.NetworkAccess);
-            Assert.Equal(expectedBadge, wizardRow.LocationBadge);
-            Assert.Equal(expectedBadge, settingsRow.LocationBadge);
-            Assert.Equal(expectedRanLocally, loaded.Metadata.RanLocally);
-            Assert.Equal(expectedRanLocally, wizardRow.RanLocally);
-            Assert.Equal(expectedRanLocally, settingsRow.RanLocally);
-        }
-        finally
-        {
-            wizard.Cleanup();
-        }
-    }
-
-    private static SystemCommandAvailabilityService CreateCommandsWithoutHostProbes()
-    {
-        var commands = (SystemCommandAvailabilityService)
-            RuntimeHelpers.GetUninitializedObject(
-                typeof(SystemCommandAvailabilityService)
-            );
-        commands.RaiseSnapshotChangedForTests(
-            new LinuxCapabilitySnapshot(
-                "Unknown",
-                false,
-                "none",
-                false,
-                false,
-                false,
-                false,
-                null,
-                false,
-                false,
-                false,
-                false,
-                false
-            )
+        var settingsViewModel = new PluginsSectionViewModel(pluginManager);
+        var settingsGroup = Assert.Single(
+            settingsViewModel.EnabledGroups.Concat(settingsViewModel.DisabledGroups)
         );
-        return commands;
+        var settingsRow = Assert.Single(settingsGroup.Plugins);
+
+        Assert.Equal("Text-to-Speech", settingsGroup.Title);
+        Assert.Equal(networkAccess, loaded.Metadata.NetworkAccess);
+        Assert.Equal(networkAccess, settingsRow.NetworkAccess);
+        Assert.Equal(expectedBadge, settingsRow.LocationBadge);
+        Assert.Equal(expectedRanLocally, loaded.Metadata.RanLocally);
+        Assert.Equal(expectedRanLocally, settingsRow.RanLocally);
     }
 
     private sealed class FakePlugin : ITypeWhisperPlugin
@@ -156,5 +97,6 @@ public sealed class PluginMetadataConsumerParityTests
             Task.FromResult(false);
 
         public Task<bool> SendEnterAsync() => Task.FromResult(false);
+        public Task<bool> SendUndoAsync() => Task.FromResult(false);
     }
 }

@@ -4,53 +4,14 @@
              xmlns:loc="using:TypeWhisper.Linux.Services.Localization"
              x:Class="TypeWhisper.Linux.Views.Sections.RecorderSection"
              x:DataType="vm:RecorderSectionViewModel">
-    <UserControl.Styles>
-        <Style Selector="Border.section-panel">
-            <Setter Property="Background" Value="{DynamicResource TwSurfaceBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource TwBorderSubtleBrush}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="14" />
-            <Setter Property="Margin" Value="0,0,0,18" />
-        </Style>
-        <Style Selector="Border.section-row">
-            <Setter Property="Padding" Value="18,14" />
-        </Style>
-        <Style Selector="TextBlock.page-title">
-            <Setter Property="FontSize" Value="16" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Margin" Value="0,0,0,6" />
-        </Style>
-        <Style Selector="TextBlock.page-subtitle">
-            <Setter Property="FontSize" Value="13" />
-            <Setter Property="Foreground" Value="{DynamicResource TwTextSecondaryBrush}" />
-            <Setter Property="TextWrapping" Value="Wrap" />
-        </Style>
-        <Style Selector="TextBlock.section-label">
-            <Setter Property="FontSize" Value="11" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Foreground" Value="{DynamicResource TwTextTertiaryBrush}" />
-            <Setter Property="Margin" Value="0,0,0,8" />
-        </Style>
-        <Style Selector="TextBlock.row-title">
-            <Setter Property="FontSize" Value="12.5" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-        </Style>
-        <Style Selector="TextBlock.row-hint">
-            <Setter Property="FontSize" Value="12" />
-            <Setter Property="Foreground" Value="{DynamicResource TwTextSecondaryBrush}" />
-            <Setter Property="TextWrapping" Value="Wrap" />
-            <Setter Property="Margin" Value="0,4,0,0" />
-        </Style>
-    </UserControl.Styles>
 
     <ScrollViewer VerticalScrollBarVisibility="Auto"
                   HorizontalScrollBarVisibility="Disabled">
-        <StackPanel MaxWidth="860"
-                    Margin="28"
+        <StackPanel
+                    Margin="28,10,28,28"
+                    MaxWidth="{DynamicResource TwPageMaxWidth}"
                     Spacing="0">
             <StackPanel Margin="0,0,0,18">
-                <TextBlock Text="{loc:Str Recorder.Title}"
-                           Classes="page-title" />
                 <TextBlock
                     Text="{loc:Str Recorder.Subtitle}"
                     Classes="page-subtitle" />
@@ -94,7 +55,7 @@
                         <Grid ColumnDefinitions="180,*"
                               ColumnSpacing="16">
                             <TextBlock Text="{Binding DurationText}"
-                                       FontSize="42"
+                                       FontSize="{DynamicResource TwFontDisplay}"
                                        FontWeight="SemiBold"
                                        VerticalAlignment="Center" />
                             <StackPanel Grid.Column="1"
@@ -112,8 +73,10 @@
             </Border>
 
             <TextBlock Text="{loc:Str Recorder.SavedRecordings}"
-                       Classes="section-label" />
+                       Classes="section-label"
+                       IsVisible="{Binding HasRecordings}" />
             <Border Classes="section-panel"
+                    IsVisible="{Binding HasRecordings}"
                     Margin="0">
                 <ItemsControl ItemsSource="{Binding Recordings}">
                     <ItemsControl.ItemTemplate>
@@ -131,7 +94,7 @@
                                                    MaxHeight="36"
                                                    Margin="0,4,0,0" />
                                         <TextBlock Text="{Binding CreatedAt, StringFormat='{}{0:yyyy-MM-dd HH:mm}'}"
-                                                   FontSize="10"
+                                                   FontSize="{DynamicResource TwFontCaption}"
                                                    Foreground="{DynamicResource TwTextSecondaryBrush}"
                                                    Margin="0,2,0,0" />
                                     </StackPanel>

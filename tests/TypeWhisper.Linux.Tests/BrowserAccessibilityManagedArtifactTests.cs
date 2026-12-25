@@ -342,7 +342,7 @@ public sealed class BrowserAccessibilityManagedArtifactTests : IDisposable
 
         Assert.True(removal.Success);
         Assert.Contains(
-            "Could not update user.js in Firefox profile(s): latin1.default.",
+            "Could not update user.js in these Firefox profiles: latin1.default.",
             removal.Message
         );
         Assert.Equal(["latin1.default"], removal.SkippedFirefoxProfiles);
@@ -575,7 +575,7 @@ public sealed class BrowserAccessibilityManagedArtifactTests : IDisposable
 
         Assert.True(result.Success);
         Assert.Empty(result.SkippedFirefoxProfiles);
-        Assert.Contains("Patched profile(s): qa.default.", result.Detail!, StringComparison.Ordinal);
+        Assert.Contains("Changed profiles: qa.default.", result.Detail!, StringComparison.Ordinal);
     }
 
     private string ConfigHome => Path.Join(_root, "config");

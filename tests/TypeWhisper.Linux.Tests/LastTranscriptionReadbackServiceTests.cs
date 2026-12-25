@@ -96,6 +96,29 @@ public sealed class LastTranscriptionReadbackServiceTests
     }
 
     [Fact]
+    public void Toggle_WhenNothingCanSpeak_SaysWhy()
+    {
+        var history = new Mock<IHistoryService>(MockBehavior.Strict);
+        history.SetupGet(service => service.Records).Returns([
+            new TranscriptionRecord { Id = "latest", RawText = "read this", FinalText = "read this", Timestamp = DateTime.UtcNow },
+        ]);
+        var settings = TestPluginManagerFactory.CreateSettings(new AppSettings());
+        using var speech = new SpeechFeedbackService(
+            settings.Object,
+            TestPluginManagerFactory.Create(),
+            new LinuxSystemTtsProvider(settings.Object, Mock.Of<IProcessRunner>(), (string?)null));
+        var sut = new LastTranscriptionReadbackService(history.Object, new RecentTranscriptionStore(), speech);
+        var feedback = new List<(string Message, bool IsError)>();
+        sut.FeedbackRequested += (message, isError) => feedback.Add((message, isError));
+
+        sut.Toggle();
+
+        Assert.True(SpinWait.SpinUntil(() => feedback.Count > 0, TimeSpan.FromSeconds(5)));
+        Assert.True(feedback[0].IsError);
+        Assert.Contains(Loc.Instance["Advanced.SpokenFeedbackUnavailable"], feedback[0].Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Toggle_WithEmptyHistory_RaisesFeedbackAndNoSpeech()
     {
         var history = new Mock<IHistoryService>(MockBehavior.Strict);

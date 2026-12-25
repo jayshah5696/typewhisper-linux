@@ -9,6 +9,7 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using Microsoft.Extensions.DependencyInjection;
 using TypeWhisper.Linux;
+using TypeWhisper.Linux.Services;
 using TypeWhisper.Linux.Services.Localization;
 using TypeWhisper.Linux.ViewModels;
 using Xunit;
@@ -77,6 +78,47 @@ public sealed class MainWindowRenderTests(UiSession ui)
             .Select(kind => Describe(findings, kind, language, outFile))
             .Where(message => message is not null));
         Assert.True(report.Length == 0, report);
+    }
+
+    /// <summary>German has the longest words, so it shows the first labels to clip.</summary>
+    [Theory]
+    [InlineData("en")]
+    [InlineData("de")]
+    public async Task EverySection_StaysReadableAtTheLargestTextSize(string language)
+    {
+        var findings = await ui.Session.Dispatch(() =>
+        {
+            Loc.Instance.CurrentLanguage = language;
+            InterfaceThemeService.ApplyTextSize(Application.Current!, 150);
+            var viewModel = ui.Services.GetRequiredService<MainWindowViewModel>();
+            var window = new MainWindow(viewModel) { Width = 1200, Height = 780 };
+            var found = new List<RenderedFinding>();
+            try
+            {
+                window.Show();
+                foreach (var item in viewModel.NavItems)
+                {
+                    viewModel.SelectedItem = item;
+                    Settle();
+                    var section = item.Content.GetType().Name.Replace("SectionViewModel", "", StringComparison.Ordinal);
+                    window.CaptureRenderedFrame()?.Save(
+                        Path.Join(UiEnvironment.SnapshotDir, $"Large-{section}-{language}.png"), PngBitmapEncoderOptions.Default);
+                    found.AddRange(UiInspector.Inspect(window, KnownKeys(), ForeignText(language))
+                        .Where(finding => finding.Kind == UiInspector.ClippedText)
+                        .Select(finding => new RenderedFinding(section, language, "dark", "150%", finding)));
+                }
+            }
+            finally
+            {
+                window.Close();
+                InterfaceThemeService.ApplyTextSize(Application.Current!, 100);
+                Loc.Instance.CurrentLanguage = "en";
+            }
+
+            return found;
+        }, CancellationToken.None);
+
+        Assert.True(findings.Count == 0, string.Join('\n', findings.Distinct()));
     }
 
     private List<RenderedFinding> RenderAll(string language)

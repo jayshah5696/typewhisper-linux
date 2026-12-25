@@ -10,29 +10,28 @@ using TypeWhisper.Linux.Services;
 using TypeWhisper.Linux.Services.Localization;
 using TypeWhisper.Linux.Services.Plugins;
 using TypeWhisper.Linux.Services.Setup;
-using TypeWhisper.Linux.ViewModels.Sections;
 using TypeWhisper.PluginSDK;
+using TypeWhisper.PluginSDK.Models;
 
 namespace TypeWhisper.Linux.ViewModels;
 
 /// <summary>
-///     Onboarding wizard. Steps:
-///     1. Pick a transcription model (with recommended default).
-///     2. Show available extension plugins and their enable state.
-///     3. Confirm hotkey + microphone.
-///     4. Setup checklist — a machine-driven list of <see cref="ISetupTask" />s
-///     (clipboard, automatic paste, global-hotkey registration, active-window
-///     detection, …). Each task self-gates on the detected desktop/session,
-///     so the same wizard fully configures GNOME/Wayland, KDE, Hyprland, etc.
-///     without hard-coding any one of them. Required tasks gate Finish.
-///     5. First-dictation check.
-///     6. Done — sets HasCompletedOnboarding.
+///     First-run guide. Steps:
+///     1. First dictation: one model is already chosen; the user downloads it and speaks a phrase.
+///     2. The shortcut.
+///     3. System checks: a machine-driven list of <see cref="ISetupTask" />s (clipboard, automatic
+///     paste, global shortcut, …) with one "Fix everything" button. Required tasks gate Finish.
+///     4. Done: writing focus, then sets HasCompletedOnboarding.
 /// </summary>
 // MVVM Toolkit [ObservableProperty] generates the On<Property>Changed(value) partial hooks; the
 // value parameter is part of the generated signature and cannot be dropped even when ignored here.
 // ReSharper disable UnusedParameterInPartialMethod
 public partial class WelcomeWizardViewModel : ObservableObject
 {
+    internal const int DictationStep = 0;
+    internal const int ShortcutStep = 1;
+    internal const int SetupStep = 2;
+    internal const int DoneStep = 3;
     private const string PasteSmokeExpectedText = "typewhisper paste test";
     private readonly AudioRecordingService _audio;
     private readonly IReadOnlyList<AudioInputDevice>? _availableMics;
@@ -48,6 +47,7 @@ public partial class WelcomeWizardViewModel : ObservableObject
     private readonly ISettingsService _settings;
     private readonly IReadOnlyList<ISetupTask> _setupTasks;
     private readonly TextInsertionService _textInsertion;
+    private readonly Func<IReadOnlyList<string>, CancellationToken, Task<SetupActionOutcome>>? _installPackages;
     private int _cleanedUp;
     private AudioRecordingService.AudioCaptureSession? _firstDictationCaptureSession;
 
@@ -55,7 +55,7 @@ public partial class WelcomeWizardViewModel : ObservableObject
     private string _cudaBenchmarkStatus = Loc.Instance["Wizard.CudaBenchmarkIdle"];
 
     [ObservableProperty]
-    private string _firstDictationStatus = Loc.Instance["Wizard.FirstDictationIdle"];
+    private string _firstDictationStatus = "";
 
     [ObservableProperty]
     private string _firstDictationText = "";
@@ -126,7 +126,8 @@ public partial class WelcomeWizardViewModel : ObservableObject
         TextInsertionService textInsertion,
         IEnumerable<ISetupTask> setupTasks,
         IDictionaryService dictionary,
-        ISettingsService settings
+        ISettingsService settings,
+        PackageInstaller packages
     )
         : this(
             models,
@@ -138,7 +139,13 @@ public partial class WelcomeWizardViewModel : ObservableObject
             setupTasks,
             dictionary,
             settings,
-            availableMics: null
+            availableMics: null,
+            installPackages: async (names, ct) =>
+            {
+                var outcome = await packages.InstallAsync(names, ct).ConfigureAwait(false);
+                commands.RefreshSnapshot();
+                return outcome;
+            }
         )
     {
     }
@@ -153,7 +160,8 @@ public partial class WelcomeWizardViewModel : ObservableObject
         IEnumerable<ISetupTask> setupTasks,
         IDictionaryService dictionary,
         ISettingsService settings,
-        IReadOnlyList<AudioInputDevice>? availableMics
+        IReadOnlyList<AudioInputDevice>? availableMics,
+        Func<IReadOnlyList<string>, CancellationToken, Task<SetupActionOutcome>>? installPackages = null
     )
     {
         _lifetimeCts = new CancellationTokenSource();
@@ -168,6 +176,7 @@ public partial class WelcomeWizardViewModel : ObservableObject
         _setupTasks = setupTasks.Where(t => t.AppliesToThisMachine()).ToArray();
         _dictionary = dictionary;
         _settings = settings;
+        _installPackages = installPackages;
 
         _pluginStateChangedHandler = (_, _) =>
             Dispatcher.UIThread.Post(() =>
@@ -191,7 +200,6 @@ public partial class WelcomeWizardViewModel : ObservableObject
 
         LoadIndustryPresets();
         LoadModels();
-        LoadExtensions();
         LoadMics();
         RefreshStepDots();
 
@@ -199,13 +207,12 @@ public partial class WelcomeWizardViewModel : ObservableObject
     }
 
     public ObservableCollection<WizardModelRow> AvailableModels { get; } = [];
-    public ObservableCollection<PluginRow> ExtensionPlugins { get; } = [];
     public ObservableCollection<SetupTaskRow> SetupItems { get; } = [];
     public ObservableCollection<WelcomeStepDot> StepDots { get; } = [];
     public ObservableCollection<AudioInputDevice> Mics { get; } = [];
     public ObservableCollection<IndustryPreset> IndustryPresets { get; } = [];
 
-    private static int StepCount => 6;
+    private static int StepCount => DoneStep + 1;
     public bool IsFirstStep => StepIndex == 0;
     public bool IsLastStep => StepIndex == StepCount - 1;
     public string NextLabel => IsLastStep ? Loc.Instance["Common.Finish"] : Loc.Instance["Common.Next"];
@@ -219,6 +226,28 @@ public partial class WelcomeWizardViewModel : ObservableObject
     public bool CanAdvance => !IsLastStep || AllRequiredReady;
     public string MicTestButtonText =>
         IsMicTestRunning ? Loc.Instance["Wizard.StopMicTest"] : Loc.Instance["Wizard.StartMicTest"];
+
+    // The model that this guide loaded, so the next press of the button can record.
+    private string? _readyModelId;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanChooseModel))]
+    private bool _isPreparingModel;
+
+    /// <summary>The app picked the model, not the user now or in an earlier setup.</summary>
+    public bool IsSuggestedModel => SelectedModel is not null && _userSelectedModelId is null
+        && string.IsNullOrEmpty(_settings.Current.SelectedModelId);
+
+    public bool IsModelReady => SelectedModel is { } model && model.ModelId == _readyModelId;
+    public bool CanChooseModel => !IsPreparingModel && !IsFirstDictationRecording;
+
+    public string TryButtonText => IsModelReady || IsFirstDictationRecording
+        ? FirstDictationButtonText
+        : Loc.Instance[SelectedModel is { IsDownloaded: false } ? "Wizard.DownloadAndTry" : "Wizard.PrepareAndTry"];
+
+    /// <summary>Each step has one highlighted button: in step one, that is the trial until it worked.</summary>
+    public bool TryIsPrimary => FirstDictationText.Length == 0;
+    public bool NextIsPrimary => StepIndex != DictationStep || !TryIsPrimary;
 
     public string FirstDictationButtonText =>
         IsFirstDictationRecording
@@ -346,6 +375,12 @@ public partial class WelcomeWizardViewModel : ObservableObject
             _lifetimeCts.Dispose();
         }
 
+        StopListening();
+    }
+
+    // Lets go of the microphone and drops what it heard, when the guide closes or moves on.
+    private void StopListening()
+    {
         if (IsMicTestRunning)
         {
             _audio.StopPreview();
@@ -416,11 +451,15 @@ public partial class WelcomeWizardViewModel : ObservableObject
                 AvailableModels.Add(
                     new WizardModelRow(
                         modelId,
-                        $"{engine.ProviderDisplayName} — {model.DisplayName}",
+                        $"{engine.ProviderDisplayName} · {model.DisplayName}",
                         model.SizeDescription ?? "",
                         downloaded,
                         model.IsRecommended
                     )
+                    {
+                        ModelName = model.DisplayName,
+                        Detail = DescribeModel(engine, model),
+                    }
                 );
                 if (engine.SupportsModelDownload)
                     localModelIds.Add(modelId);
@@ -428,6 +467,21 @@ public partial class WelcomeWizardViewModel : ObservableObject
         }
 
         SetModelAutomatically(ChooseDefaultModel(AvailableModels, localModelIds, previousSelectedId, Loc.Instance.CurrentLanguage));
+    }
+
+    // What a new user can judge: where it runs, how big it is, how many languages it knows.
+    private static string DescribeModel(ITranscriptionEngineRole engine, PluginModelInfo model)
+    {
+        var languages = model.LanguageCount > 0 ? model.LanguageCount : model.Languages?.Count ?? 0;
+        string?[] facts =
+        [
+            engine.SupportsModelDownload
+                ? Loc.Instance["Wizard.RunsLocally"]
+                : Loc.Instance.GetString("Wizard.RunsOnline", engine.ProviderDisplayName),
+            model.SizeDescription,
+            languages > 1 ? Loc.Instance.GetString("Wizard.LanguageCount", languages) : null,
+        ];
+        return string.Join(" · ", facts.Where(fact => !string.IsNullOrWhiteSpace(fact)));
     }
 
     private void SetModelAutomatically(WizardModelRow? model)
@@ -452,6 +506,8 @@ public partial class WelcomeWizardViewModel : ObservableObject
         "lt", "lv", "mt", "nl", "pl", "pt", "ro", "ru", "sk", "sl", "sv", "uk",
     };
 
+    internal static bool DefaultModelFits(string language) => s_defaultLocalModelLanguages.Contains(language);
+
     // Explicit, because engines arrive in undefined plugin-folder order and cloud plugins mark recommended models too.
     internal static WizardModelRow? ChooseDefaultModel(
         IReadOnlyList<WizardModelRow> models,
@@ -460,7 +516,7 @@ public partial class WelcomeWizardViewModel : ObservableObject
         string interfaceLanguage
     )
     {
-        var ultraFits = s_defaultLocalModelLanguages.Contains(interfaceLanguage);
+        var ultraFits = DefaultModelFits(interfaceLanguage);
         return models.FirstOrDefault(m => m.ModelId == previousSelectedId)
             ?? (ultraFits ? models.FirstOrDefault(m => m.ModelId == DefaultLocalModelId) : null)
             ?? models.FirstOrDefault(m => m.IsRecommended && localModelIds.Contains(m.ModelId) && Fits(m))
@@ -469,26 +525,6 @@ public partial class WelcomeWizardViewModel : ObservableObject
             ?? (models.Count > 0 ? models[0] : null);
 
         bool Fits(WizardModelRow model) => ultraFits || model.ModelId != DefaultLocalModelId;
-    }
-
-    private void LoadExtensions()
-    {
-        ExtensionPlugins.Clear();
-        foreach (var p in _pluginManager.AllPlugins)
-        {
-            ExtensionPlugins.Add(
-                new PluginRow(
-                    null,
-                    p.Manifest.Id,
-                    p.Manifest.Name,
-                    p.Manifest.Version,
-                    p.Manifest.Description ?? "",
-                    p.Metadata,
-                    false,
-                    _pluginManager.IsEnabled(p.Manifest.Id)
-                )
-            );
-        }
     }
 
     private void LoadMics()
@@ -510,15 +546,6 @@ public partial class WelcomeWizardViewModel : ObservableObject
         if (IsAbandoned)
         {
             return;
-        }
-
-        foreach (var existing in ExtensionPlugins)
-        {
-            var isEnabled = _pluginManager.IsEnabled(existing.Id);
-            if (isEnabled != existing.IsEnabled)
-            {
-                existing.IsEnabled = isEnabled;
-            }
         }
 
         LoadModels();
@@ -600,6 +627,7 @@ public partial class WelcomeWizardViewModel : ObservableObject
         if (!_isSettingModelAutomatically && value is not null)
             _userSelectedModelId = value.ModelId;
         UpdateDownloadProgress();
+        NotifyModelReady();
     }
 
     partial void OnStepIndexChanged(int value)
@@ -614,11 +642,21 @@ public partial class WelcomeWizardViewModel : ObservableObject
         OnPropertyChanged(nameof(NextLabel));
         OnPropertyChanged(nameof(StepText));
         OnPropertyChanged(nameof(CanAdvance));
+        OnPropertyChanged(nameof(NextIsPrimary));
         RefreshStepDots();
 
-        // Re-evaluate the checklist on steps 3 and 5 so the Finish gate stays current
-        // (the user may have fixed things between steps).
-        if (value is 3 or 5)
+        if (value != DictationStep)
+        {
+            if (IsFirstDictationRecording)
+            {
+                FirstDictationStatus = "";
+            }
+
+            StopListening();
+        }
+
+        // The user may have fixed things between steps, so the Finish gate must be current.
+        if (value is SetupStep or DoneStep)
         {
             _ = RefreshSetupAsync();
         }
@@ -629,8 +667,16 @@ public partial class WelcomeWizardViewModel : ObservableObject
         OnPropertyChanged(nameof(MicTestButtonText));
     }
 
+    partial void OnFirstDictationTextChanged(string value)
+    {
+        OnPropertyChanged(nameof(TryIsPrimary));
+        OnPropertyChanged(nameof(NextIsPrimary));
+    }
+
     partial void OnIsFirstDictationRecordingChanged(bool value)
     {
+        OnPropertyChanged(nameof(TryButtonText));
+        OnPropertyChanged(nameof(CanChooseModel));
         OnPropertyChanged(nameof(FirstDictationButtonText));
     }
 
@@ -638,6 +684,8 @@ public partial class WelcomeWizardViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(CudaBenchmarkButtonEnabled));
     }
+
+    public HotkeyService Hotkeys => _hotkey;
 
     partial void OnHotkeyTextChanged(string value)
     {
@@ -666,62 +714,27 @@ public partial class WelcomeWizardViewModel : ObservableObject
             return;
         }
 
-        // Step 0: pick model — download/load before advancing
-        if (StepIndex == 0)
+        if (StepIndex == DictationStep)
         {
-            if (SelectedModel is not { } row)
-            {
-                ModelStatus = Loc.Instance["Wizard.NoModelsAvailable"];
-                return;
-            }
-
-            // Advancing commits the pick, so a catalog refresh during the load keeps it shown.
-            _userSelectedModelId = row.ModelId;
-            var needsDownload = !_models.IsDownloaded(row.ModelId);
-            ModelStatus = needsDownload
-                ? Loc.Instance.GetString("Wizard.Downloading", row.DisplayName)
-                : Loc.Instance.GetString("Wizard.Loading", row.DisplayName);
-
-            // Show the progress bar immediately for a real download so it's
-            // visible from 0% — the status-change handler then drives it live.
-            if (needsDownload)
-            {
-                ModelDownloadProgress = 0;
-                IsModelDownloading = true;
-            }
-
-            try
-            {
-                await _models.DownloadAndLoadModelAsync(row.ModelId, _lifetimeToken);
-                if (IsAbandoned)
-                {
-                    return;
-                }
-
-                _settings.Update(current => current with { SelectedModelId = row.ModelId });
-                ModelStatus = Loc.Instance.GetString("Wizard.ModelReady", row.DisplayName);
-                IsModelDownloading = false;
-                RefreshModelState();
-            }
-            catch (OperationCanceledException) when (_lifetimeToken.IsCancellationRequested)
+            if (!IsModelReady && !await PrepareModelAsync())
             {
                 return;
             }
-            catch (Exception ex)
-            {
-                if (IsAbandoned)
-                {
-                    return;
-                }
 
-                IsModelDownloading = false;
-                ModelStatus = Loc.Instance.GetString("Wizard.ModelFailed", ex.Message);
-                return;
+            if (SelectedMic is { } mic)
+            {
+                _audio.SelectedDeviceIndex = mic.Index;
+                _settings.Update(current =>
+                    current with
+                    {
+                        SelectedMicrophoneDevice = mic.Index,
+                        SelectedMicrophoneDeviceId = mic.PersistentId,
+                    }
+                );
             }
         }
 
-        // Step 2: save hotkey + mic
-        if (StepIndex == 2)
+        if (StepIndex == ShortcutStep)
         {
             if (!_hotkey.TrySetHotkeyFromString(HotkeyText))
             {
@@ -739,18 +752,6 @@ public partial class WelcomeWizardViewModel : ObservableObject
             _settings.Update(current => current with { ToggleHotkey = _hotkey.CurrentHotkeyString });
             HotkeyText = _hotkey.CurrentHotkeyString;
             HotkeyStatus = Loc.Instance.GetString("Wizard.HotkeySet", _hotkey.CurrentHotkeyString);
-
-            if (SelectedMic is not null)
-            {
-                _audio.SelectedDeviceIndex = SelectedMic.Index;
-                _settings.Update(current =>
-                    current with
-                    {
-                        SelectedMicrophoneDevice = SelectedMic.Index,
-                        SelectedMicrophoneDeviceId = SelectedMic.PersistentId,
-                    }
-                );
-            }
         }
 
         if (IsLastStep)
@@ -768,6 +769,94 @@ public partial class WelcomeWizardViewModel : ObservableObject
         }
 
         StepIndex++;
+    }
+
+    /// <summary>Downloads and loads the chosen model. False means it is not ready and the reason is shown.</summary>
+    private async Task<bool> PrepareModelAsync()
+    {
+        if (SelectedModel is not { } row)
+        {
+            ModelStatus = Loc.Instance["Wizard.NoModelsAvailable"];
+            return false;
+        }
+
+        // Starting the download commits the pick, so a catalog refresh during the load keeps it shown.
+        _userSelectedModelId = row.ModelId;
+        var needsDownload = !_models.IsDownloaded(row.ModelId);
+        ModelStatus = Loc.Instance.GetString(needsDownload ? "Wizard.Downloading" : "Wizard.Loading", row.ModelName);
+
+        // Show the bar at 0% at once; the status-change handler then drives it.
+        if (needsDownload)
+        {
+            ModelDownloadProgress = 0;
+            IsModelDownloading = true;
+        }
+
+        IsPreparingModel = true;
+        try
+        {
+            await _models.DownloadAndLoadModelAsync(row.ModelId, _lifetimeToken);
+            if (IsAbandoned)
+            {
+                return false;
+            }
+
+            _settings.Update(current => current with { SelectedModelId = row.ModelId });
+            _readyModelId = row.ModelId;
+            ModelStatus = Loc.Instance.GetString("Wizard.ModelReady", row.ModelName);
+            IsModelDownloading = false;
+            RefreshModelState();
+            return true;
+        }
+        catch (OperationCanceledException) when (_lifetimeToken.IsCancellationRequested)
+        {
+            return false;
+        }
+        catch (Exception ex)
+        {
+            if (!IsAbandoned)
+            {
+                IsModelDownloading = false;
+                ModelStatus = Loc.Instance.GetString("Wizard.ModelFailed", ex.Message);
+            }
+
+            return false;
+        }
+        finally
+        {
+            if (!IsAbandoned)
+            {
+                IsPreparingModel = false;
+                NotifyModelReady();
+            }
+        }
+    }
+
+    /// <summary>The one button of step one: get the model, then record, then stop and show the text.</summary>
+    [RelayCommand]
+    private async Task TryDictationAsync()
+    {
+        if (IsAbandoned)
+        {
+            return;
+        }
+
+        if (IsModelReady || IsFirstDictationRecording)
+        {
+            await ToggleFirstDictationAsync();
+        }
+        else
+        {
+            await PrepareModelAsync();
+        }
+    }
+
+    private void NotifyModelReady()
+    {
+        OnPropertyChanged(nameof(IsSuggestedModel));
+        OnPropertyChanged(nameof(IsModelReady));
+        OnPropertyChanged(nameof(TryButtonText));
+        OnPropertyChanged(nameof(CanChooseModel));
     }
 
     [RelayCommand]
@@ -797,24 +886,6 @@ public partial class WelcomeWizardViewModel : ObservableObject
                 ),
             }
         );
-    }
-
-    [RelayCommand]
-    private async Task TogglePluginEnabledAsync(PluginRow row)
-    {
-        if (IsAbandoned)
-        {
-            return;
-        }
-
-        if (row.IsEnabled)
-        {
-            await _pluginManager.DisablePluginAsync(row.Id);
-        }
-        else
-        {
-            await _pluginManager.EnablePluginAsync(row.Id);
-        }
     }
 
     /// <summary>
@@ -892,7 +963,7 @@ public partial class WelcomeWizardViewModel : ObservableObject
         var hotkeyRow = SetupItems.FirstOrDefault(r => r.Id == "global-hotkey");
         ShowReloginNotice =
             hotkeyRow is not null
-            && hotkeyRow.Summary.Contains("log out", StringComparison.OrdinalIgnoreCase);
+            && hotkeyRow.Summary == Loc.Instance["Setup.GlobalHotkeyAddedRelogin"];
 
         var outstanding = SetupItems.Where(r => r is { IsRequired: true, IsSatisfied: false }).ToList();
         SetupSummary = SetupItems.All(r => r.IsSatisfied)
@@ -901,14 +972,63 @@ public partial class WelcomeWizardViewModel : ObservableObject
                 ? Loc.Instance["Wizard.SetupRequiredReady"]
                 : Loc.Instance.GetString(
                     "Wizard.SetupOutstanding",
-                    outstanding.Count,
                     string.Join(", ", outstanding.Select(r => r.Title))
                 );
 
+        OnPropertyChanged(nameof(CanFixAll));
         OnPropertyChanged(nameof(AllRequiredReady));
         OnPropertyChanged(nameof(CanAdvance));
         OnPropertyChanged(nameof(CanRunCudaBenchmark));
         OnPropertyChanged(nameof(CudaBenchmarkButtonEnabled));
+    }
+
+    private IEnumerable<SetupTaskRow> FixableRows =>
+        SetupItems.Where(row => row is { IsSatisfied: false, CanRunAction: true }).OrderByDescending(row => row.IsRequired);
+
+    public bool CanFixAll => FixableRows.Any();
+
+    /// <summary>
+    ///     Fixes every open item: first all missing packages with one password prompt, then what each
+    ///     item still needs. A closed password prompt ends the run, so the user is not asked again.
+    /// </summary>
+    [RelayCommand]
+    private async Task FixAllSetupAsync()
+    {
+        if (IsAbandoned)
+        {
+            return;
+        }
+
+        var missing = FixableRows
+            .Select(row => (Row: row, Package: row.Source.MissingPackage))
+            .Where(item => item.Package is not null)
+            .ToList();
+        if (missing.Count > 0 && _installPackages is not null)
+        {
+            string[] packages = [.. missing.Select(item => item.Package!).Distinct(StringComparer.Ordinal)];
+            var installed = await RunOnRowsAsync(
+                [.. missing.Select(item => item.Row)],
+                ct => _installPackages(packages, ct)
+            );
+            if (installed is not { Success: true })
+            {
+                return;
+            }
+        }
+
+        foreach (var row in FixableRows.ToList())
+        {
+            // An earlier fix can satisfy a later item.
+            if (row.IsSatisfied)
+            {
+                continue;
+            }
+
+            if (await RunOnRowsAsync([row], row.Source.RunActionAsync) is null or { Cancelled: true })
+            {
+                return;
+            }
+        }
     }
 
     [RelayCommand]
@@ -919,27 +1039,37 @@ public partial class WelcomeWizardViewModel : ObservableObject
             return;
         }
 
-        row.BeginAction();
+        await RunOnRowsAsync([row], row.Source.RunActionAsync);
+    }
+
+    /// <summary>Runs one fix, shows its outcome on the rows it belongs to, and checks everything again.</summary>
+    /// <returns>The outcome, or null when the guide closed meanwhile.</returns>
+    private async Task<SetupActionOutcome?> RunOnRowsAsync(
+        IReadOnlyList<SetupTaskRow> rows,
+        Func<CancellationToken, Task<SetupActionOutcome>> action
+    )
+    {
+        foreach (var row in rows)
+        {
+            row.BeginAction();
+        }
+
         RefreshSetupGating();
 
         SetupActionOutcome outcome;
         try
         {
-            outcome = await Task.Run(
-                    () => row.Source.RunActionAsync(_lifetimeToken),
-                    _lifetimeToken
-                )
-                .ConfigureAwait(true);
+            outcome = await Task.Run(() => action(_lifetimeToken), _lifetimeToken).ConfigureAwait(true);
         }
         catch (OperationCanceledException) when (_lifetimeToken.IsCancellationRequested)
         {
-            return;
+            return null;
         }
         catch (Exception ex)
         {
             if (IsAbandoned)
             {
-                return;
+                return null;
             }
 
             outcome = new SetupActionOutcome(
@@ -950,13 +1080,17 @@ public partial class WelcomeWizardViewModel : ObservableObject
 
         if (IsAbandoned)
         {
-            return;
+            return null;
         }
 
-        row.EndAction(outcome);
+        foreach (var row in rows)
+        {
+            row.EndAction(outcome);
+        }
 
-        // Re-evaluate all tasks: one install can satisfy several (e.g. a shared package).
+        // One fix can satisfy several items, for example a shared package.
         await RefreshSetupAsync().ConfigureAwait(true);
+        return outcome;
     }
 
     [RelayCommand]
@@ -1287,6 +1421,9 @@ public sealed record WizardModelRow(
     bool IsRecommended
 )
 {
+    public string ModelName { get; init; } = DisplayName;
+    public string Detail { get; init; } = SizeDescription;
+
     // A collapsed ComboBox announces its selected item through ToString().
     public override string ToString() => DisplayName;
 }

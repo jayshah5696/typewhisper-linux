@@ -142,7 +142,7 @@ public sealed class PluginsSectionViewModelTests : IDisposable
     }
 
     [Fact]
-    public void LanguageChange_RebuildsCardsAndSummaryInTheNewLanguage()
+    public void LanguageChange_RebuildsCardsAndTabLabelsInTheNewLanguage()
     {
         var originalLanguage = Loc.Instance.CurrentLanguage;
         try
@@ -157,13 +157,13 @@ public sealed class PluginsSectionViewModelTests : IDisposable
             );
             var vm = new PluginsSectionViewModel(
                 manager, null, TimeSpan.FromSeconds(5), postToUi: action => action());
-            var summary = vm.HeaderSummary;
+            var summary = vm.EnabledTabLabel;
             Assert.Equal("Says hello", Row(vm).Description);
 
             Loc.Instance.CurrentLanguage = "de";
 
             Assert.Equal("Sagt hallo", Row(vm).Description);
-            Assert.NotEqual(summary, vm.HeaderSummary);
+            Assert.NotEqual(summary, vm.EnabledTabLabel);
         }
         finally
         {

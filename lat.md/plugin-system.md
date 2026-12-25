@@ -157,6 +157,8 @@ Auto may retry a failed stream start on CPU before audio is sent. A feed or fina
 
 [[src/TypeWhisper.Linux/ViewModels/Sections/DictationSectionViewModel.LocalModels.cs|The local model browser]] filters embedded catalogs without selecting a recognition language, saving settings, or probing native libraries.
 
+Models that know the interface language come first, led by the one marked as best for the user, which is the same choice the setup guide makes.
+
 Search matches model names, provider labels, and provider-qualified identities across the full catalog. Language filters require every checked language; undeclared languages do not match. Live-preview filtering requires known per-model support. Selected and busy cards remain visible even when they do not match. Filtering changes card visibility rather than replacing selector items. Interface-language changes defer filter-option replacement and preserve filters and operation progress.
 
 [[src/TypeWhisper.Linux/ViewModels/Sections/LocalModelCard.cs|Model cards]] distinguish download size from memory requirements. They display known capabilities, publisher license terms, and reference results with their dataset, language, metric, conditions, and source. Unknown metadata remains unknown. Availability restrictions disable download and use, but downloaded files can still be removed. GPU compatibility is not inferred from catalog presence.

@@ -2,26 +2,14 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:TypeWhisper.Linux.ViewModels.Sections"
              xmlns:loc="using:TypeWhisper.Linux.Services.Localization"
+             xmlns:controls="using:TypeWhisper.Linux.Controls"
              x:Class="TypeWhisper.Linux.Views.Sections.AppearanceSection"
              x:DataType="vm:AppearanceSectionViewModel">
-    <UserControl.Styles>
-        <Style Selector="Border.panel">
-            <Setter Property="Background" Value="{DynamicResource TwSurfaceBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource TwBorderSubtleBrush}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="14" />
-        </Style>
-        <Style Selector="TextBlock.section-title">
-            <Setter Property="FontSize" Value="14.5" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Margin" Value="0,4,0,10" />
-        </Style>
-    </UserControl.Styles>
 
     <ScrollViewer VerticalScrollBarVisibility="Auto"
                   HorizontalScrollBarVisibility="Disabled">
-        <StackPanel Margin="28"
-                    MaxWidth="980"
+        <StackPanel Margin="28,10,28,28"
+                    MaxWidth="{DynamicResource TwPageMaxWidth}"
                     Spacing="18">
             <TextBlock Text="{loc:Str Appearance.Theme}"
                        Classes="section-title" />
@@ -34,7 +22,7 @@
                         <TextBlock Text="{loc:Str Appearance.Theme}"
                                    FontWeight="SemiBold" />
                         <TextBlock Text="{loc:Str Appearance.ThemeHint}"
-                                   FontSize="12"
+                                   FontSize="{DynamicResource TwFontCaption}"
                                    TextWrapping="Wrap"
                                    Foreground="{DynamicResource TwTextSecondaryBrush}" />
                     </StackPanel>
@@ -47,6 +35,25 @@
                         <ComboBox.ItemTemplate>
                             <DataTemplate x:DataType="vm:InterfaceThemeOption">
                                 <TextBlock Text="{Binding DisplayName}" />
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                </Grid>
+            </Border>
+            <Border Classes="panel"
+                    Padding="18,14">
+                <Grid ColumnDefinitions="*,320"
+                      ColumnSpacing="16">
+                    <TextBlock Text="{loc:Str Appearance.TextSize}"
+                               Classes="row-label" />
+                    <ComboBox Grid.Column="1"
+                              HorizontalAlignment="Stretch"
+                              AutomationProperties.Name="{loc:Str Appearance.TextSize}"
+                              ItemsSource="{Binding TextSizes}"
+                              SelectedItem="{Binding SelectedTextSize}">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="x:Int32">
+                                <TextBlock Text="{Binding StringFormat='{}{0} %'}" />
                             </DataTemplate>
                         </ComboBox.ItemTemplate>
                     </ComboBox>
@@ -84,10 +91,10 @@
                                             Spacing="3">
                                     <TextBlock Text="{loc:Str Appearance.NotificationRecordingTitle}"
                                                FontWeight="SemiBold"
-                                               FontSize="13.5" />
+                                               FontSize="{DynamicResource TwFontBody}" />
                                     <TextBlock Text="{Binding NotificationBodyPreview}"
                                                Foreground="{DynamicResource TwTextMutedBrush}"
-                                               FontSize="12"
+                                               FontSize="{DynamicResource TwFontCaption}"
                                                TextWrapping="Wrap" />
                                 </StackPanel>
                             </Grid>
@@ -106,7 +113,7 @@
                         <TextBlock Text="{loc:Str Appearance.ShowFloatingControl}"
                                    FontWeight="SemiBold" />
                         <TextBlock Text="{loc:Str Appearance.FloatingControlHint}"
-                                   TextWrapping="Wrap" FontSize="12"
+                                   TextWrapping="Wrap" FontSize="{DynamicResource TwFontCaption}"
                                    Foreground="{DynamicResource TwTextSecondaryBrush}" />
                     </StackPanel>
                     <ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
@@ -118,7 +125,7 @@
                        Classes="section-title" />
 
             <Border Classes="panel">
-                <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
+                <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto">
                     <Border Padding="18,14">
                         <Grid ColumnDefinitions="*,320"
                               ColumnSpacing="16">
@@ -139,21 +146,28 @@
                         </Grid>
                     </Border>
 
-                    <Border Grid.Row="1" Height="1" IsVisible="{Binding !ShowFloatingControl}" Background="{DynamicResource TwFillStrongBrush}" />
+                    <Border Grid.Row="1" Height="1" Background="{DynamicResource TwFillStrongBrush}" />
 
-                    <Border Grid.Row="2" Padding="18,14" IsVisible="{Binding !ShowFloatingControl}">
+                    <Border Grid.Row="2" Padding="18,14">
                         <Grid ColumnDefinitions="*,320"
                               ColumnSpacing="16">
-                            <TextBlock Text="{loc:Str Appearance.LeftContent}"
-                                       FontWeight="SemiBold"
-                                       VerticalAlignment="Center" />
+                            <StackPanel VerticalAlignment="Center"
+                                        Spacing="2">
+                                <TextBlock Text="{loc:Str Appearance.OverlaySize}"
+                                           FontWeight="SemiBold" />
+                                <TextBlock Text="{loc:Str Appearance.OverlaySizeHint}"
+                                           Foreground="{DynamicResource TwTextMutedBrush}"
+                                           FontSize="{DynamicResource TwFontCaption}"
+                                           TextWrapping="Wrap" />
+                            </StackPanel>
                             <ComboBox Grid.Column="1"
-                                      AutomationProperties.Name="{loc:Str Appearance.LeftContent}"
+                                      AutomationProperties.Name="{loc:Str Appearance.OverlaySize}"
                                       HorizontalAlignment="Stretch"
-                                      ItemsSource="{Binding OverlayWidgets}"
-                                      SelectedItem="{Binding SelectedLeftWidget}">
+                                      VerticalAlignment="Center"
+                                      ItemsSource="{Binding OverlaySizes}"
+                                      SelectedItem="{Binding SelectedOverlaySize}">
                                 <ComboBox.ItemTemplate>
-                                    <DataTemplate x:DataType="vm:OverlayWidgetOption">
+                                    <DataTemplate x:DataType="vm:OverlaySizeOption">
                                         <TextBlock Text="{Binding DisplayName}" />
                                     </DataTemplate>
                                 </ComboBox.ItemTemplate>
@@ -161,31 +175,9 @@
                         </Grid>
                     </Border>
 
-                    <Border Grid.Row="3" Height="1" IsVisible="{Binding !ShowFloatingControl}" Background="{DynamicResource TwFillStrongBrush}" />
+                    <Border Grid.Row="3" Height="1" Background="{DynamicResource TwFillStrongBrush}" />
 
-                    <Border Grid.Row="4" Padding="18,14" IsVisible="{Binding !ShowFloatingControl}">
-                        <Grid ColumnDefinitions="*,320"
-                              ColumnSpacing="16">
-                            <TextBlock Text="{loc:Str Appearance.RightContent}"
-                                       FontWeight="SemiBold"
-                                       VerticalAlignment="Center" />
-                            <ComboBox Grid.Column="1"
-                                      AutomationProperties.Name="{loc:Str Appearance.RightContent}"
-                                      HorizontalAlignment="Stretch"
-                                      ItemsSource="{Binding OverlayWidgets}"
-                                      SelectedItem="{Binding SelectedRightWidget}">
-                                <ComboBox.ItemTemplate>
-                                    <DataTemplate x:DataType="vm:OverlayWidgetOption">
-                                        <TextBlock Text="{Binding DisplayName}" />
-                                    </DataTemplate>
-                                </ComboBox.ItemTemplate>
-                            </ComboBox>
-                        </Grid>
-                    </Border>
-
-                    <Border Grid.Row="5" Height="1" Background="{DynamicResource TwFillStrongBrush}" />
-
-                    <Border Grid.Row="6" Padding="18,14">
+                    <Border Grid.Row="4" Padding="18,14">
                         <Grid ColumnDefinitions="*,320"
                               ColumnSpacing="16">
                             <StackPanel VerticalAlignment="Center"
@@ -194,14 +186,14 @@
                                            FontWeight="SemiBold" />
                                 <TextBlock Text="{loc:Str Appearance.AutoHideDelayHint}"
                                            Foreground="{DynamicResource TwTextMutedBrush}"
-                                           FontSize="11.5"
+                                           FontSize="{DynamicResource TwFontCaption}"
                                            TextWrapping="Wrap" />
                             </StackPanel>
                             <StackPanel Grid.Column="1"
                                         Spacing="6">
                                 <TextBlock Text="{Binding PreviewBubbleAutoHideSecondsText}"
                                            Foreground="{DynamicResource TwTextMutedBrush}"
-                                           FontSize="12"
+                                           FontSize="{DynamicResource TwFontCaption}"
                                            HorizontalAlignment="Right" />
                                 <Slider Minimum="0"
                                         AutomationProperties.Name="{loc:Str Appearance.AutoHideDelay}"
@@ -215,9 +207,9 @@
                         </Grid>
                     </Border>
 
-                    <Border Grid.Row="7" Height="1" Background="{DynamicResource TwFillStrongBrush}" />
+                    <Border Grid.Row="5" Height="1" Background="{DynamicResource TwFillStrongBrush}" />
 
-                    <Border Grid.Row="8" Padding="18,14">
+                    <Border Grid.Row="6" Padding="18,14">
                         <Grid ColumnDefinitions="*,320"
                               ColumnSpacing="16">
                             <StackPanel VerticalAlignment="Center"
@@ -226,14 +218,14 @@
                                            FontWeight="SemiBold" />
                                 <TextBlock Text="{Binding OverlayPositionHint}"
                                            Foreground="{DynamicResource TwTextMutedBrush}"
-                                           FontSize="11.5"
+                                           FontSize="{DynamicResource TwFontCaption}"
                                            TextWrapping="Wrap" />
                             </StackPanel>
                             <StackPanel Grid.Column="1"
                                         Spacing="6">
                                 <TextBlock Text="{Binding OverlayPositionStatusText}" TextWrapping="Wrap" MaxWidth="320"
                                            Foreground="{DynamicResource TwTextMutedBrush}"
-                                           FontSize="12"
+                                           FontSize="{DynamicResource TwFontCaption}"
                                            HorizontalAlignment="Right" />
                                 <Button Content="{loc:Str Appearance.ResetToDefault}"
                                         HorizontalAlignment="Right"
@@ -259,7 +251,7 @@
                                            FontWeight="SemiBold" />
                                 <TextBlock Text="{loc:Str Appearance.LiveTextPlacementHint}"
                                            Foreground="{DynamicResource TwTextMutedBrush}"
-                                           FontSize="11.5"
+                                           FontSize="{DynamicResource TwFontCaption}"
                                            TextWrapping="Wrap" />
                             </StackPanel>
                             <ComboBox Grid.Column="1"
@@ -289,7 +281,7 @@
                                                FontWeight="SemiBold" />
                                     <TextBlock Text="{loc:Str Appearance.LiveTextSizeHint}"
                                                Foreground="{DynamicResource TwTextMutedBrush}"
-                                               FontSize="11.5"
+                                               FontSize="{DynamicResource TwFontCaption}"
                                                TextWrapping="Wrap" />
                                 </StackPanel>
                                 <Grid Grid.Column="1"
@@ -299,7 +291,7 @@
                                     <StackPanel Spacing="4">
                                         <TextBlock Text="{loc:Str Appearance.LiveTextWidth}"
                                                    Foreground="{DynamicResource TwTextMutedBrush}"
-                                                   FontSize="12" />
+                                                   FontSize="{DynamicResource TwFontCaption}" />
                                         <NumericUpDown Minimum="{Binding MinLiveTextWindowWidth}"
                                                        Maximum="{Binding MaxLiveTextWindowWidth}"
                                                        Increment="10"
@@ -311,7 +303,7 @@
                                                 Spacing="4">
                                         <TextBlock Text="{loc:Str Appearance.LiveTextHeight}"
                                                    Foreground="{DynamicResource TwTextMutedBrush}"
-                                                   FontSize="12" />
+                                                   FontSize="{DynamicResource TwFontCaption}" />
                                         <NumericUpDown Minimum="{Binding MinLiveTextWindowHeight}"
                                                        Maximum="{Binding MaxLiveTextWindowHeight}"
                                                        Increment="10"
@@ -334,14 +326,14 @@
                                                FontWeight="SemiBold" />
                                     <TextBlock Text="{loc:Str Appearance.LiveTextWindowPositionHint}"
                                                Foreground="{DynamicResource TwTextMutedBrush}"
-                                               FontSize="11.5"
+                                               FontSize="{DynamicResource TwFontCaption}"
                                                TextWrapping="Wrap" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="1"
                                             Spacing="6">
                                     <TextBlock Text="{Binding LiveTextWindowPositionStatusText}"
                                                Foreground="{DynamicResource TwTextMutedBrush}"
-                                               FontSize="12"
+                                               FontSize="{DynamicResource TwFontCaption}"
                                                HorizontalAlignment="Right" />
                                     <Button Content="{Binding LiveTextPreviewButtonText}"
                                             HorizontalAlignment="Right"
@@ -359,103 +351,55 @@
             <TextBlock Text="{loc:Str Appearance.Preview}"
                        Classes="section-title" />
 
-            <Border Background="#F0181818" CornerRadius="12" Width="36" Height="18"
-                    HorizontalAlignment="Center" IsVisible="{Binding ShowFloatingControl}">
-                <Border Background="#1593F5" Width="18" Height="3" CornerRadius="2" />
-            </Border>
-            <!-- Mirrors DictationOverlayWindow's bubble so users see the
-                 selected widgets in their real shape and colors. -->
+            <!-- Mirrors DictationOverlayWindow, so the choice is visible before the next recording. -->
             <Border Classes="panel"
-                    Padding="24"
-                    Height="220">
-                <Border Background="#F0181818" IsVisible="{Binding !ShowFloatingControl}"
-                        BorderBrush="#25FFFFFF"
-                        BorderThickness="1"
-                        CornerRadius="22"
-                        MinWidth="320"
-                        Padding="14,10"
-                        HorizontalAlignment="Center"
-                        VerticalAlignment="Center">
-                    <Grid ColumnDefinitions="Auto,*,Auto"
-                          ColumnSpacing="12">
-                        <Ellipse Width="14"
-                                 Height="14"
-                                 Fill="#1593F5"
-                                 VerticalAlignment="Center"
-                                 IsVisible="{Binding PreviewLeftIsIndicator}" />
-
-                        <StackPanel Grid.Column="0"
-                                    Orientation="Horizontal"
-                                    Spacing="3"
-                                    Height="18"
-                                    VerticalAlignment="Center"
-                                    IsVisible="{Binding PreviewLeftIsWaveform}">
-                            <Border Width="4" Height="6" CornerRadius="999"
-                                    Background="#1593F5" VerticalAlignment="Bottom" />
-                            <Border Width="4" Height="12" CornerRadius="999"
-                                    Background="#1593F5" VerticalAlignment="Bottom" />
-                            <Border Width="4" Height="18" CornerRadius="999"
-                                    Background="#1593F5" VerticalAlignment="Bottom" />
-                            <Border Width="4" Height="12" CornerRadius="999"
-                                    Background="#1593F5" VerticalAlignment="Bottom" />
-                            <Border Width="4" Height="6" CornerRadius="999"
-                                    Background="#1593F5" VerticalAlignment="Bottom" />
+                    Padding="24">
+                <StackPanel Spacing="12"
+                            HorizontalAlignment="Center">
+                    <Border Background="#F0181818"
+                            CornerRadius="10"
+                            Padding="12,8"
+                            HorizontalAlignment="Center">
+                        <StackPanel Spacing="6">
+                            <StackPanel Orientation="Horizontal"
+                                        Spacing="8">
+                                <controls:Waveform Width="200"
+                                                   Height="20"
+                                                   Levels="{Binding PreviewLevels}"
+                                                   Foreground="#1593F5"
+                                                   IsVisible="{Binding PreviewIsFull}" />
+                                <controls:Waveform Width="23"
+                                                   Height="20"
+                                                   Levels="{Binding PreviewLevels}"
+                                                   Foreground="#1593F5"
+                                                   IsVisible="{Binding !PreviewIsFull}" />
+                                <TextBlock Text="0:05"
+                                           FontSize="{DynamicResource TwFontCaption}"
+                                           VerticalAlignment="Center"
+                                           Foreground="White" />
+                            </StackPanel>
+                            <TextBlock Text="{loc:Str Appearance.PreviewContext}"
+                                       FontSize="{DynamicResource TwFontCaption}"
+                                       Foreground="#B3FFFFFF"
+                                       IsVisible="{Binding PreviewIsFull}" />
+                            <TextBlock Text="{loc:Str Appearance.PreviewSpokenText}"
+                                       FontSize="{DynamicResource TwFontBody}"
+                                       Foreground="White"
+                                       IsVisible="{Binding PreviewIsFull}" />
                         </StackPanel>
-
-                        <TextBlock Grid.Column="0"
-                                   Text="{Binding PreviewLeftText}"
-                                   VerticalAlignment="Center"
-                                   FontSize="12"
-                                   FontWeight="SemiBold"
-                                   Foreground="#99FFFFFF"
-                                   TextTrimming="CharacterEllipsis"
-                                   MaxWidth="120"
-                                   IsVisible="{Binding PreviewLeftIsText}" />
-
-                        <TextBlock Grid.Column="1"
-                                   Text="{loc:Str Appearance.PreviewRecording}"
-                                   HorizontalAlignment="Center"
-                                   VerticalAlignment="Center"
-                                   FontSize="13"
-                                   FontWeight="SemiBold"
-                                   Foreground="#CCFFFFFF" />
-
-                        <Ellipse Grid.Column="2"
-                                 Width="14"
-                                 Height="14"
-                                 Fill="#1593F5"
-                                 VerticalAlignment="Center"
-                                 IsVisible="{Binding PreviewRightIsIndicator}" />
-
-                        <StackPanel Grid.Column="2"
-                                    Orientation="Horizontal"
-                                    Spacing="3"
-                                    Height="18"
-                                    VerticalAlignment="Center"
-                                    IsVisible="{Binding PreviewRightIsWaveform}">
-                            <Border Width="4" Height="6" CornerRadius="999"
-                                    Background="#1593F5" VerticalAlignment="Bottom" />
-                            <Border Width="4" Height="12" CornerRadius="999"
-                                    Background="#1593F5" VerticalAlignment="Bottom" />
-                            <Border Width="4" Height="18" CornerRadius="999"
-                                    Background="#1593F5" VerticalAlignment="Bottom" />
-                            <Border Width="4" Height="12" CornerRadius="999"
-                                    Background="#1593F5" VerticalAlignment="Bottom" />
-                            <Border Width="4" Height="6" CornerRadius="999"
-                                    Background="#1593F5" VerticalAlignment="Bottom" />
-                        </StackPanel>
-
-                        <TextBlock Grid.Column="2"
-                                   Text="{Binding PreviewRightText}"
-                                   VerticalAlignment="Center"
-                                   FontSize="12"
-                                   FontWeight="SemiBold"
-                                   Foreground="#99FFFFFF"
-                                   TextTrimming="CharacterEllipsis"
-                                   MaxWidth="120"
-                                   IsVisible="{Binding PreviewRightIsText}" />
-                    </Grid>
-                </Border>
+                    </Border>
+                    <Border Background="#F0181818"
+                            CornerRadius="10"
+                            Width="36"
+                            Height="18"
+                            HorizontalAlignment="Center"
+                            IsVisible="{Binding ShowFloatingControl}">
+                        <Border Background="#1593F5"
+                                Width="18"
+                                Height="3"
+                                CornerRadius="2" />
+                    </Border>
+                </StackPanel>
             </Border>
             </StackPanel>
         </StackPanel>

@@ -4,7 +4,6 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:vm="using:TypeWhisper.Linux.ViewModels"
-        xmlns:vms="using:TypeWhisper.Linux.ViewModels.Sections"
         xmlns:svc="using:TypeWhisper.Linux.Services"
         xmlns:models="using:TypeWhisper.Core.Models"
         xmlns:loc="using:TypeWhisper.Linux.Services.Localization"
@@ -34,11 +33,11 @@
     <Grid RowDefinitions="Auto,*,Auto" Margin="0">
         <!-- Header -->
         <StackPanel Grid.Row="0" HorizontalAlignment="Center" Margin="0,32,0,20" Spacing="6">
-            <TextBlock Text="TypeWhisper" FontSize="26" FontWeight="SemiBold"
+            <TextBlock Text="TypeWhisper" FontSize="{DynamicResource TwFontDisplay}" FontWeight="SemiBold"
                        HorizontalAlignment="Center" />
-            <TextBlock Text="{loc:Str Wizard.Subtitle}" FontSize="13"
+            <TextBlock Text="{loc:Str Wizard.Subtitle}" FontSize="{DynamicResource TwFontBody}"
                        HorizontalAlignment="Center"
-                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                       Foreground="{DynamicResource TwTextSecondaryBrush}" />
             <!-- step dots -->
             <ItemsControl Margin="0,10,0,0" HorizontalAlignment="Center"
                           ItemsSource="{Binding StepDots}">
@@ -56,8 +55,8 @@
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
             <TextBlock Text="{Binding StepText}"
-                       FontSize="10" HorizontalAlignment="Center" Margin="0,6,0,0"
-                       Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                       FontSize="{DynamicResource TwFontCaption}" HorizontalAlignment="Center" Margin="0,6,0,0"
+                       Foreground="{DynamicResource TwTextTertiaryBrush}" />
         </StackPanel>
 
         <!-- Content area: TabControl used as a step carousel — the strip is hidden
@@ -70,173 +69,144 @@
                 </Style>
             </TabControl.Styles>
 
-            <!-- Step 1: pick a model -->
+            <!-- Step 1: first dictation -->
             <TabItem>
-                <StackPanel Spacing="14">
-                    <TextBlock Text="{loc:Str Wizard.ChooseModelTitle}"
-                               FontSize="18" FontWeight="SemiBold" />
-                    <TextBlock TextWrapping="Wrap" FontSize="12"
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                               Text="{loc:Str Wizard.ChooseModelDescription}" />
-                    <TextBlock Text="{loc:Str Wizard.AllModels}" FontWeight="SemiBold" />
-                    <controls:SearchableComboBox ItemsSource="{Binding AvailableModels}"
-                                                 SelectedItem="{Binding SelectedModel}"
-                                                 IsEnabled="{Binding !NextCommand.IsRunning}"
-                                                 HorizontalAlignment="Stretch">
-                        <controls:SearchableComboBox.ItemTemplate>
-                            <DataTemplate x:DataType="vm:WizardModelRow">
-                                <!-- Explicit Tw* colors: the dropdown popup resolves them against the
-                                     application theme, which windows no longer override, so the popup
-                                     matches the window in both Light and Dark. -->
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <TextBlock Text="{Binding DisplayName}" Foreground="{DynamicResource TwTextStrongBrush}" />
-                                    <TextBlock Text="{Binding SizeDescription}" FontSize="11"
-                                               Foreground="{DynamicResource TwTextMutedBrush}"
-                                               VerticalAlignment="Center" />
-                                    <TextBlock Text="{loc:Str Wizard.RecommendedSuffix}" FontSize="11"
-                                               Foreground="{DynamicResource TwAccentTextBrush}"
-                                               VerticalAlignment="Center"
-                                               IsVisible="{Binding IsRecommended}" />
+                <ScrollViewer>
+                    <StackPanel Spacing="16">
+                        <StackPanel Spacing="4">
+                            <TextBlock Classes="page-title" Text="{loc:Str Wizard.FirstDictationTitle}" />
+                            <TextBlock Classes="page-subtitle" Text="{loc:Str Wizard.FirstDictationDescription}" />
+                        </StackPanel>
+
+                        <Border Classes="panel" Padding="16,14">
+                            <StackPanel Spacing="10">
+                                <TextBlock Classes="field-label" Text="{loc:Str Wizard.ModelLabel}" Margin="0"
+                                           IsVisible="{Binding IsSuggestedModel}" />
+                                <StackPanel Spacing="2">
+                                    <TextBlock Text="{Binding SelectedModel.ModelName, FallbackValue=''}"
+                                               FontSize="{DynamicResource TwFontTitle}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                    <TextBlock Classes="row-hint" Margin="0" Text="{Binding SelectedModel.Detail, FallbackValue=''}" />
                                 </StackPanel>
-                            </DataTemplate>
-                        </controls:SearchableComboBox.ItemTemplate>
-                    </controls:SearchableComboBox>
-                    <TextBlock Text="{Binding ModelStatus}" FontSize="11"
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8"
-                          IsVisible="{Binding IsModelDownloading}">
-                        <ProgressBar Grid.Column="0"
-                                     Minimum="0" Maximum="1"
-                                     Value="{Binding ModelDownloadProgress}"
-                                     Height="6" VerticalAlignment="Center" />
-                        <TextBlock Grid.Column="1"
-                                   Text="{Binding ModelDownloadPercentText}"
-                                   FontSize="11" MinWidth="36"
-                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                    </Grid>
-
-                    <StackPanel Spacing="6" Margin="0,10,0,0">
-                        <TextBlock Text="{loc:Str Wizard.WritingFocus}" FontWeight="SemiBold" />
-                        <TextBlock TextWrapping="Wrap" FontSize="11"
-                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                   Text="{loc:Str Wizard.WritingFocusHint}" />
-                        <ComboBox ItemsSource="{Binding IndustryPresets}"
-                                  SelectedValueBinding="{Binding Id}"
-                                  SelectedValue="{Binding SelectedIndustryPresetId}"
-                                  HorizontalAlignment="Stretch">
-                            <ComboBox.ItemTemplate>
-                                <DataTemplate x:DataType="models:IndustryPreset">
-                                    <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <TextBlock Text="{Binding Name}" Foreground="{DynamicResource TwTextStrongBrush}" />
-                                        <TextBlock Text="{Binding Description}" FontSize="11"
-                                                   Foreground="{DynamicResource TwTextMutedBrush}"
-                                                   VerticalAlignment="Center" />
-                                    </StackPanel>
-                                </DataTemplate>
-                            </ComboBox.ItemTemplate>
-                        </ComboBox>
-                    </StackPanel>
-                </StackPanel>
-            </TabItem>
-
-            <!-- Step 2: extensions / plugins -->
-            <TabItem>
-                <StackPanel Spacing="14">
-                    <TextBlock Text="{loc:Str Wizard.ExtensionsTitle}" FontSize="18" FontWeight="SemiBold" />
-                    <TextBlock TextWrapping="Wrap" FontSize="12"
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                               Text="{loc:Str Wizard.ExtensionsDescription}" />
-                    <Border Background="{DynamicResource ControlFillColorSecondaryBrush}"
-                            CornerRadius="4" Padding="0">
-                        <ScrollViewer MaxHeight="280">
-                            <ItemsControl ItemsSource="{Binding ExtensionPlugins}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate x:DataType="vms:PluginRow">
-                                        <Border Padding="12,8" BorderThickness="0,0,0,1"
-                                                BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
-                                            <Grid ColumnDefinitions="*,Auto">
-                                                <StackPanel Grid.Column="0" Spacing="2">
-                                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
-                                                    <TextBlock Text="{Binding Description}" FontSize="11"
-                                                               TextWrapping="Wrap"
-                                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8"
+                                      IsVisible="{Binding IsModelDownloading}">
+                                    <ProgressBar Minimum="0" Maximum="1"
+                                                 Value="{Binding ModelDownloadProgress}"
+                                                 AutomationProperties.Name="{loc:Str Wizard.ModelLabel}"
+                                                 Height="6" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="1"
+                                               Text="{Binding ModelDownloadPercentText}"
+                                               FontSize="{DynamicResource TwFontCaption}" MinWidth="36"
+                                               Foreground="{DynamicResource TwTextSecondaryBrush}" />
+                                </Grid>
+                                <TextBlock Classes="row-hint" Margin="0" Text="{Binding ModelStatus}"
+                                           IsVisible="{Binding ModelStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                <Expander x:Name="ModelPicker" Header="{loc:Str Wizard.ChooseAnotherModel}" Margin="0"
+                                          IsEnabled="{Binding CanChooseModel}">
+                                    <controls:SearchableComboBox ItemsSource="{Binding AvailableModels}"
+                                                                 SelectedItem="{Binding SelectedModel}"
+                                                                 AutomationProperties.Name="{loc:Str Wizard.ChooseAnotherModel}"
+                                                                 HorizontalAlignment="Stretch">
+                                        <controls:SearchableComboBox.ItemTemplate>
+                                            <DataTemplate x:DataType="vm:WizardModelRow">
+                                                <StackPanel>
+                                                    <TextBlock Text="{Binding DisplayName}" Foreground="{DynamicResource TwTextStrongBrush}" />
+                                                    <TextBlock Text="{Binding Detail}" FontSize="{DynamicResource TwFontCaption}"
+                                                               Foreground="{DynamicResource TwTextMutedBrush}" />
                                                 </StackPanel>
-                                                <!-- ReSharper disable once Xaml.PossibleNullReferenceException — compiled-binding path is null-safe at runtime; analyzer cannot prove non-null -->
-                                                <ToggleSwitch Grid.Column="1"
-                                                              IsChecked="{Binding IsEnabled, Mode=OneWay}"
-                                                              Command="{Binding $parent[ItemsControl].((vm:WelcomeWizardViewModel)DataContext).TogglePluginEnabledCommand}"
-                                                              CommandParameter="{Binding}" />
-                                            </Grid>
-                                        </Border>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </ScrollViewer>
-                    </Border>
+                                            </DataTemplate>
+                                        </controls:SearchableComboBox.ItemTemplate>
+                                    </controls:SearchableComboBox>
+                                </Expander>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Classes="panel" Padding="16,14">
+                            <StackPanel Spacing="10">
+                                <TextBlock Classes="field-label" Text="{loc:Str Wizard.Microphone}" Margin="0" />
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                    <ComboBox ItemsSource="{Binding Mics}" SelectedItem="{Binding SelectedMic}"
+                                              AutomationProperties.Name="{loc:Str Wizard.Microphone}"
+                                              HorizontalAlignment="Stretch">
+                                        <ComboBox.ItemTemplate>
+                                            <DataTemplate x:DataType="svc:AudioInputDevice">
+                                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                                    <TextBlock Text="{Binding Name}" />
+                                                    <TextBlock Text="{loc:Str Wizard.DefaultDeviceSuffix}" FontStyle="Italic"
+                                                               IsVisible="{Binding IsDefault}" />
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ComboBox.ItemTemplate>
+                                    </ComboBox>
+                                    <Button Grid.Column="1" Content="{Binding MicTestButtonText}"
+                                            IsEnabled="{Binding !IsFirstDictationRecording}"
+                                            Command="{Binding ToggleMicTestCommand}" />
+                                </Grid>
+                                <ProgressBar Minimum="0" Maximum="1" Value="{Binding MicLevel}" Height="6"
+                                             AutomationProperties.Name="{loc:Str Wizard.MicLevel}" />
+                                <TextBlock Classes="row-hint" Margin="0" Text="{Binding MicTestStatus}"
+                                           IsVisible="{Binding IsMicTestRunning}" />
+                            </StackPanel>
+                        </Border>
+
+                        <Button Classes.accent="{Binding TryIsPrimary}"
+                                Content="{Binding TryButtonText}"
+                                Command="{Binding TryDictationCommand}"
+                                IsEnabled="{Binding !IsPreparingModel}"
+                                HorizontalAlignment="Center" MinHeight="40" Padding="24,8" />
+                        <TextBlock Classes="row-hint" Margin="0" HorizontalAlignment="Center" TextAlignment="Center"
+                                   Text="{Binding FirstDictationStatus}"
+                                   IsVisible="{Binding FirstDictationStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                        <Border Classes="panel" Padding="16,14"
+                                IsVisible="{Binding FirstDictationText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                            <SelectableTextBlock Text="{Binding FirstDictationText}" TextWrapping="Wrap"
+                                                 FontSize="{DynamicResource TwFontTitle}"
+                                                 AutomationProperties.Name="{loc:Str Wizard.RecognizedTextPlaceholder}" />
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- Step 2: the shortcut -->
+            <TabItem>
+                <StackPanel Spacing="16">
+                    <StackPanel Spacing="4">
+                        <TextBlock Classes="page-title" Text="{loc:Str Wizard.ShortcutTitle}" />
+                        <TextBlock Classes="page-subtitle" Text="{loc:Str Wizard.ShortcutDescription}" />
+                    </StackPanel>
+                    <controls:ShortcutBox Text="{Binding HotkeyText}"
+                                          Hotkeys="{Binding Hotkeys}"
+                                          AutomationProperties.Name="{loc:Str Wizard.ToggleHotkey}" />
+                    <TextBlock Classes="row-hint" Margin="0" Text="{Binding HotkeyStatus}" />
                 </StackPanel>
             </TabItem>
 
-            <!-- Step 3: mic + hotkey -->
+            <!-- Step 3: setup checklist (machine-driven) -->
             <TabItem>
+                <ScrollViewer>
                 <StackPanel Spacing="14">
-                    <TextBlock Text="{loc:Str Wizard.MicAndShortcutTitle}"
-                               FontSize="18" FontWeight="SemiBold" />
-                    <StackPanel Spacing="6">
-                        <TextBlock Text="{loc:Str Wizard.InputDevice}" FontWeight="SemiBold" />
-                        <ComboBox ItemsSource="{Binding Mics}" SelectedItem="{Binding SelectedMic}"
-                                  HorizontalAlignment="Stretch">
-                            <ComboBox.ItemTemplate>
-                                <DataTemplate x:DataType="svc:AudioInputDevice">
-                                    <StackPanel Orientation="Horizontal" Spacing="4">
-                                        <TextBlock Text="{Binding Name}" />
-                                        <TextBlock Text="{loc:Str Wizard.DefaultDeviceSuffix}" FontStyle="Italic"
-                                                   IsVisible="{Binding IsDefault}" />
-                                    </StackPanel>
-                                </DataTemplate>
-                            </ComboBox.ItemTemplate>
-                        </ComboBox>
+                    <StackPanel Spacing="4">
+                        <TextBlock Classes="page-title" Text="{loc:Str Wizard.SetupSystemTitle}" />
+                        <TextBlock Classes="page-subtitle" Text="{Binding SetupSummary}" />
                     </StackPanel>
-                    <StackPanel Spacing="6">
-                        <TextBlock Text="{loc:Str Wizard.ToggleHotkey}" FontWeight="SemiBold" />
-                        <TextBox Text="{Binding HotkeyText}" PlaceholderText="Ctrl+Shift+Space" />
-                        <TextBlock FontSize="11"
-                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                   Text="{loc:Str Wizard.HotkeyHint}" />
-                        <TextBlock Text="{Binding HotkeyStatus}"
-                                   FontSize="11"
-                                   TextWrapping="Wrap"
-                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                    </StackPanel>
-                </StackPanel>
-            </TabItem>
-
-            <!-- Step 4: setup checklist (machine-driven) -->
-            <TabItem>
-                <StackPanel Spacing="14">
-                    <Grid ColumnDefinitions="*,Auto">
-                        <TextBlock Grid.Column="0" Text="{loc:Str Wizard.SetupSystemTitle}"
-                                   FontSize="18" FontWeight="SemiBold"
-                                   VerticalAlignment="Center" />
-                        <Button Grid.Column="1" Content="{loc:Str Wizard.Recheck}"
-                                Command="{Binding RecheckSetupCommand}" />
-                    </Grid>
-                    <TextBlock Text="{Binding SetupSummary}"
-                               TextWrapping="Wrap" FontSize="12"
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                    <Border Background="{DynamicResource ControlFillColorSecondaryBrush}"
-                            CornerRadius="4" Padding="0">
-                        <ScrollViewer MaxHeight="300">
+                    <WrapPanel ItemSpacing="8" LineSpacing="6">
+                        <Button Content="{loc:Str Wizard.FixAll}" Command="{Binding FixAllSetupCommand}"
+                                ToolTip.Tip="{loc:Str Wizard.FixAllHint}"
+                                IsVisible="{Binding CanFixAll}" />
+                        <Button Content="{loc:Str Wizard.Recheck}" Command="{Binding RecheckSetupCommand}" />
+                    </WrapPanel>
+                    <Border Background="{DynamicResource TwSurfaceRaisedBrush}"
+                            CornerRadius="6" Padding="0">
                             <ItemsControl ItemsSource="{Binding SetupItems}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="vm:SetupTaskRow">
                                         <Border Padding="12,9" BorderThickness="0,0,0,1"
-                                                BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
+                                                BorderBrush="{DynamicResource TwBorderSubtleBrush}">
                                             <StackPanel Spacing="6">
                                                 <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
                                                     <TextBlock Grid.Column="0"
                                                                Text="{Binding StatusGlyph}"
                                                                FontWeight="Bold"
-                                                               FontSize="15"
+                                                               FontSize="{DynamicResource TwFontTitle}"
                                                                VerticalAlignment="Top"
                                                                Classes="task-status"
                                                                Classes.satisfied="{Binding IsSatisfied}" />
@@ -247,19 +217,19 @@
                                                                        FontWeight="SemiBold" />
                                                             <TextBlock Grid.Column="1"
                                                                        Text="{Binding RequirementLabel}"
-                                                                       FontSize="10"
+                                                                       FontSize="{DynamicResource TwFontCaption}"
                                                                        VerticalAlignment="Center"
-                                                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                                                                       Foreground="{DynamicResource TwTextTertiaryBrush}" />
                                                         </Grid>
                                                         <TextBlock Text="{Binding Summary}"
                                                                    TextWrapping="Wrap"
-                                                                   FontSize="12"
-                                                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                                                   FontSize="{DynamicResource TwFontCaption}"
+                                                                   Foreground="{DynamicResource TwTextSecondaryBrush}" />
                                                         <TextBlock Text="{Binding Detail}"
                                                                    TextWrapping="Wrap"
-                                                                   FontSize="11"
+                                                                   FontSize="{DynamicResource TwFontCaption}"
                                                                    IsVisible="{Binding HasDetail}"
-                                                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                                                                   Foreground="{DynamicResource TwTextTertiaryBrush}" />
                                                     </StackPanel>
                                                     <StackPanel Grid.Column="2" Spacing="4"
                                                                 VerticalAlignment="Center"
@@ -278,30 +248,52 @@
                                                 <TextBox Text="{Binding CopyCommand}"
                                                          IsReadOnly="True"
                                                          FontFamily="monospace"
-                                                         FontSize="11"
+                                                         FontSize="{DynamicResource TwFontCaption}"
                                                          IsVisible="{Binding HasCopyCommand}" />
                                                 <TextBlock Text="{Binding ActionMessage}"
                                                            TextWrapping="Wrap"
-                                                           FontSize="11"
+                                                           FontSize="{DynamicResource TwFontCaption}"
                                                            IsVisible="{Binding HasActionMessage}"
-                                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                                           Foreground="{DynamicResource TwTextSecondaryBrush}" />
                                             </StackPanel>
                                         </Border>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
-                        </ScrollViewer>
                     </Border>
-                    <Border Background="{DynamicResource ControlFillColorSecondaryBrush}"
-                            CornerRadius="4" Padding="12">
+                    <Border Background="{DynamicResource TwSurfaceRaisedBrush}"
+                            CornerRadius="6" Padding="12">
+                        <StackPanel Spacing="8">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                                <TextBlock Grid.Column="0"
+                                           Text="{loc:Str Wizard.Paste}"
+                                           FontWeight="SemiBold"
+                                           VerticalAlignment="Center" />
+                                <Button Grid.Column="1"
+                                        Content="{loc:Str Wizard.RunPasteTest}"
+                                        Click="RunPasteSmokeButton_OnClick" />
+                            </Grid>
+                            <TextBox x:Name="PasteSmokeBox"
+                                     Text="{Binding PasteSmokeText}"
+                                     PlaceholderText="{loc:Str Wizard.PasteTestOutputPlaceholder}" />
+                            <TextBlock Text="{Binding PasteTestStatus}"
+                                       TextWrapping="Wrap"
+                                       FontSize="{DynamicResource TwFontCaption}"
+                                       Foreground="{DynamicResource TwTextSecondaryBrush}" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Background="{DynamicResource TwSurfaceRaisedBrush}"
+                            CornerRadius="6" Padding="12"
+                            IsVisible="{Binding CanRunCudaBenchmark}">
                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
                             <StackPanel Grid.Column="0" Spacing="3">
                                 <TextBlock Text="{loc:Str Wizard.CudaCheck}"
                                            FontWeight="SemiBold" />
                                 <TextBlock Text="{Binding CudaBenchmarkStatus}"
                                            TextWrapping="Wrap"
-                                           FontSize="12"
-                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                           FontSize="{DynamicResource TwFontCaption}"
+                                           Foreground="{DynamicResource TwTextSecondaryBrush}" />
                             </StackPanel>
                             <Button Grid.Column="1"
                                     Content="{loc:Str Wizard.Run}"
@@ -311,103 +303,44 @@
                         </Grid>
                     </Border>
                 </StackPanel>
-            </TabItem>
-
-            <!-- Step 5: first dictation check -->
-            <TabItem>
-                <ScrollViewer>
-                    <StackPanel Spacing="14">
-                        <TextBlock Text="{loc:Str Wizard.FirstDictationTitle}"
-                                   FontSize="18" FontWeight="SemiBold" />
-                        <TextBlock TextWrapping="Wrap" FontSize="12"
-                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                   Text="{loc:Str Wizard.FirstDictationDescription}" />
-
-                        <Border Background="{DynamicResource ControlFillColorSecondaryBrush}"
-                                CornerRadius="4" Padding="12">
-                            <StackPanel Spacing="8">
-                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                                    <TextBlock Grid.Column="0"
-                                               Text="{loc:Str Wizard.Microphone}"
-                                               FontWeight="SemiBold"
-                                               VerticalAlignment="Center" />
-                                    <Button Grid.Column="1"
-                                            Content="{Binding MicTestButtonText}"
-                                            Command="{Binding ToggleMicTestCommand}" />
-                                </Grid>
-                                <ProgressBar Minimum="0"
-                                             Maximum="1"
-                                             Value="{Binding MicLevel}"
-                                             Height="8" />
-                                <TextBlock Text="{Binding MicTestStatus}"
-                                           TextWrapping="Wrap"
-                                           FontSize="12"
-                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                            </StackPanel>
-                        </Border>
-
-                        <Border Background="{DynamicResource ControlFillColorSecondaryBrush}"
-                                CornerRadius="4" Padding="12">
-                            <StackPanel Spacing="8">
-                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                                    <TextBlock Grid.Column="0"
-                                               Text="{loc:Str Wizard.Paste}"
-                                               FontWeight="SemiBold"
-                                               VerticalAlignment="Center" />
-                                    <Button Grid.Column="1"
-                                            Content="{loc:Str Wizard.RunPasteTest}"
-                                            Click="RunPasteSmokeButton_OnClick" />
-                                </Grid>
-                                <TextBox x:Name="PasteSmokeBox"
-                                         Text="{Binding PasteSmokeText}"
-                                         PlaceholderText="{loc:Str Wizard.PasteTestOutputPlaceholder}" />
-                                <TextBlock Text="{Binding PasteTestStatus}"
-                                           TextWrapping="Wrap"
-                                           FontSize="12"
-                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                            </StackPanel>
-                        </Border>
-
-                        <Border Background="{DynamicResource ControlFillColorSecondaryBrush}"
-                                CornerRadius="4" Padding="12">
-                            <StackPanel Spacing="8">
-                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                                    <TextBlock Grid.Column="0"
-                                               Text="{loc:Str Wizard.Dictation}"
-                                               FontWeight="SemiBold"
-                                               VerticalAlignment="Center" />
-                                    <Button Grid.Column="1"
-                                            Content="{Binding FirstDictationButtonText}"
-                                            Command="{Binding ToggleFirstDictationCommand}" />
-                                </Grid>
-                                <TextBlock Text="{Binding FirstDictationStatus}"
-                                           TextWrapping="Wrap"
-                                           FontSize="12"
-                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                                <TextBox Text="{Binding FirstDictationText}"
-                                         IsReadOnly="True"
-                                         MinHeight="54"
-                                         TextWrapping="Wrap"
-                                         PlaceholderText="{loc:Str Wizard.RecognizedTextPlaceholder}" />
-                            </StackPanel>
-                        </Border>
-                    </StackPanel>
                 </ScrollViewer>
             </TabItem>
 
-            <!-- Step 6: done -->
+            <!-- Step 4: done -->
             <TabItem>
                 <StackPanel Spacing="12" VerticalAlignment="Center">
-                    <TextBlock Text="{loc:Str Wizard.YouAreReady}" FontSize="22" FontWeight="SemiBold"
+                    <TextBlock Text="{loc:Str Wizard.YouAreReady}" FontSize="{DynamicResource TwFontHeading}" FontWeight="SemiBold"
                                HorizontalAlignment="Center"
                                IsVisible="{Binding AllRequiredReady}" />
-                    <TextBlock Text="{loc:Str Wizard.AlmostThere}" FontSize="22" FontWeight="SemiBold"
+                    <TextBlock Text="{loc:Str Wizard.AlmostThere}" FontSize="{DynamicResource TwFontHeading}" FontWeight="SemiBold"
                                HorizontalAlignment="Center"
                                IsVisible="{Binding !AllRequiredReady}" />
                     <TextBlock TextWrapping="Wrap" HorizontalAlignment="Center" MaxWidth="480"
                                TextAlignment="Center"
                                IsVisible="{Binding AllRequiredReady}"
                                Text="{loc:Str Wizard.ReadyInstructions}" />
+
+                    <StackPanel Spacing="6" Margin="0,16,0,0" Width="420" HorizontalAlignment="Center">
+                        <TextBlock Text="{loc:Str Wizard.WritingFocus}" FontWeight="SemiBold" />
+                        <TextBlock TextWrapping="Wrap" FontSize="{DynamicResource TwFontCaption}"
+                                   Foreground="{DynamicResource TwTextSecondaryBrush}"
+                                   Text="{loc:Str Wizard.WritingFocusHint}" />
+                        <ComboBox ItemsSource="{Binding IndustryPresets}"
+                                  SelectedValueBinding="{Binding Id}"
+                                  SelectedValue="{Binding SelectedIndustryPresetId}"
+                                  HorizontalAlignment="Stretch">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate x:DataType="models:IndustryPreset">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <TextBlock Text="{Binding Name}" Foreground="{DynamicResource TwTextStrongBrush}" />
+                                        <TextBlock Text="{Binding Description}" FontSize="{DynamicResource TwFontCaption}"
+                                                   Foreground="{DynamicResource TwTextMutedBrush}"
+                                                   VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                    </StackPanel>
 
                     <!-- Shown when setup added the user to the input group: the
                          global shortcut only activates after a re-login. -->
@@ -420,14 +353,14 @@
                         <StackPanel Spacing="4">
                             <TextBlock Text="{loc:Str Wizard.ReloginNoticeTitle}"
                                        FontWeight="SemiBold" />
-                            <TextBlock TextWrapping="Wrap" FontSize="12"
+                            <TextBlock TextWrapping="Wrap" FontSize="{DynamicResource TwFontCaption}"
                                        Text="{loc:Str Wizard.ReloginNoticeBody}" />
                         </StackPanel>
                     </Border>
 
                     <!-- When required setup is incomplete, Finish is disabled.
                          Point the user back to the setup step (or to Skip). -->
-                    <Border Background="{DynamicResource ControlFillColorSecondaryBrush}"
+                    <Border Background="{DynamicResource TwSurfaceRaisedBrush}"
                             CornerRadius="6"
                             Padding="14,12"
                             MaxWidth="480"
@@ -436,11 +369,11 @@
                             IsVisible="{Binding !AllRequiredReady}">
                         <StackPanel Spacing="6">
                             <TextBlock Text="{Binding SetupSummary}"
-                                       FontSize="12"
+                                       FontSize="{DynamicResource TwFontCaption}"
                                        TextWrapping="Wrap" />
-                            <TextBlock FontSize="11"
+                            <TextBlock FontSize="{DynamicResource TwFontCaption}"
                                        TextWrapping="Wrap"
-                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                       Foreground="{DynamicResource TwTextSecondaryBrush}"
                                        Text="{loc:Str Wizard.IncompleteHint}" />
                         </StackPanel>
                     </Border>
@@ -460,7 +393,7 @@
             <Button Grid.Column="3" Content="{Binding NextLabel}"
                     Command="{Binding NextCommand}"
                     IsEnabled="{Binding CanAdvance}"
-                    Classes="accent" />
+                    Classes.accent="{Binding NextIsPrimary}" />
         </Grid>
     </Grid>
 </Window>

@@ -1022,6 +1022,8 @@ public sealed partial class DictationOrchestrator : IDisposable
                 _recordingWindowId = _activeWindow.GetActiveWindowId();
                 initialFocusedElement = trackFocusedField ? _atSpiClient!.CurrentFocusedElement : null;
                 _recordingLockedField = captureLockedField ? new LockedFocusTarget(null) : null;
+                _recordingProfile = null;
+                _recordingProfileChosen = false;
             }
 
             // Set overlay to "Recording…" after the stream is confirmed open but
@@ -1043,9 +1045,13 @@ public sealed partial class DictationOrchestrator : IDisposable
                     IsRecording = true,
                     DeliverySucceeded = false,
                     RecoveryText = null,
+                    RetryRecordId = null,
+                    Delivery = null,
                     StatusText = Localization.Loc.Instance["Dictation.StatusRecording"],
                     Phase = DictationOverlayPhase.Idle,
+                    ActiveProfileId = null,
                     ActiveProfileName = null,
+                    ActiveLanguage = null,
                     ActiveAppName = null,
                     SessionStartedAtUtc = DateTime.UtcNow,
                 }
@@ -1173,7 +1179,6 @@ public sealed partial class DictationOrchestrator : IDisposable
                 _recordingTargetField = null;
                 _recordingScreenContext = null;
                 _recordingClipboardContext = null;
-                _recordingProfile = null;
             }
 
             startedSessionId = sessionId;
@@ -1263,7 +1268,14 @@ public sealed partial class DictationOrchestrator : IDisposable
                         _recordingAppUrl = appUrl;
                         _recordingTargetWindow = initialSnap;
                         _recordingTargetField = initialFocusedElement;
-                        _recordingProfile = matchedProfile;
+                        if (_recordingProfileChosen)
+                        {
+                            matchedProfile = _recordingProfile;
+                        }
+                        else
+                        {
+                            _recordingProfile = matchedProfile;
+                        }
                     }
                 }
 
@@ -1281,7 +1293,7 @@ public sealed partial class DictationOrchestrator : IDisposable
                     ?? _settings.Current.WhisperModeEnabled
                 );
                 SetOverlayState(overlayToken, state =>
-                    state with { ActiveProfileName = matchedProfile?.Name, ActiveAppName = appTitle }
+                    WithProfile(state, matchedProfile) with { ActiveAppName = appTitle }
                 );
                 _models.PluginManager.EventBus.Publish(
                     new RecordingStartedEvent { AppName = appTitle, AppProcessName = appProcess }
@@ -1404,7 +1416,7 @@ public sealed partial class DictationOrchestrator : IDisposable
                                 {
                                     lock (_recordingSessionLock)
                                     {
-                                        if (_recordingSession != sessionId)
+                                        if (_recordingSession != sessionId || _recordingProfileChosen)
                                         {
                                             return;
                                         }
@@ -1413,7 +1425,7 @@ public sealed partial class DictationOrchestrator : IDisposable
                                     }
 
                                     SetOverlayState(overlayToken, state =>
-                                        state with { ActiveProfileName = rematch.Profile.Name }
+                                        WithProfile(state, rematch.Profile)
                                     );
 
                                     _audio.TrySetWhisperMode(
@@ -2509,11 +2521,11 @@ public sealed partial class DictationOrchestrator : IDisposable
             && _models.GetTranslationRejection(effectiveModelId) is { } translationRejection)
         {
             Trace.WriteLine($"[Dictation] Model '{effectiveModelId}' cannot translate; transcription refused.");
-            AddFailedHistoryRecord(context, wavPath, duration, "", TranscriptionRecordStatus.TranscriptionFailed,
+            var retryRecordId = AddFailedHistoryRecord(context, wavPath, duration, "", TranscriptionRecordStatus.TranscriptionFailed,
                 translationRejection, _models.GetTranscriptionPlugin(effectiveModelId)?.ProviderId ?? "unknown",
                 effectiveModelId);
             ReportStatus(context, translationRejection);
-            ShowFeedback(context, translationRejection, true);
+            ShowFeedback(context, translationRejection, true, retryRecordId: retryRecordId);
             PublishSessionTerminal(context.SessionId, "failed", translationRejection);
             return;
         }
@@ -2543,7 +2555,7 @@ public sealed partial class DictationOrchestrator : IDisposable
         catch (Exception ex)
         {
             CaptureDiagnostic(ex, "dictation.model-load", modelId: effectiveModelId);
-            AddFailedHistoryRecord(context, wavPath, duration, "", TranscriptionRecordStatus.TranscriptionFailed,
+            var retryRecordId = AddFailedHistoryRecord(context, wavPath, duration, "", TranscriptionRecordStatus.TranscriptionFailed,
                 ex.Message, _models.ActiveTranscriptionPlugin?.ProviderId ?? "unknown", effectiveModelId);
             var safeMessage = SanitizeForDisplay(ex.Message, rawText, finalText, failurePrompt,
                 context.StreamingFinalText, context.RecoveredPartialPreview);
@@ -2555,7 +2567,7 @@ public sealed partial class DictationOrchestrator : IDisposable
                 ErrorCategory.Transcription
             );
             ReportStatus(context, Localization.Loc.Instance.GetString("Overlay.ModelLoadFailedWithReason", safeMessage));
-            ShowFeedback(context, Localization.Loc.Instance["Overlay.ModelLoadFailed"], true);
+            ShowFeedback(context, Localization.Loc.Instance["Overlay.ModelLoadFailed"], true, retryRecordId: retryRecordId);
             PublishSessionTerminal(context.SessionId, "failed", safeMessage);
             return;
         }
@@ -2696,7 +2708,7 @@ public sealed partial class DictationOrchestrator : IDisposable
             {
                 transcribeOperation?.Finish(DiagnosticsOutcome.Failed);
                 CaptureDiagnostic(ex, "dictation.transcribe", engineProviderId, engineModelId);
-                AddFailedHistoryRecord(context, wavPath, duration, "", TranscriptionRecordStatus.TranscriptionFailed,
+                var retryRecordId = AddFailedHistoryRecord(context, wavPath, duration, "", TranscriptionRecordStatus.TranscriptionFailed,
                     LanguageSelectionUiMessage.From(ex), engineProviderId, engineModelId);
                 var userMessage = SanitizeForDisplay(LanguageSelectionUiMessage.From(ex), rawText, finalText, failurePrompt, context.StreamingFinalText, context.RecoveredPartialPreview);
                 var diagnosticMessage = TraceTranscriptionFailure(ex, context, rawText, finalText, failurePrompt);
@@ -2716,7 +2728,7 @@ public sealed partial class DictationOrchestrator : IDisposable
                     context,
                     () => _speechFeedback.BeginAnnounceError(userMessage)
                 );
-                ShowFeedback(context, failureMessage, true);
+                ShowFeedback(context, failureMessage, true, retryRecordId: retryRecordId);
                 PublishSessionTerminal(context.SessionId, "failed", userMessage);
                 return;
             }
@@ -3236,7 +3248,7 @@ public sealed partial class DictationOrchestrator : IDisposable
                     InsertionResult.Pasted when commandResult.AutoEnter && finalText.Length == 0 =>
                         Localization.Loc.Instance["Overlay.PressedEnter"],
                     InsertionResult.Pasted or InsertionResult.Typed =>
-                        Localization.Loc.Instance.GetString("Overlay.TypedChars", finalText.Length),
+                        DescribeInsertedWords(finalText),
                     InsertionResult.CopiedToClipboard =>
                         ClipboardFallbackMessage(context.AppProcess),
                     InsertionResult.ActionHandled => Localization.Loc.Instance["ActionResult.Completed"],
@@ -3280,7 +3292,8 @@ public sealed partial class DictationOrchestrator : IDisposable
                     ShowFeedback(context, completionMessage, isError, isCanceled,
                         deliverySucceeded: (insertion is InsertionResult.Pasted or InsertionResult.Typed)
                             && context.CleanupOutcome?.FallbackReason is null,
-                        recoveryText: isError && !string.IsNullOrWhiteSpace(finalText) ? finalText : null);
+                        recoveryText: isError && !string.IsNullOrWhiteSpace(finalText) ? finalText : null,
+                        delivery: CreateDelivery(context, insertion, insertionText, rawText, pressEnter && !enterSuppressed));
                 }
 
                 if (
@@ -3389,7 +3402,7 @@ public sealed partial class DictationOrchestrator : IDisposable
         {
             CaptureDiagnostic(ex, "dictation.post-process", engineProviderId, engineModelId);
             _telemetry.Finish(context.SessionId, "failed");
-            AddFailedHistoryRecord(context, wavPath, duration, rawText ?? "", TranscriptionRecordStatus.ProcessingFailed,
+            var retryRecordId = AddFailedHistoryRecord(context, wavPath, duration, rawText ?? "", TranscriptionRecordStatus.ProcessingFailed,
                 ex.Message, engineProviderId, engineModelId, failurePrompt);
             // Failures before TranscriptionCompletedEvent fires (post-processing,
             // voice-command parsing) surface as transcription failures.
@@ -3410,7 +3423,7 @@ public sealed partial class DictationOrchestrator : IDisposable
             var feedbackText = ex is InvalidOperationException
                 ? safeMessage
                 : Localization.Loc.Instance["Overlay.TranscriptionFailed"];
-            ShowFeedback(context, feedbackText, true);
+            ShowFeedback(context, feedbackText, true, retryRecordId: retryRecordId);
             PublishSessionTerminal(context.SessionId, "failed", safeMessage);
         }
         catch (Exception ex)
@@ -5490,7 +5503,9 @@ public sealed partial class DictationOrchestrator : IDisposable
         bool isError,
         ActionPluginExecutionResult? actionResult = null,
         bool deliverySucceeded = false,
-        string? recoveryText = null
+        string? recoveryText = null,
+        string? retryRecordId = null,
+        OverlayDelivery? delivery = null
     )
     {
         return state with
@@ -5501,13 +5516,20 @@ public sealed partial class DictationOrchestrator : IDisposable
             DeliverySucceeded = deliverySucceeded && !isError && actionResult is null,
             FeedbackText = text,
             RecoveryText = recoveryText,
+            RetryRecordId = retryRecordId,
+            Delivery = delivery,
             ActionResultUrl = actionResult?.Url,
             NotificationIconName = actionResult?.Icon,
-            FeedbackDurationMilliseconds = actionResult?.DisplayDurationMilliseconds ?? (recoveryText is not null ? 10000 : null),
+            // Feedback with buttons stays long enough to reach them, and an error long enough to read.
+            FeedbackDurationMilliseconds = actionResult?.DisplayDurationMilliseconds
+                ?? (isError || recoveryText is not null || retryRecordId is not null || delivery is not null
+                    ? 10000 : null),
             PartialText = null,
             LlmResponseText = null,
             IsRecording = false,
+            ActiveProfileId = null,
             ActiveProfileName = null,
+            ActiveLanguage = null,
             ActiveAppName = null,
             SessionStartedAtUtc = null,
         };
@@ -5616,7 +5638,9 @@ public sealed partial class DictationOrchestrator : IDisposable
         bool isError,
         bool isCanceled = false,
         bool deliverySucceeded = false,
-        string? recoveryText = null
+        string? recoveryText = null,
+        string? retryRecordId = null,
+        OverlayDelivery? delivery = null
     )
     {
         if (!IsContextStillOwningOverlay(context))
@@ -5626,7 +5650,8 @@ public sealed partial class DictationOrchestrator : IDisposable
 
         SetOverlayState(
             context,
-            state => FeedbackState(state, text, isError, deliverySucceeded: deliverySucceeded, recoveryText: recoveryText)
+            state => FeedbackState(state, text, isError, deliverySucceeded: deliverySucceeded,
+                recoveryText: recoveryText, retryRecordId: retryRecordId, delivery: delivery)
         );
         TryRunSessionTerminalFeedback(context, isError, isCanceled);
     }

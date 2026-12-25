@@ -322,6 +322,30 @@ public sealed class TextInsertionService
         );
     }
 
+    /// <summary>
+    ///     Takes back the last paste with the target's own undo. The caller checks that the target
+    ///     still has focus and is not a terminal, where Ctrl+Z suspends the running program.
+    /// </summary>
+    public async Task<bool> UndoPasteAsync(string? targetWindowId)
+    {
+        if (!await _insertionGate.WaitAsync(TimeSpan.Zero))
+        {
+            // A newer insertion is under way, and undo would take that one back.
+            return false;
+        }
+
+        try
+        {
+            return _inputAllowed()
+                   && await FocusTargetWindowAsync(targetWindowId)
+                   && await _platform.SendUndoAsync();
+        }
+        finally
+        {
+            _insertionGate.Release();
+        }
+    }
+
     public async Task<InsertionResult> InsertTextAsync(TextInsertionRequest request)
     {
         var queued = !await _insertionGate.WaitAsync(TimeSpan.Zero);
@@ -1512,6 +1536,9 @@ internal interface ITextInsertionPlatform
     /// </summary>
     Task<bool> SendCopyAsync(bool useTerminalShortcut);
     Task<bool> SendEnterAsync();
+
+    /// <summary>Sends the undo shortcut. False when no backend can press it safely.</summary>
+    Task<bool> SendUndoAsync();
 }
 
 /// <summary>
@@ -1557,6 +1584,7 @@ internal sealed class LinuxTextInsertionPlatform : ITextInsertionPlatform
     // so wtype's Ctrl+V reaches them: Gecko, Chromium/Electron and Qt.
     private static readonly string[] s_ownShortcutToolkitMarkers =
         ["/libxul.so", "/icudtl.dat", "/libQt5Core.so", "/libQt6Core.so"];
+    private readonly Func<char, int?> _findKeyCode = KeyboardLayoutKeys.FindKernelKeyCode;
     private readonly IProcessRunner _ioRunner;
     private readonly Func<Task<bool>> _focusedWindowIsXWayland;
     private readonly Func<Task<bool>> _focusedWindowIsGtk3;
@@ -1630,9 +1658,11 @@ internal sealed class LinuxTextInsertionPlatform : ITextInsertionPlatform
             Task<(int exitCode, string stderr)>
         >? processRunnerWithStderr = null,
         Func<Task<bool>>? focusedWindowIsXWayland = null,
-        Func<Task<bool>>? focusedWindowIsGtk3 = null
+        Func<Task<bool>>? focusedWindowIsGtk3 = null,
+        Func<char, int?>? findKeyCode = null
     )
     {
+        _findKeyCode = findKeyCode ?? KeyboardLayoutKeys.FindKernelKeyCode;
         _ioRunner = new ProcessRunner();
         _snapshot = snapshot;
         _processRunner = processRunner;
@@ -2350,6 +2380,25 @@ internal sealed class LinuxTextInsertionPlatform : ITextInsertionPlatform
                 InputBackend.Ydotool => await RunYdotoolAsync(YdotoolBackend.EnterArgs()),
                 InputBackend.None or _ => false,
             }
+        );
+    }
+
+    public Task<bool> SendUndoAsync()
+    {
+        // ydotool presses physical keys, so it needs the key that types Z in this layout.
+        var undoKey = _findKeyCode('z');
+        return WalkChainAsync(async backend =>
+            backend switch
+            {
+                InputBackend.Wtype => await RunWtypeAsync("-M", "ctrl", "z", "-m", "ctrl"),
+                InputBackend.Xdotool => await SendModifiedKeyAsync("Control_L", "z"),
+                InputBackend.Ydotool => undoKey is { } key
+                                        && await RunYdotoolAsync(YdotoolBackend.ControlKeyArgs(key)),
+                InputBackend.None or _ => false,
+            },
+            undoKey is null ? InputBackend.Ydotool : null,
+            preferYdotool: true,
+            isPasteChord: true
         );
     }
 

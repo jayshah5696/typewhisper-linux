@@ -233,17 +233,19 @@ public sealed partial class DictationOrchestrator
         };
     }
 
-    private void AddFailedHistoryRecord(
+    /// <summary>Returns the id to retry with, or null when there is no entry or no audio to retry.</summary>
+    private string? AddFailedHistoryRecord(
         RecordingContext context, string? wavPath, double duration, string rawText,
         TranscriptionRecordStatus status, string message, string engine, string? model,
         string? prompt = null)
     {
         if (!_settings.Current.SaveToHistoryEnabled)
-            return;
+            return null;
 
         try
         {
-            _history.AddRecord(BuildHistoryRecord(context, Guid.NewGuid().ToString(),
+            var id = Guid.NewGuid().ToString();
+            _history.AddRecord(BuildHistoryRecord(context, id,
                 context.RecordingStart == default ? DateTime.UtcNow : context.RecordingStart,
                 rawText, rawText, duration, null, wavPath, engine, model) with
             {
@@ -251,10 +253,12 @@ public sealed partial class DictationOrchestrator
                 FailureMessage = FailureMessageSanitizer.Sanitize(message, rawText, prompt,
                     context.StreamingFinalText, context.RecoveredPartialPreview),
             });
+            return wavPath is null ? null : id;
         }
         catch (Exception ex)
         {
             Trace.WriteLine($"[Dictation] Failed to save recovery record: {ex.GetType().Name}");
+            return null;
         }
     }
 
@@ -293,7 +297,42 @@ public sealed partial class DictationOrchestrator
     ///     Throws when the capture or the record is gone, when nothing usable comes back, or when
     ///     a dictation or another retry is already running.
     /// </summary>
-    public async Task<TranscriptionRecord> RetryFromHistoryAsync(string recordId, CancellationToken ct = default)
+    public Task<TranscriptionRecord> RetryFromHistoryAsync(string recordId, CancellationToken ct = default) =>
+        RunRecoveryAsync(token => RetryRecordAsync(recordId, token), ct);
+
+    /// <summary>
+    ///     Shows what <paramref name="profileId" /> would have made of a past dictation: transcribes the
+    ///     saved capture with that profile, or starts from the original transcript when no audio was
+    ///     kept, then runs the final pipeline. Nothing is inserted, copied, saved, or learned.
+    /// </summary>
+    public Task<TextProcessingResult> TryProfileAsync(string recordId, string profileId, CancellationToken ct = default) =>
+        RunRecoveryAsync(async token =>
+        {
+            var record = _history.Records.FirstOrDefault(candidate => candidate.Id == recordId)
+                ?? throw new InvalidOperationException(Loc.Instance["History.RetryRecordMissing"]);
+            var profile = _profiles.Profiles.FirstOrDefault(candidate => candidate.Id == profileId)
+                ?? throw new KeyNotFoundException($"Profile '{profileId}' was not found.");
+
+            var text = record.RawText;
+            var language = record.Language;
+            if (_sessionAudioFiles.GetAudioPath(record.AudioFileName) is { } path)
+            {
+                var context = new RecordingContext(-1, record.Timestamp, record.AppProcessName,
+                    record.AppName, record.AppUrl, null, profile, "", null, false, null, null,
+                    LanguageSelection.Automatic, [], token);
+                var capture = await TranscribeCaptureAsync(context, await File.ReadAllBytesAsync(path, token), token);
+                text = SelectRawTextWithPreviewFallback(capture.Result.Text, "", out _);
+                language = capture.Result.DetectedLanguage;
+            }
+
+            if (string.IsNullOrWhiteSpace(text))
+                throw new InvalidOperationException(Loc.Instance["History.RetryEmpty"]);
+            return await ProcessTextAsync(
+                new TextProcessingRequest(text, language, record.AppProcessName, record.AppUrl, profileId), token);
+        }, ct);
+
+    /// <summary>Holds the one recovery slot while <paramref name="work" /> runs; the cancel shortcut stops it.</summary>
+    private async Task<T> RunRecoveryAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken ct)
     {
         CancellationTokenSource recoveryCts;
         TaskCompletionSource completion;
@@ -307,159 +346,11 @@ public sealed partial class DictationOrchestrator
             _recoveryCts = recoveryCts;
             _recoveryCompletion = completion;
         }
-        ct = recoveryCts.Token;
 
         try
         {
             _hotkey.IsCancelShortcutEnabled = true;
-            var record = _history.Records.FirstOrDefault(candidate => candidate.Id == recordId);
-            var path = _sessionAudioFiles.GetAudioPath(record?.AudioFileName);
-            if (record is null || path is null)
-                throw new FileNotFoundException(Loc.Instance["History.RetryAudioMissing"]);
-
-            var profile = record.ProfileId is { } profileId
-                ? _profiles.Profiles.FirstOrDefault(candidate => candidate.Id == profileId)
-                : _profiles.Profiles.FirstOrDefault(candidate => candidate.Name == record.ProfileName);
-            var context = new RecordingContext(-1, record.Timestamp, record.AppProcessName,
-                record.AppName, record.AppUrl, null, profile, "", null, false, null, null,
-                LanguageSelection.Automatic, [], ct)
-            {
-                Capture = new LlmCallCapture(),
-                PersistLlmCalls = _settings.Current.CaptureLlmProvenance,
-                TranscriptionTaskUsed = record.TranscriptionTaskUsed,
-                CleanupTimeoutSeconds = Math.Clamp(_settings.Current.CleanupTimeoutSeconds, 0, 120),
-            };
-            if (IsPromptActionUnavailable(profile?.PromptActionId, ResolvePromptAction(context) is not null))
-                throw new InvalidOperationException(Loc.Instance["History.RetryPromptActionUnavailable"]);
-
-            var rawText = "";
-            var finalText = "";
-            var originalRecord = record;
-            var failureStatus = TranscriptionRecordStatus.TranscriptionFailed;
-            string? prompt = null;
-            double? transcriptionSeconds = null;
-            // From the retry's start, so the model load counts as it does in a dictation.
-            var transcriptionStarted = Stopwatch.GetTimestamp();
-            try
-            {
-                var wav = await File.ReadAllBytesAsync(path, ct);
-                var languageHints = LanguageSelectionResolver.ResolveHints(profile, _settings.Current);
-                var selection = LanguageSelectionResolver.ResolvePrimary(languageHints);
-                var translate = ResolveTranscriptionTask(context) == "translate";
-                var modelId = profile?.TranscriptionModelOverride ?? _settings.Current.SelectedModelId;
-                if (translate && _models.GetTranslationRejection(modelId) is { } translationRejection)
-                    throw new InvalidOperationException(translationRejection);
-                PluginTranscriptionResult result;
-                bool supportsTranslation;
-                await using (var lease = await _models.AcquireTranscriptionAsync(modelId, cancellationToken: ct))
-                {
-                    var plugin = lease.Plugin;
-                    record = record with { EngineUsed = plugin.ProviderId, ModelUsed = plugin.SelectedModelId };
-                    supportsTranslation = plugin.SupportsTranslation;
-                    (selection, languageHints) = plugin.ResolveEffectiveLanguage(selection, languageHints);
-                    result = await plugin.TranscribeAsync(
-                        wav,
-                        selection,
-                        languageHints,
-                        translate,
-                        TranscriptionPromptComposer.ForDictation(plugin, _dictionary.GetEnabledTerms()),
-                        ct
-                    );
-                    transcriptionSeconds = Stopwatch.GetElapsedTime(transcriptionStarted).TotalSeconds;
-                }
-                rawText = SelectRawTextWithPreviewFallback(result.Text, "", out _);
-                if (string.IsNullOrWhiteSpace(rawText))
-                    throw new InvalidOperationException(Loc.Instance["History.RetryEmpty"]);
-
-                failureStatus = TranscriptionRecordStatus.ProcessingFailed;
-                var promptAction = ResolvePromptAction(context);
-                prompt = promptAction?.SystemPrompt;
-                var duration = LinuxDictationShortSpeechPolicy.ComputeDurationSeconds(wav);
-                var language = ResolvePostProcessingSourceLanguage(result.DetectedLanguage,
-                    selection.LanguageTag, translate, supportsTranslation);
-                // If the action became unavailable during transcription, the catch records ProcessingFailed
-                // with the localized message and new raw text, preserving the previous final text.
-                if (IsPromptActionUnavailable(profile?.PromptActionId, ResolvePromptAction(context) is not null))
-                    throw new InvalidOperationException(Loc.Instance["History.RetryPromptActionUnavailable"]);
-                // Recovery has no audio timing snapshot, so it keeps the text vocabulary booster.
-                var processed = await _pipeline.ProcessAsync(rawText,
-                    BuildPipelineOptions(context, duration, language, selection.LanguageTag,
-                        languageHints, translate, supportsTranslation, false, false, record.EngineUsed, record.ModelUsed), ct);
-                finalText = ApplyProfileStyleFormatting(context, ParseVoiceCommands(context, processed.Text).Text);
-                if (string.IsNullOrWhiteSpace(finalText))
-                    throw new InvalidOperationException(Loc.Instance["History.RetryEmpty"]);
-
-                ct.ThrowIfCancellationRequested();
-                var insertion = await _textInsertion.InsertTextAsync(new TextInsertionRequest(finalText, AutoPaste: false));
-                if (insertion != InsertionResult.CopiedToClipboard)
-                    throw new InvalidOperationException(Loc.Instance["History.RetryClipboardFailed"]);
-
-                record = record with
-                {
-                    Status = TranscriptionRecordStatus.Succeeded,
-                    FailureMessage = null,
-                    RawText = rawText,
-                    FinalText = finalText,
-                    DurationSeconds = duration,
-                    Language = result.DetectedLanguage
-                        ?? record.Language
-                        ?? LanguageSelectionResolver
-                            .ResolveOrAutomatic(profile?.InputLanguage, _settings.Current.Language)
-                            .LanguageTag,
-                    InsertionStatus = TextInsertionStatus.CopiedToClipboard,
-                    InsertionFailureReason = null,
-                    CleanupLevelUsed = context.CleanupOutcome?.AppliedLevel ?? ResolveCleanupLevel(context, promptAction),
-                    CleanupOutcome = context.CleanupOutcome,
-                    CleanupApplied = WasPipelineStepChanged(processed, PostProcessingStepNames.Cleanup),
-                    SnippetApplied = WasPipelineStepChanged(processed, PostProcessingStepNames.Snippets),
-                    DictionaryCorrectionApplied = WasPipelineStepChanged(processed, PostProcessingStepNames.Dictionary),
-                    PromptActionApplied = WasPipelineStepSucceeded(processed, PostProcessingStepNames.Llm),
-                    TranslationApplied = WasPipelineStepChanged(processed, PostProcessingStepNames.Translation),
-                    PendingCorrectionSuggestions = [],
-                };
-                record = WithRetryTimings(record, context, transcriptionSeconds);
-            }
-            catch (PluginRequestException) when (ct.IsCancellationRequested)
-            {
-                throw new OperationCanceledException(ct);
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                var message = SanitizeForDisplay(ex.Message, rawText, finalText, prompt);
-                var hasNewRawText = !string.IsNullOrWhiteSpace(rawText);
-                if (!hasNewRawText)
-                    record = originalRecord;
-                var keepsFinalText = string.IsNullOrWhiteSpace(finalText) && !string.IsNullOrWhiteSpace(record.FinalText);
-                var status = hasNewRawText ? failureStatus : record.Status;
-                record = record with
-                {
-                    Status = status,
-                    // A record that still reads as Succeeded keeps its own message: HasFailure
-                    // gates the display, so writing one here would only hide it.
-                    FailureMessage = status == TranscriptionRecordStatus.Succeeded
-                        ? record.FailureMessage : message,
-                    RawText = hasNewRawText ? rawText : record.RawText,
-                    FinalText = !string.IsNullOrWhiteSpace(finalText) ? finalText
-                        : !string.IsNullOrWhiteSpace(record.FinalText) ? record.FinalText
-                        : hasNewRawText ? rawText : record.FinalText,
-                };
-                // The transcription time follows the new raw text; the LLM details follow the final text.
-                if (hasNewRawText)
-                    record = keepsFinalText
-                        ? record with { TranscriptionSeconds = transcriptionSeconds }
-                        : WithRetryTimings(record, context, transcriptionSeconds);
-                if (!_history.TryReplaceRecord(record))
-                    throw new InvalidOperationException(Loc.Instance["History.RetryRecordMissing"]);
-                throw new InvalidOperationException(message);
-            }
-
-            return _history.TryReplaceRecord(record)
-                ? record
-                : throw new InvalidOperationException(Loc.Instance["History.RetryRecordMissing"]);
+            return await work(recoveryCts.Token);
         }
         finally
         {
@@ -473,5 +364,172 @@ public sealed partial class DictationOrchestrator
                 completion.TrySetResult();
             }
         }
+    }
+
+    private sealed record CaptureTranscription(
+        PluginTranscriptionResult Result,
+        LanguageSelection Selection,
+        IReadOnlyList<string> LanguageHints,
+        bool Translate,
+        bool SupportsTranslation,
+        string ProviderId,
+        string? ModelId);
+
+    /// <summary>Transcribes a saved capture with the model, task, and languages of the context's profile.</summary>
+    private async Task<CaptureTranscription> TranscribeCaptureAsync(
+        RecordingContext context, byte[] wav, CancellationToken ct)
+    {
+        var profile = context.Profile;
+        var languageHints = LanguageSelectionResolver.ResolveHints(profile, _settings.Current);
+        var selection = LanguageSelectionResolver.ResolvePrimary(languageHints);
+        var translate = ResolveTranscriptionTask(context) == "translate";
+        var modelId = profile?.TranscriptionModelOverride ?? _settings.Current.SelectedModelId;
+        if (translate && _models.GetTranslationRejection(modelId) is { } translationRejection)
+            throw new InvalidOperationException(translationRejection);
+        await using var lease = await _models.AcquireTranscriptionAsync(modelId, cancellationToken: ct);
+        var plugin = lease.Plugin;
+        (selection, languageHints) = plugin.ResolveEffectiveLanguage(selection, languageHints);
+        var result = await plugin.TranscribeAsync(
+            wav,
+            selection,
+            languageHints,
+            translate,
+            TranscriptionPromptComposer.ForDictation(plugin, _dictionary.GetEnabledTerms()),
+            ct
+        );
+        return new CaptureTranscription(result, selection, languageHints, translate, plugin.SupportsTranslation,
+            plugin.ProviderId, plugin.SelectedModelId);
+    }
+
+    private async Task<TranscriptionRecord> RetryRecordAsync(string recordId, CancellationToken ct)
+    {
+        var record = _history.Records.FirstOrDefault(candidate => candidate.Id == recordId);
+        var path = _sessionAudioFiles.GetAudioPath(record?.AudioFileName);
+        if (record is null || path is null)
+            throw new FileNotFoundException(Loc.Instance["History.RetryAudioMissing"]);
+
+        var profile = record.ProfileId is { } profileId
+            ? _profiles.Profiles.FirstOrDefault(candidate => candidate.Id == profileId)
+            : _profiles.Profiles.FirstOrDefault(candidate => candidate.Name == record.ProfileName);
+        var context = new RecordingContext(-1, record.Timestamp, record.AppProcessName,
+            record.AppName, record.AppUrl, null, profile, "", null, false, null, null,
+            LanguageSelection.Automatic, [], ct)
+        {
+            Capture = new LlmCallCapture(),
+            PersistLlmCalls = _settings.Current.CaptureLlmProvenance,
+            TranscriptionTaskUsed = record.TranscriptionTaskUsed,
+            CleanupTimeoutSeconds = Math.Clamp(_settings.Current.CleanupTimeoutSeconds, 0, 120),
+        };
+        if (IsPromptActionUnavailable(profile?.PromptActionId, ResolvePromptAction(context) is not null))
+            throw new InvalidOperationException(Loc.Instance["History.RetryPromptActionUnavailable"]);
+
+        var rawText = "";
+        var finalText = "";
+        var originalRecord = record;
+        var failureStatus = TranscriptionRecordStatus.TranscriptionFailed;
+        string? prompt = null;
+        double? transcriptionSeconds = null;
+        // From the retry's start, so the model load counts as it does in a dictation.
+        var transcriptionStarted = Stopwatch.GetTimestamp();
+        try
+        {
+            var wav = await File.ReadAllBytesAsync(path, ct);
+            var capture = await TranscribeCaptureAsync(context, wav, ct);
+            transcriptionSeconds = Stopwatch.GetElapsedTime(transcriptionStarted).TotalSeconds;
+            record = record with { EngineUsed = capture.ProviderId, ModelUsed = capture.ModelId };
+            var (result, selection, languageHints, translate, supportsTranslation, _, _) = capture;
+            rawText = SelectRawTextWithPreviewFallback(result.Text, "", out _);
+            if (string.IsNullOrWhiteSpace(rawText))
+                throw new InvalidOperationException(Loc.Instance["History.RetryEmpty"]);
+
+            failureStatus = TranscriptionRecordStatus.ProcessingFailed;
+            var promptAction = ResolvePromptAction(context);
+            prompt = promptAction?.SystemPrompt;
+            var duration = LinuxDictationShortSpeechPolicy.ComputeDurationSeconds(wav);
+            var language = ResolvePostProcessingSourceLanguage(result.DetectedLanguage,
+                selection.LanguageTag, translate, supportsTranslation);
+            // If the action became unavailable during transcription, the catch records ProcessingFailed
+            // with the localized message and new raw text, preserving the previous final text.
+            if (IsPromptActionUnavailable(profile?.PromptActionId, ResolvePromptAction(context) is not null))
+                throw new InvalidOperationException(Loc.Instance["History.RetryPromptActionUnavailable"]);
+            // Recovery has no audio timing snapshot, so it keeps the text vocabulary booster.
+            var processed = await _pipeline.ProcessAsync(rawText,
+                BuildPipelineOptions(context, duration, language, selection.LanguageTag,
+                    languageHints, translate, supportsTranslation, false, false, record.EngineUsed, record.ModelUsed), ct);
+            finalText = ApplyProfileStyleFormatting(context, ParseVoiceCommands(context, processed.Text).Text);
+            if (string.IsNullOrWhiteSpace(finalText))
+                throw new InvalidOperationException(Loc.Instance["History.RetryEmpty"]);
+
+            ct.ThrowIfCancellationRequested();
+            var insertion = await _textInsertion.InsertTextAsync(new TextInsertionRequest(finalText, AutoPaste: false));
+            if (insertion != InsertionResult.CopiedToClipboard)
+                throw new InvalidOperationException(Loc.Instance["History.RetryClipboardFailed"]);
+
+            record = record with
+            {
+                Status = TranscriptionRecordStatus.Succeeded,
+                FailureMessage = null,
+                RawText = rawText,
+                FinalText = finalText,
+                DurationSeconds = duration,
+                Language = result.DetectedLanguage
+                    ?? record.Language
+                    ?? LanguageSelectionResolver
+                        .ResolveOrAutomatic(profile?.InputLanguage, _settings.Current.Language)
+                        .LanguageTag,
+                InsertionStatus = TextInsertionStatus.CopiedToClipboard,
+                InsertionFailureReason = null,
+                CleanupLevelUsed = context.CleanupOutcome?.AppliedLevel ?? ResolveCleanupLevel(context, promptAction),
+                CleanupOutcome = context.CleanupOutcome,
+                CleanupApplied = WasPipelineStepChanged(processed, PostProcessingStepNames.Cleanup),
+                SnippetApplied = WasPipelineStepChanged(processed, PostProcessingStepNames.Snippets),
+                DictionaryCorrectionApplied = WasPipelineStepChanged(processed, PostProcessingStepNames.Dictionary),
+                PromptActionApplied = WasPipelineStepSucceeded(processed, PostProcessingStepNames.Llm),
+                TranslationApplied = WasPipelineStepChanged(processed, PostProcessingStepNames.Translation),
+                PendingCorrectionSuggestions = [],
+            };
+            record = WithRetryTimings(record, context, transcriptionSeconds);
+        }
+        catch (PluginRequestException) when (ct.IsCancellationRequested)
+        {
+            throw new OperationCanceledException(ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            var message = SanitizeForDisplay(ex.Message, rawText, finalText, prompt);
+            var hasNewRawText = !string.IsNullOrWhiteSpace(rawText);
+            if (!hasNewRawText)
+                record = originalRecord;
+            var keepsFinalText = string.IsNullOrWhiteSpace(finalText) && !string.IsNullOrWhiteSpace(record.FinalText);
+            var status = hasNewRawText ? failureStatus : record.Status;
+            record = record with
+            {
+                Status = status,
+                // A record that still reads as Succeeded keeps its own message: HasFailure
+                // gates the display, so writing one here would only hide it.
+                FailureMessage = status == TranscriptionRecordStatus.Succeeded
+                    ? record.FailureMessage : message,
+                RawText = hasNewRawText ? rawText : record.RawText,
+                FinalText = !string.IsNullOrWhiteSpace(finalText) ? finalText
+                    : !string.IsNullOrWhiteSpace(record.FinalText) ? record.FinalText
+                    : hasNewRawText ? rawText : record.FinalText,
+            };
+            // The transcription time follows the new raw text; the LLM details follow the final text.
+            if (hasNewRawText)
+                record = keepsFinalText
+                    ? record with { TranscriptionSeconds = transcriptionSeconds }
+                    : WithRetryTimings(record, context, transcriptionSeconds);
+            if (!_history.TryReplaceRecord(record))
+                throw new InvalidOperationException(Loc.Instance["History.RetryRecordMissing"]);
+            throw new InvalidOperationException(message);
+        }
+
+        return _history.TryReplaceRecord(record)
+            ? record
+            : throw new InvalidOperationException(Loc.Instance["History.RetryRecordMissing"]);
     }
 }

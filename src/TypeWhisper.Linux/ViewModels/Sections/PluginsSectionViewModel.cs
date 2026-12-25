@@ -40,9 +40,6 @@ public partial class PluginsSectionViewModel : ObservableObject
     // An ID, because a queued refresh can replace the row before the view scrolls.
     private string? _revealedPluginId;
 
-    [ObservableProperty]
-    private string _headerSummary = "";
-
     // 0 = Enabled, 1 = Disabled. Drives which plugin list the section shows.
     [ObservableProperty]
     private int _selectedTab;
@@ -314,9 +311,6 @@ public partial class PluginsSectionViewModel : ObservableObject
         {
             Summary += Loc.Instance.GetString("Plugins.SummaryFailed", LoadFailures.Count);
         }
-
-        var enabledCount = plugins.Count(p => p.IsEnabled);
-        HeaderSummary = Loc.Instance.GetString("Plugins.HeaderSummary", plugins.Count, enabledCount);
 
         // An action must not keep running against a plugin that was disabled or replaced.
         foreach (var (pluginId, running) in _runningActions)

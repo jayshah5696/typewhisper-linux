@@ -26,7 +26,7 @@ public sealed class ProfileSummaryConverterTests
             CultureInfo.InvariantCulture
         );
 
-        Assert.Equal("2 app rule(s), 1 URL rule(s)", result);
+        Assert.Equal("App rules: 2, website rules: 1", result);
     }
 
     [Fact]
@@ -47,7 +47,7 @@ public sealed class ProfileSummaryConverterTests
             CultureInfo.InvariantCulture
         );
 
-        Assert.Equal("0 app rule(s), 0 URL rule(s)", result);
+        Assert.Equal("App rules: 0, website rules: 0", result);
     }
 
     [Fact]
@@ -68,14 +68,14 @@ public sealed class ProfileSummaryConverterTests
             CultureInfo.InvariantCulture
         );
 
-        Assert.Equal("2 app rule(s), 1 URL rule(s)", result);
+        Assert.Equal("App rules: 2, website rules: 1", result);
     }
 
     [Theory]
-    [InlineData("en", "0 app rule(s), 0 URL rule(s)")]
-    [InlineData("de", "0 App-Regel(n), 0 URL-Regel(n)")]
-    [InlineData("es", "0 regla(s) de app, 0 regla(s) de URL")]
-    [InlineData("ru", "Правил приложений: 0, правил URL: 0")]
+    [InlineData("en", "App rules: 0, website rules: 0")]
+    [InlineData("de", "App-Regeln: 0, Website-Regeln: 0")]
+    [InlineData("es", "Reglas de app: 0, de sitio: 0")]
+    [InlineData("ru", "Правил приложений: 0, сайтов: 0")]
     public void Convert_AcrossAllLanguages_UsesLocalizedSummary(string lang, string expected)
     {
         var originalLang = Loc.Instance.CurrentLanguage;

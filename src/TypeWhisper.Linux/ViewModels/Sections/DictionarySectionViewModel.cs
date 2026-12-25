@@ -57,14 +57,18 @@ public partial class DictionarySectionViewModel : ObservableObject
     [ObservableProperty]
     private bool _acousticVocabularyBoostingEnabled;
 
+    private readonly UndoBarViewModel? _undoBar;
+
     public DictionarySectionViewModel(
         IDictionaryService dict,
         ISettingsService settings,
         ModelManagerService models,
         IVocabularyRescoringService rescoring,
-        DictionaryAliasSuggestionService aliasSuggestions
+        DictionaryAliasSuggestionService aliasSuggestions,
+        UndoBarViewModel? undoBar = null
     )
     {
+        _undoBar = undoBar;
         _dict = dict;
         _settings = settings;
         _models = models;
@@ -443,6 +447,7 @@ public partial class DictionarySectionViewModel : ObservableObject
     private void Delete(DictionaryEntry entry)
     {
         _dict.DeleteEntry(entry.Id);
+        _undoBar?.OfferDeleted(entry.Original, () => _dict.AddEntry(entry));
     }
 
     [RelayCommand]

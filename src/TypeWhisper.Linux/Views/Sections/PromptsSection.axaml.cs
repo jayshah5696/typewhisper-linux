@@ -1,4 +1,6 @@
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Threading;
 using TypeWhisper.Linux.ViewModels.Sections;
 
 namespace TypeWhisper.Linux.Views.Sections;
@@ -8,6 +10,24 @@ public partial class PromptsSection : UserControl
     public PromptsSection()
     {
         InitializeComponent();
+        Editor.PropertyChanged += OnEditorPropertyChanged;
+    }
+
+    // The form opens under the list, which can be below the visible part of the page.
+    private void OnEditorPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property != IsVisibleProperty || !Editor.IsVisible)
+        {
+            return;
+        }
+
+        Dispatcher.UIThread.Post(
+            () =>
+            {
+                EditorName.Focus();
+                Editor.BringIntoView();
+            },
+            DispatcherPriority.Loaded);
     }
 
     // Re-poll the configured LLM provider(s) for their current model list every

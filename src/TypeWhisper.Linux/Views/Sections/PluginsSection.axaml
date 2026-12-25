@@ -21,7 +21,7 @@
                            IsVisible="{Binding !IsBooleanKind}" />
 
                 <TextBlock Text="{Binding Description}"
-                           FontSize="11"
+                           FontSize="{DynamicResource TwFontCaption}"
                            TextWrapping="Wrap"
                            Foreground="{DynamicResource TwTextSecondaryBrush}"
                            IsVisible="{Binding HasDescription}" />
@@ -65,7 +65,7 @@
 
                 <ToggleButton IsChecked="{Binding RevealSecretMultiline}"
                               Content="{loc:Str Plugins.RevealSecretMultiline}"
-                              FontSize="12"
+                              FontSize="{DynamicResource TwFontCaption}"
                               HorizontalAlignment="Left"
                               IsVisible="{Binding IsSecretMultiline}" />
 
@@ -81,7 +81,7 @@
                       x:DataType="vm:PluginCategoryGroup">
             <StackPanel>
                 <TextBlock Text="{Binding Title}"
-                           Classes="group-title" />
+                           Classes="section-title" />
 
                 <ItemsControl ItemsSource="{Binding Plugins}">
                     <ItemsControl.ItemTemplate>
@@ -109,11 +109,11 @@
                                             <StackPanel Orientation="Horizontal"
                                                         Spacing="8">
                                                 <TextBlock Text="{Binding Name}"
-                                                           FontSize="13.5"
+                                                           FontSize="{DynamicResource TwFontBody}"
                                                            FontWeight="SemiBold" />
                                                 <TextBlock
                                                     Text="{Binding Version, StringFormat='v{0}'}"
-                                                    FontSize="11.5"
+                                                    FontSize="{DynamicResource TwFontCaption}"
                                                     Foreground="{DynamicResource TwTextSecondaryBrush}"
                                                     VerticalAlignment="Center" />
                                             </StackPanel>
@@ -131,14 +131,14 @@
                                                         Classes.user-controlled="{Binding NetworkAccess, Converter={x:Static local:EnumBoolConverter.Instance}, ConverterParameter={x:Static sdkmodels:PluginNetworkAccess.UserControlled}}"
                                                         BorderThickness="1">
                                                     <TextBlock Text="{Binding LocationBadge}"
-                                                            FontSize="11"
+                                                            FontSize="{DynamicResource TwFontCaption}"
                                                             Classes="badge-text" />
                                                 </Border>
                                                 <Border Classes="badge status-badge"
                                                         Classes.enabled="{Binding IsEnabled}"
                                                         BorderThickness="1">
                                                     <TextBlock Text="{Binding StatusBadge}"
-                                                            FontSize="11"
+                                                            FontSize="{DynamicResource TwFontCaption}"
                                                             Classes="badge-text" />
                                                 </Border>
                                             </StackPanel>
@@ -166,7 +166,7 @@
                                                 AutomationProperties.Name="{Binding ExpanderAccessibleName}"
                                                 IsVisible="{Binding HasExpandableSettings}">
                                             <TextBlock Text="{Binding ExpansionGlyph}"
-                                                       FontSize="14"
+                                                       FontSize="{DynamicResource TwFontTitle}"
                                                        HorizontalAlignment="Center"
                                                        VerticalAlignment="Center"
                                                        Foreground="{DynamicResource TwTextPrimaryBrush}" />
@@ -182,7 +182,7 @@
                                         <StackPanel Spacing="14">
                                             <TextBlock Text="{Binding Status}"
                                                        TextWrapping="Wrap"
-                                                       FontSize="11.5"
+                                                       FontSize="{DynamicResource TwFontCaption}"
                                                        Foreground="{DynamicResource TwTextSecondaryBrush}" />
 
                                             <ItemsControl ItemsSource="{Binding SettingFields}"
@@ -197,7 +197,7 @@
                                                             <TextBlock Text="{Binding Label}"
                                                                 FontWeight="SemiBold" />
                                                             <TextBlock Text="{Binding Description}"
-                                                                FontSize="11"
+                                                                FontSize="{DynamicResource TwFontCaption}"
                                                                 TextWrapping="Wrap"
                                                                 Foreground="{DynamicResource TwTextSecondaryBrush}"
                                                                 IsVisible="{Binding HasDescription}" />
@@ -208,7 +208,7 @@
                                                                 IsVisible="{Binding IsSearchable}" />
                                                             <TextBlock
                                                                 Text="{loc:Str Plugins.CollectionNoMatches}"
-                                                                FontSize="11"
+                                                                FontSize="{DynamicResource TwFontCaption}"
                                                                 Foreground="{DynamicResource TwTextSecondaryBrush}"
                                                                 IsVisible="{Binding HasNoMatches}" />
 
@@ -265,7 +265,7 @@
                                                                                     IsVisible="{Binding CanTest}">
                                                                                     <TextBlock
                                                                                         Text="{loc:Str Plugins.CollectionTestInput}"
-                                                                                        FontSize="11.5"
+                                                                                        FontSize="{DynamicResource TwFontCaption}"
                                                                                         Foreground="{DynamicResource TwTextSecondaryBrush}" />
                                                                                     <TextBox
                                                                                         Text="{Binding TestInput}"
@@ -293,7 +293,7 @@
                                                                                         Text="{Binding TestMessage}"
                                                                                         IsVisible="{Binding HasTestMessage}"
                                                                                         TextWrapping="Wrap"
-                                                                                        FontSize="11.5"
+                                                                                        FontSize="{DynamicResource TwFontCaption}"
                                                                                         Foreground="{DynamicResource TwTextPrimaryBrush}" />
                                                                                     <TextBox
                                                                                         Text="{Binding TestOutput}"
@@ -320,7 +320,7 @@
                                                                 IsVisible="{Binding HasTemplates}">
                                                                 <TextBlock
                                                                     Text="{loc:Str Plugins.CollectionTemplate}"
-                                                                    FontSize="11.5"
+                                                                    FontSize="{DynamicResource TwFontCaption}"
                                                                     Foreground="{DynamicResource TwTextSecondaryBrush}" />
                                                                 <StackPanel
                                                                     Orientation="Horizontal"
@@ -344,7 +344,7 @@
                                                                     Text="{Binding SelectedTemplateDescription}"
                                                                     IsVisible="{Binding HasSelectedTemplateDescription}"
                                                                     TextWrapping="Wrap"
-                                                                    FontSize="11"
+                                                                    FontSize="{DynamicResource TwFontCaption}"
                                                                     Foreground="{DynamicResource TwTextSecondaryBrush}" />
                                                             </StackPanel>
                                                         </StackPanel>
@@ -363,7 +363,7 @@
                                                                        Text="{Binding Description}"
                                                                        IsVisible="{Binding HasDescription}"
                                                                        TextWrapping="Wrap"
-                                                                       FontSize="11.5"
+                                                                       FontSize="{DynamicResource TwFontCaption}"
                                                                        Foreground="{DynamicResource TwTextSecondaryBrush}"
                                                                        VerticalAlignment="Center" />
                                                             <!-- ReSharper disable once Xaml.PossibleNullReferenceException (compiled-binding path is null-safe at runtime; analyzer cannot prove non-null) -->
@@ -381,7 +381,7 @@
                                                     Background="{DynamicResource TwWarningSubtleBrush}"
                                                     BorderBrush="{DynamicResource TwWarningBorderBrush}"
                                                     BorderThickness="1"
-                                                    CornerRadius="8"
+                                                    CornerRadius="6"
                                                     Padding="12">
                                                 <!-- Templated so a null PendingAction renders nothing instead of logging binding errors. -->
                                                 <ContentControl Content="{Binding PendingAction}">
@@ -417,7 +417,7 @@
                                                             VerticalAlignment="Center">
                                                     <TextBlock Text="{Binding ActivityMessage}"
                                                                TextWrapping="Wrap"
-                                                               FontSize="11.5"
+                                                               FontSize="{DynamicResource TwFontCaption}"
                                                                Foreground="{DynamicResource TwTextPrimaryBrush}" />
                                                     <ProgressBar Height="6"
                                                                  Minimum="0"
@@ -471,16 +471,6 @@
     </UserControl.Resources>
 
     <UserControl.Styles>
-        <Style Selector="Border.panel">
-            <Setter Property="Background" Value="{DynamicResource TwSurfaceBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource TwBorderSubtleBrush}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="14" />
-        </Style>
-        <Style Selector="Border.badge">
-            <Setter Property="CornerRadius" Value="999" />
-            <Setter Property="Padding" Value="8,3" />
-        </Style>
         <!-- Location badge: cloud by default, recolored for the other network-access kinds. -->
         <Style Selector="Border.location-badge">
             <Setter Property="Background" Value="{DynamicResource TwBadgeCloudBackgroundBrush}" />
@@ -525,32 +515,13 @@
         <Style Selector="Border.status-badge.enabled > TextBlock.badge-text">
             <Setter Property="Foreground" Value="{DynamicResource TwBadgeEnabledTextBrush}" />
         </Style>
-        <Style Selector="TextBlock.group-title">
-            <Setter Property="FontSize" Value="14.5" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Margin" Value="0,8,0,10" />
-        </Style>
     </UserControl.Styles>
 
     <ScrollViewer VerticalScrollBarVisibility="Auto"
                   HorizontalScrollBarVisibility="Disabled">
-        <StackPanel Margin="28"
-                    MaxWidth="980"
+        <StackPanel Margin="28,10,28,28"
+                    MaxWidth="{DynamicResource TwPageMaxWidth}"
                     Spacing="16">
-            <Border Classes="panel"
-                    Padding="18,14">
-                <StackPanel Spacing="4">
-                    <TextBlock Text="{loc:Str Plugins.Extensions}"
-                               FontSize="16"
-                               FontWeight="SemiBold" />
-                    <TextBlock
-                        Text="{loc:Str Plugins.ExtensionsSubtitle}"
-                        FontSize="12.5"
-                        TextWrapping="Wrap"
-                        Foreground="{DynamicResource TwTextSecondaryBrush}" />
-                </StackPanel>
-            </Border>
-
             <Border Classes="panel"
                     Padding="16,14">
                 <StackPanel Spacing="14">
@@ -570,20 +541,10 @@
                                 Content="{Binding DisabledTabLabel}" />
                     </StackPanel>
 
-                    <Border Background="{DynamicResource TwSurfaceRaisedBrush}"
-                            BorderBrush="{DynamicResource TwBorderSubtleBrush}"
-                            BorderThickness="1"
-                            CornerRadius="12"
-                            Padding="14,10">
-                        <TextBlock Text="{Binding HeaderSummary}"
-                                   FontSize="12.5"
-                                   Foreground="{DynamicResource TwTextMutedBrush}" />
-                    </Border>
-
                     <Border Background="{DynamicResource TwWarningSubtleBrush}"
                             BorderBrush="{DynamicResource TwWarningBorderBrush}"
                             BorderThickness="1"
-                            CornerRadius="12"
+                            CornerRadius="10"
                             Padding="14,10"
                             IsVisible="{Binding HasLoadFailures}">
                         <StackPanel Spacing="8">
@@ -598,7 +559,7 @@
                                                        FontWeight="SemiBold"
                                                        Foreground="{DynamicResource TwTextStrongBrush}" />
                                             <TextBlock Text="{Binding Message}"
-                                                       FontSize="11.5"
+                                                       FontSize="{DynamicResource TwFontCaption}"
                                                        TextWrapping="Wrap"
                                                        Foreground="{DynamicResource TwWarningTextBrush}" />
                                         </StackPanel>
@@ -617,14 +578,14 @@
                                     Spacing="10"
                                     IsVisible="{Binding !HasEnabledPlugins}">
                             <TextBlock Text="{loc:Str Plugins.NoInstalledPlugins}"
-                                       FontSize="12.5"
+                                       FontSize="{DynamicResource TwFontBody}"
                                        Foreground="{DynamicResource TwTextSecondaryBrush}"
                                        TextWrapping="Wrap"
                                        IsVisible="{Binding !HasAnyPlugins}" />
                             <StackPanel Spacing="10"
                                         IsVisible="{Binding HasAnyPlugins}">
                                 <TextBlock Text="{loc:Str Plugins.NoEnabledPlugins}"
-                                           FontSize="12.5"
+                                           FontSize="{DynamicResource TwFontBody}"
                                            Foreground="{DynamicResource TwTextSecondaryBrush}"
                                            TextWrapping="Wrap" />
                                 <Button Content="{loc:Str Plugins.ViewDisabledPlugins}"
@@ -644,12 +605,12 @@
                                     Spacing="10"
                                     IsVisible="{Binding !HasDisabledPlugins}">
                             <TextBlock Text="{loc:Str Plugins.NoInstalledPlugins}"
-                                       FontSize="12.5"
+                                       FontSize="{DynamicResource TwFontBody}"
                                        Foreground="{DynamicResource TwTextSecondaryBrush}"
                                        TextWrapping="Wrap"
                                        IsVisible="{Binding !HasAnyPlugins}" />
                             <TextBlock Text="{loc:Str Plugins.NoDisabledPlugins}"
-                                       FontSize="12.5"
+                                       FontSize="{DynamicResource TwFontBody}"
                                        Foreground="{DynamicResource TwTextSecondaryBrush}"
                                        TextWrapping="Wrap"
                                        IsVisible="{Binding HasAnyPlugins}" />

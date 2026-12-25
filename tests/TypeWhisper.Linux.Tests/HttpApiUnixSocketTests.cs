@@ -1689,7 +1689,7 @@ public sealed class HttpApiUnixSocketTests
 
         Assert.False(File.Exists(fixture.DiscoveryPath));
         Assert.Contains(
-            "the CLI cannot connect",
+            "the command line tool cannot find it",
             fixture.Service.StatusText,
             StringComparison.Ordinal
         );

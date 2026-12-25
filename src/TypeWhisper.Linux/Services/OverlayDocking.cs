@@ -18,10 +18,13 @@ internal static class OverlayDocking
             case OverlayPosition.Bottom:
             default: y = area.Bottom - size.Height - inset; break;
         }
-        return new PixelPoint(
-            Math.Clamp(x, area.X, Math.Max(area.X, area.Right - size.Width)),
-            Math.Clamp(y, area.Y, Math.Max(area.Y, area.Bottom - size.Height)));
+        return KeepInside(new PixelPoint(x, y), area, size);
     }
+
+    /// <summary>The nearest position at which all of the window is inside <paramref name="area" />.</summary>
+    public static PixelPoint KeepInside(PixelPoint position, PixelRect area, PixelSize size) => new(
+        Math.Clamp(position.X, area.X, Math.Max(area.X, area.Right - size.Width)),
+        Math.Clamp(position.Y, area.Y, Math.Max(area.Y, area.Bottom - size.Height)));
 
     public static OverlayPosition NearestEdge(PixelPoint point, PixelRect area, OverlayPosition preferred = OverlayPosition.Bottom)
     {

@@ -123,6 +123,15 @@ public sealed class DictationOverlayWindowTests
     }
 
     [Fact]
+    public void DockHint_StaysOnTheScreenItIsDraggedAcross()
+    {
+        var screen = new PixelRect(-1280, 0, 1280, 1024);
+        Assert.Equal(new PixelPoint(-210, 500), OverlayDocking.KeepInside(new(-20, 500), screen, new(210, 32)));
+        Assert.Equal(new PixelPoint(-900, 992), OverlayDocking.KeepInside(new(-900, 1020), screen, new(210, 32)));
+        Assert.Equal(new PixelPoint(-900, 500), OverlayDocking.KeepInside(new(-900, 500), screen, new(210, 32)));
+    }
+
+    [Fact]
     public void Position_UsesScaledInsetsAndKeepsCenterAcrossSizes()
     {
         var area = new PixelRect(-1920, 100, 1920, 1080);

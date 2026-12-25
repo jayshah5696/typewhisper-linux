@@ -11,8 +11,8 @@ public enum OverlayRequester
     Transform,
 
     /// <summary>
-    ///     Ancillary system toasts (e.g. detection-failure feedback) that never own workflow
-    ///     UI; their feedback always ranks transient and waits behind active work.
+    ///     Ancillary system toasts (e.g. detection-failure feedback), which rank transient and
+    ///     wait behind active work, and the retry of a failed dictation, which shows its progress.
     /// </summary>
     System,
 }
@@ -206,6 +206,36 @@ public sealed class OverlayCoordinator
         return true;
     }
 
+    /// <summary>
+    ///     Keeps the presented feedback up while the pointer is on it, so its buttons can be
+    ///     reached. Letting go restarts its full time. New feedback is not held.
+    /// </summary>
+    public void HoldPresentedFeedback(bool hold)
+    {
+        lock (_sync)
+        {
+            if (_presentedToken is not { } token
+                || !TryGetSlotLocked(token, out var slot)
+                || slot.Priority is not (
+                    OverlayPriority.TerminalFeedback or OverlayPriority.TransientFeedback
+                )
+                || slot.IsHeld == hold)
+            {
+                return;
+            }
+
+            slot.IsHeld = hold;
+            if (hold)
+            {
+                CancelExpiryLocked(slot);
+            }
+            else
+            {
+                ReevaluateLocked();
+            }
+        }
+    }
+
     public bool Hide(OverlayPresentationToken token)
     {
         ArgumentNullException.ThrowIfNull(token);
@@ -291,6 +321,7 @@ public sealed class OverlayCoordinator
     private static void SetStateLocked(Slot slot, DictationOverlayState state, int globalAutoHideMilliseconds)
     {
         CancelExpiryLocked(slot);
+        slot.IsHeld = false;
         slot.State = state;
         slot.Priority = DerivePriority(slot, state);
         if (slot.Priority is OverlayPriority.ActiveRecording or OverlayPriority.Processing)
@@ -408,6 +439,7 @@ public sealed class OverlayCoordinator
             {
                 Priority: OverlayPriority.TerminalFeedback or OverlayPriority.TransientFeedback,
                 Expiry: null,
+                IsHeld: false,
             })
         {
             var expiryGeneration = winner.ExpiryGeneration;
@@ -515,6 +547,7 @@ public sealed class OverlayCoordinator
         public DictationOverlayState State { get; set; } = DictationOverlayState.Hidden;
         public OverlayPriority Priority { get; set; }
         public bool HasOwnedWorkflow { get; set; }
+        public bool IsHeld { get; set; }
         public long ExpiryGeneration { get; set; }
         public IDisposable? Expiry { get; set; }
 

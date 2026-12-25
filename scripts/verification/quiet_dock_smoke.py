@@ -99,7 +99,9 @@ def run(out: Path, kind: str):
                 raise AssertionError("No in-progress private dictation session was reported")
             editor = None
             try:
-                drops = [(0, (720, 18)), (2, (18, 450)), (3, (1422, 450)), (1, (720, 882))]
+                width, height = map(int, desktop.size.split("x"))
+                drops = [(0, (width // 2, 18)), (2, (18, height // 2)), (3, (width - 18, height // 2)),
+                         (1, (width // 2, height - 18))]
                 report["drops"] = []
                 app.load_model("needle-whistle", "whistle")
                 for edge, target in drops:
@@ -114,10 +116,10 @@ def run(out: Path, kind: str):
                     pointer(target, "up")
                     wait_value(read_settings, lambda s: s["overlayPosition"] == edge, "persisted dock edge")
                     b = idle()
-                    if edge == 0: correct = b["Y"] == 12 and b["X"] + b["WIDTH"] // 2 == 720
-                    elif edge == 1: correct = b["Y"] + b["HEIGHT"] == 888 and b["X"] + b["WIDTH"] // 2 == 720
-                    elif edge == 2: correct = b["X"] == 12 and b["Y"] + b["HEIGHT"] // 2 == 450
-                    else: correct = b["X"] + b["WIDTH"] == 1428 and b["Y"] + b["HEIGHT"] // 2 == 450
+                    if edge == 0: correct = b["Y"] == 12 and b["X"] + b["WIDTH"] // 2 == width // 2
+                    elif edge == 1: correct = b["Y"] + b["HEIGHT"] == height - 12 and b["X"] + b["WIDTH"] // 2 == width // 2
+                    elif edge == 2: correct = b["X"] == 12 and b["Y"] + b["HEIGHT"] // 2 == height // 2
+                    else: correct = b["X"] + b["WIDTH"] == width - 12 and b["Y"] + b["HEIGHT"] // 2 == height // 2
                     assert correct, (edge, b, read_settings())
                     assert not app.api("/v1/dictation/status")["is_recording"]
                     assert not app.capture_sources()
@@ -178,7 +180,7 @@ def run(out: Path, kind: str):
                 first_session = current_session()
                 app.mic.play(Path("tests/fixtures/librispeech-1462-170145-0012.wav").resolve())
                 click_control("Stop dictation")
-                wait_value(lambda: node("Finishing…"), bool, "compact finishing state")
+                wait_value(lambda: node("Cancel") and not node("Stop dictation"), bool, "compact finishing state")
                 checks["finishing_turns_microphone_off"] = not app.capture_sources()
                 checks["finishing_keeps_cancel_enabled"] = node("Cancel") is not None
                 report["cleanup_requests_before_cancel"] = wait_value(lambda: len(llm.requests), lambda count: count > 0,

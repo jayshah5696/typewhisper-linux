@@ -57,6 +57,19 @@ public partial class ShortcutsSection : UserControl
         _wired.StartHotkeyCaptureCommand.Execute(null);
     }
 
+    private void OnMainShortcutKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        e.Handled = true;
+        _wired?.ApplyHotkeyCommand.Execute(null);
+    }
+
+    // A typed shortcut is saved like every other setting: by leaving the field.
+    private void OnMainShortcutLostFocus(object? sender, FocusChangedEventArgs e)
+    {
+        if (_wired is { IsCapturingHotkey: false, HasUnsavedHotkey: true } vm) vm.ApplyHotkeyCommand.Execute(null);
+    }
+
     private void OnCaptureKeyDown(object? sender, KeyEventArgs e) => _ = CaptureKeyAsync(e, true);
     private void OnCaptureKeyUp(object? sender, KeyEventArgs e) => _ = CaptureKeyAsync(e, false);
 

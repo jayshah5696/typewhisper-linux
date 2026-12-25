@@ -414,19 +414,20 @@ public sealed class SpeechFeedbackService : IDisposable
         return true;
     }
 
-    public void ReadBack(string text, string? language = null)
+    /// <summary>Reads <paramref name="text" /> aloud, or stops current speech and returns null.</summary>
+    public IManualReadback? ReadBack(string text, string? language = null)
     {
         if (StopReadBack())
         {
-            return;
+            return null;
         }
 
         // BeginPlayback re-checks the startup reservation, so a lease installed
         // between the two calls still keeps this off the provider.
-        SpeakCore(
-            new TtsSpeakRequest(text, language, TtsPurpose.ManualReadback),
-            false
-        );
+        return StartPlayback(new TtsSpeakRequest(text, language, TtsPurpose.ManualReadback), requireEnabled: false)
+            is { } playback
+                ? new ManualReadback(this, playback)
+                : null;
     }
 
     public IManualReadback? StartReadBack(string text, string? language)

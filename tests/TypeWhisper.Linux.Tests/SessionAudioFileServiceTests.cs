@@ -142,4 +142,13 @@ public sealed class SessionAudioFileServiceTests : IDisposable
 
         Assert.ThrowsAny<IOException>(() => service.SaveDictationCapture([1, 2, 3]));
     }
+
+    [Fact]
+    public void RestoreAudio_RefusesANameThatLeavesTheCaptureDirectory()
+    {
+        var service = new SessionAudioFileService(_audioDirectory);
+
+        Assert.Throws<ArgumentException>(() => service.RestoreAudio("../outside.wav", [1]));
+        Assert.Null(service.ReadAudio("missing.wav"));
+    }
 }

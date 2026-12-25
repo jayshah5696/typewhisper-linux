@@ -4,24 +4,11 @@
              xmlns:loc="using:TypeWhisper.Linux.Services.Localization"
              x:Class="TypeWhisper.Linux.Views.Sections.GeneralSection"
              x:DataType="vm:GeneralSectionViewModel">
-    <UserControl.Styles>
-        <Style Selector="Border.panel">
-            <Setter Property="Background" Value="{DynamicResource TwSurfaceBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource TwBorderSubtleBrush}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="14" />
-        </Style>
-        <Style Selector="TextBlock.section-title">
-            <Setter Property="FontSize" Value="14.5" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Margin" Value="0,4,0,10" />
-        </Style>
-    </UserControl.Styles>
 
     <ScrollViewer VerticalScrollBarVisibility="Auto"
                   HorizontalScrollBarVisibility="Disabled">
-        <StackPanel Margin="28"
-                    MaxWidth="980"
+        <StackPanel Margin="28,10,28,28"
+                    MaxWidth="{DynamicResource TwPageMaxWidth}"
                     Spacing="18">
             <TextBlock Text="{loc:Str General.Language}"
                        Classes="section-title" />
@@ -53,7 +40,7 @@
                             BorderThickness="0,1,0,0"
                             Padding="18,12">
                         <TextBlock Text="{loc:Str General.UiLanguageHint}"
-                                   FontSize="12"
+                                   FontSize="{DynamicResource TwFontCaption}"
                                    Foreground="{DynamicResource TwTextSecondaryBrush}" />
                     </Border>
                 </Grid>
@@ -81,7 +68,7 @@
                             BorderThickness="0,1,0,0"
                             Padding="18,12">
                         <TextBlock Text="{Binding AutostartStatusText}"
-                                   FontSize="12"
+                                   FontSize="{DynamicResource TwFontCaption}"
                                    TextWrapping="Wrap"
                                    Foreground="{DynamicResource TwTextSecondaryBrush}" />
                     </Border>
@@ -102,7 +89,7 @@
                                 <TextBlock Text="{loc:Str General.CudaPathIntegration}"
                                            FontWeight="SemiBold" />
                                 <TextBlock Text="{loc:Str General.CudaPathRemovalHint}"
-                                           FontSize="12"
+                                           FontSize="{DynamicResource TwFontCaption}"
                                            Foreground="{DynamicResource TwTextSecondaryBrush}"
                                            TextWrapping="Wrap" />
                             </StackPanel>
@@ -119,7 +106,7 @@
                             Padding="18,12"
                             IsVisible="{Binding CudaPathRemovalStatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
                         <TextBlock Text="{Binding CudaPathRemovalStatusText}"
-                                   FontSize="12"
+                                   FontSize="{DynamicResource TwFontCaption}"
                                    Foreground="{DynamicResource TwTextSecondaryBrush}"
                                    TextWrapping="Wrap" />
                     </Border>
@@ -151,12 +138,12 @@
                         <StackPanel Spacing="6">
                             <TextBlock
                                 Text="{loc:Str General.CloseToTrayHint}"
-                                FontSize="12"
+                                FontSize="{DynamicResource TwFontCaption}"
                                 Foreground="{DynamicResource TwTextSecondaryBrush}"
                                 TextWrapping="Wrap" />
                             <TextBlock IsVisible="{Binding IsTrayUnavailable}"
                                        Text="{loc:Str General.CloseToTrayUnavailableHint}"
-                                       FontSize="12"
+                                       FontSize="{DynamicResource TwFontCaption}"
                                        Foreground="{DynamicResource TwWarningTextBrush}"
                                        TextWrapping="Wrap" />
                         </StackPanel>
@@ -218,7 +205,7 @@
                                          Text="{Binding ApiBearerToken}" />
                             </Grid>
                             <TextBlock Text="{loc:Str General.BrowserExtensionHint}"
-                                       FontSize="12"
+                                       FontSize="{DynamicResource TwFontCaption}"
                                        Foreground="{DynamicResource TwTextSecondaryBrush}"
                                        TextWrapping="Wrap" />
                         </StackPanel>
@@ -229,7 +216,7 @@
                             BorderThickness="0,1,0,0"
                             Padding="18,12">
                         <TextBlock Text="{Binding ApiStatusText}"
-                                   FontSize="12"
+                                   FontSize="{DynamicResource TwFontCaption}"
                                    Foreground="{DynamicResource TwTextSecondaryBrush}" />
                     </Border>
                 </Grid>
@@ -251,7 +238,7 @@
                                     <TextBlock Grid.ColumnSpan="2"
                                                Text="{Binding Label}"
                                                IsVisible="{Binding HasLabel}"
-                                               FontSize="12"
+                                               FontSize="{DynamicResource TwFontCaption}"
                                                Foreground="{DynamicResource TwTextSecondaryBrush}"
                                                TextWrapping="Wrap"
                                                Margin="0,0,0,4" />
@@ -259,7 +246,7 @@
                                                          Grid.Column="0"
                                                          Text="{Binding Command}"
                                                          FontFamily="monospace"
-                                                         FontSize="12"
+                                                         FontSize="{DynamicResource TwFontCaption}"
                                                          TextWrapping="Wrap"
                                                          VerticalAlignment="Center" />
                                     <Button Grid.Row="1"
@@ -276,7 +263,7 @@
                     </ItemsControl>
                     <TextBlock Text="{Binding CurlCopyStatusText}"
                                IsVisible="{Binding CurlCopyStatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                               FontSize="12"
+                               FontSize="{DynamicResource TwFontCaption}"
                                Foreground="{DynamicResource TwTextSecondaryBrush}" />
                 </StackPanel>
             </Border>
@@ -295,7 +282,7 @@
                                 <TextBlock Text="{Binding CliStatusText}"
                                            FontWeight="SemiBold" />
                                 <TextBlock Text="{Binding CliBundledPathText}"
-                                           FontSize="12"
+                                           FontSize="{DynamicResource TwFontCaption}"
                                            Foreground="{DynamicResource TwTextSecondaryBrush}"
                                            TextWrapping="Wrap"
                                            Margin="0,4,0,0" />
@@ -322,12 +309,12 @@
                         <StackPanel Spacing="6">
                             <TextBlock
                                 Text="{loc:Str General.CliInstallHint}"
-                                FontSize="12"
+                                FontSize="{DynamicResource TwFontCaption}"
                                 Foreground="{DynamicResource TwTextSecondaryBrush}"
                                 TextWrapping="Wrap" />
                             <TextBlock
                                 Text="{loc:Str General.CliCompletionHint}"
-                                FontSize="12"
+                                FontSize="{DynamicResource TwFontCaption}"
                                 Foreground="{DynamicResource TwTextSecondaryBrush}"
                                 TextWrapping="Wrap" />
                         </StackPanel>
@@ -349,7 +336,7 @@
                                             <TextBlock Grid.ColumnSpan="2"
                                                        Text="{Binding Label}"
                                                        IsVisible="{Binding HasLabel}"
-                                                       FontSize="12"
+                                                       FontSize="{DynamicResource TwFontCaption}"
                                                        Foreground="{DynamicResource TwTextSecondaryBrush}"
                                                        TextWrapping="Wrap"
                                                        Margin="0,0,0,4" />
@@ -357,7 +344,7 @@
                                                                  Grid.Column="0"
                                                                  Text="{Binding Command}"
                                                                  FontFamily="monospace"
-                                                                 FontSize="12"
+                                                                 FontSize="{DynamicResource TwFontCaption}"
                                                                  TextWrapping="Wrap"
                                                                  VerticalAlignment="Center" />
                                             <Button Grid.Row="1"
@@ -374,7 +361,7 @@
                             </ItemsControl>
                             <TextBlock Text="{Binding CliCopyStatusText}"
                                        IsVisible="{Binding CliCopyStatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                                       FontSize="12"
+                                       FontSize="{DynamicResource TwFontCaption}"
                                        Foreground="{DynamicResource TwTextSecondaryBrush}" />
                         </StackPanel>
                     </Border>
@@ -392,12 +379,12 @@
                         <TextBlock Text="{loc:Str General.BrowserExtension}"
                                    FontWeight="SemiBold" />
                         <TextBlock Text="{loc:Str General.BrowserExtensionDescription}"
-                                   FontSize="12"
+                                   FontSize="{DynamicResource TwFontCaption}"
                                    Foreground="{DynamicResource TwTextSecondaryBrush}"
                                    TextWrapping="Wrap" />
                         <TextBlock Text="{Binding BrowserExtensionStatusText}"
                                    IsVisible="{Binding BrowserExtensionStatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                                   FontSize="12"
+                                   FontSize="{DynamicResource TwFontCaption}"
                                    Foreground="{DynamicResource TwTextSecondaryBrush}"
                                    TextWrapping="Wrap" />
                     </StackPanel>

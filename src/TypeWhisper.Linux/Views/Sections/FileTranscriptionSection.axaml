@@ -6,47 +6,11 @@
              x:Class="TypeWhisper.Linux.Views.Sections.FileTranscriptionSection"
              x:DataType="vm:FileTranscriptionSectionViewModel">
     <UserControl.Styles>
-        <Style Selector="Border.section-panel">
-            <Setter Property="Background" Value="{DynamicResource TwSurfaceBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource TwBorderSubtleBrush}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="14" />
-            <Setter Property="Margin" Value="0,0,0,18" />
-        </Style>
-        <Style Selector="Border.section-row">
-            <Setter Property="Padding" Value="18,14" />
-        </Style>
-        <Style Selector="TextBlock.page-title">
-            <Setter Property="FontSize" Value="16" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Margin" Value="0,0,0,6" />
-        </Style>
-        <Style Selector="TextBlock.page-subtitle">
-            <Setter Property="FontSize" Value="13" />
-            <Setter Property="Foreground" Value="{DynamicResource TwTextSecondaryBrush}" />
-            <Setter Property="TextWrapping" Value="Wrap" />
-        </Style>
-        <Style Selector="TextBlock.section-label">
-            <Setter Property="FontSize" Value="11" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Foreground" Value="{DynamicResource TwTextTertiaryBrush}" />
-            <Setter Property="Margin" Value="0,0,0,8" />
-        </Style>
-        <Style Selector="TextBlock.row-title">
-            <Setter Property="FontSize" Value="12.5" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-        </Style>
-        <Style Selector="TextBlock.row-hint">
-            <Setter Property="FontSize" Value="12" />
-            <Setter Property="Foreground" Value="{DynamicResource TwTextSecondaryBrush}" />
-            <Setter Property="TextWrapping" Value="Wrap" />
-            <Setter Property="Margin" Value="0,4,0,0" />
-        </Style>
         <Style Selector="Border.drop-zone">
             <Setter Property="Background" Value="{DynamicResource TwSurfaceAltBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource TwBorderBrush}" />
             <Setter Property="BorderThickness" Value="1.5" />
-            <Setter Property="CornerRadius" Value="14" />
+            <Setter Property="CornerRadius" Value="10" />
         </Style>
         <Style Selector="Border.drop-zone.drag-over">
             <Setter Property="Background" Value="{DynamicResource TwAccentSubtleBrush}" />
@@ -56,11 +20,9 @@
 
     <ScrollViewer VerticalScrollBarVisibility="Auto"
                   HorizontalScrollBarVisibility="Disabled">
-        <StackPanel Margin="28"
-                    MaxWidth="860">
+        <StackPanel Margin="28,10,28,28"
+                    MaxWidth="{DynamicResource TwPageMaxWidth}">
             <StackPanel Margin="0,0,0,18">
-                <TextBlock Text="{loc:Str FileTranscription.Title}"
-                           Classes="page-title" />
                 <TextBlock
                     Text="{loc:Str FileTranscription.Subtitle}"
                     Classes="page-subtitle" />
@@ -101,7 +63,7 @@
                             <StackPanel HorizontalAlignment="Center"
                                         Spacing="8">
                                 <TextBlock Text="{loc:Str FileTranscription.DragHere}"
-                                           FontSize="15"
+                                           FontSize="{DynamicResource TwFontTitle}"
                                            FontWeight="SemiBold"
                                            HorizontalAlignment="Center" />
                                 <TextBlock
@@ -111,7 +73,7 @@
                                     HorizontalAlignment="Center"
                                     MaxWidth="460" />
                                 <TextBlock Text="{Binding ImporterUnavailableReason}"
-                                           FontSize="12"
+                                           FontSize="{DynamicResource TwFontCaption}"
                                            Foreground="{DynamicResource TwTextBodyBrush}"
                                            IsVisible="{Binding ShowImporterUnavailableReason}"
                                            TextAlignment="Center"
@@ -156,8 +118,9 @@
             </Border>
 
             <TextBlock Text="{loc:Str FileTranscription.Queue}"
-                       Classes="section-label" />
-            <Border Classes="section-panel">
+                       Classes="section-label"
+                       IsVisible="{Binding HasItems}" />
+            <Border Classes="section-panel" IsVisible="{Binding HasItems}">
                 <StackPanel>
                     <Border Classes="section-row">
                         <Grid ColumnDefinitions="*,Auto"
@@ -213,7 +176,7 @@
                                             <TextBlock Text="{Binding FileName}"
                                                        FontWeight="SemiBold" />
                                             <TextBlock Text="{Binding StatusText}"
-                                                       FontSize="12"
+                                                       FontSize="{DynamicResource TwFontCaption}"
                                                        Foreground="{DynamicResource TwTextSecondaryBrush}"
                                                        TextWrapping="Wrap" />
                                         </StackPanel>
@@ -251,8 +214,10 @@
             </Border>
 
             <TextBlock Text="{loc:Str FileTranscription.Transcript}"
-                       Classes="section-label" />
+                       Classes="section-label"
+                       IsVisible="{Binding HasItems}" />
             <Border Classes="section-panel"
+                    IsVisible="{Binding HasItems}"
                     Margin="0">
                 <StackPanel>
                     <Border Classes="section-row">
@@ -261,7 +226,8 @@
                             <StackPanel Margin="0,0,16,0">
                                 <TextBlock Text="{loc:Str FileTranscription.Result}"
                                            Classes="row-title" />
-                                <TextBlock Classes="row-hint">
+                                <TextBlock Classes="row-hint"
+                                           IsVisible="{Binding DetectedLanguage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
                                     <Run Text="{loc:Str FileTranscription.DetectedLanguage}" />
                                     <Run Text="{Binding DetectedLanguage}" />
                                 </TextBlock>
@@ -404,11 +370,11 @@
                                             <TextBlock Text="{Binding FileName}"
                                                        FontWeight="SemiBold" />
                                             <TextBlock Text="{Binding OutputPath}"
-                                                       FontSize="12"
+                                                       FontSize="{DynamicResource TwFontCaption}"
                                                        Foreground="{DynamicResource TwTextSecondaryBrush}"
                                                        TextWrapping="Wrap" />
                                             <TextBlock Text="{Binding ErrorMessage}"
-                                                       FontSize="12"
+                                                       FontSize="{DynamicResource TwFontCaption}"
                                                        Foreground="{DynamicResource TwErrorTextBrush}"
                                                        TextWrapping="Wrap"
                                                        IsVisible="{Binding ShowsFailure}" />
@@ -416,7 +382,7 @@
                                                  source file could not be deleted); Success alone
                                                  would hide it. -->
                                             <TextBlock Text="{Binding ErrorMessage}"
-                                                       FontSize="12"
+                                                       FontSize="{DynamicResource TwFontCaption}"
                                                        Foreground="{DynamicResource TwWarningTextBrush}"
                                                        TextWrapping="Wrap"
                                                        IsVisible="{Binding ShowsWarning}" />

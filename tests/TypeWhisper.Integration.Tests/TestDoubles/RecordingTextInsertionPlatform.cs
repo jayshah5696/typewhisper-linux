@@ -227,4 +227,16 @@ internal sealed class RecordingTextInsertionPlatform : ITextInsertionPlatform
 
         return Task.FromResult(true);
     }
+
+    public int UndoCount { get; private set; }
+
+    public Task<bool> SendUndoAsync()
+    {
+        lock (_gate)
+        {
+            UndoCount++;
+        }
+
+        return Task.FromResult(true);
+    }
 }

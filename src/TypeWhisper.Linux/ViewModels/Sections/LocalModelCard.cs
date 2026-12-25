@@ -24,6 +24,10 @@ public sealed partial class LocalModelCard(
     [ObservableProperty]
     private string _stateText = "";
 
+    /// <summary>The state needs words: work in progress, a failure, or a model that cannot be used.</summary>
+    [ObservableProperty]
+    private bool _showState;
+
     [ObservableProperty]
     private bool _isActive;
 
@@ -132,18 +136,62 @@ public sealed partial class LocalModelCard(
         ? EngineName
         : $"{Loc.Instance["Dictation.ModelDownloadSize"]}: {sizeDescription} · {EngineName}";
 
-    public string CapabilityText => string.Join(" · ",
-        Loc.Instance.GetString("Dictation.ModelStreaming", KnownSupport(Metadata.SupportsStreaming)),
-        Loc.Instance.GetString("Dictation.ModelTranslation", KnownSupport(Metadata.SupportsTranslation)),
-        Loc.Instance.GetString("Dictation.ModelLanguageDetection", KnownSupport(Metadata.SupportsLanguageDetection)));
+    /// <summary>Only what the model is known to do; a missing or unknown ability says nothing.</summary>
+    public string CapabilityText => string.Join(" · ", new[]
+    {
+        LanguageCount > 1 ? Loc.Instance.GetString("Dictation.ModelLanguageCount", LanguageCount) : null,
+        Metadata.SupportsStreaming == true ? Loc.Instance["Dictation.ModelStreaming"] : null,
+        Metadata.SupportsLanguageDetection == true ? Loc.Instance["Dictation.ModelLanguageDetection"] : null,
+        Metadata.SupportsTranslation == true ? Loc.Instance["Dictation.ModelTranslation"] : null,
+    }.OfType<string>());
 
-    public string LanguagesText => Loc.Instance.GetString("Dictation.ModelLanguages",
-        Metadata.Languages is { Count: > 0 } languages
-            ? string.Join(", ", languages.Select(code => DictationSectionViewModel.GetLanguageDisplayName(code) ?? code))
-            : Loc.Instance["Dictation.ModelMetadataUnknown"]);
+    private int LanguageCount => Metadata.Languages?.Count ?? Metadata.LanguageCount;
 
+    // The catalog measures every model with the same recordings, so these two compare across cards.
+    // Other published results stay in the details, because their conditions differ.
+    private const string AccuracyDataset = "FLEURS test";
+    private const string SpeedDataset = "30-second dictation reference";
+    private const double SlowestSpeedSeconds = 15;
+
+    private PluginModelBenchmark? AccuracyResult
+    {
+        get
+        {
+            var results = Metadata.ReferenceBenchmarks?.Where(result => result.Dataset == AccuracyDataset).ToList();
+            return results?.FirstOrDefault(result => result.Language == Loc.Instance.CurrentLanguage)
+                   ?? results?.FirstOrDefault(result => result.Language == "en");
+        }
+    }
+
+    // The slowest published run, which is the one without a graphics card.
+    private double? SpeedSeconds => Metadata.ReferenceBenchmarks?
+        .Where(result => result.Dataset == SpeedDataset).Max(result => (double?)result.Value);
+
+    public bool HasAccuracy => AccuracyResult is not null;
+    public double Accuracy => Math.Clamp(100 - (AccuracyResult?.Value ?? 100), 0, 100);
+    public string AccuracyText => AccuracyResult is { } result
+        ? Loc.Instance.GetString("Dictation.ModelAccuracy", DictationSectionViewModel.GetLanguageDisplayName(result.Language) ?? result.Language)
+        : "";
+    public string AccuracyValueText => $"{Accuracy:0}%";
+
+    public bool HasSpeed => SpeedSeconds is not null;
+    public double Speed => Math.Clamp(100 * (1 - (SpeedSeconds ?? SlowestSpeedSeconds) / SlowestSpeedSeconds), 2, 100);
+    public string SpeedValueText => Loc.Instance.GetString("Dictation.ModelSpeedValue", $"{SpeedSeconds:0.0}");
+    public bool HasComparison => HasAccuracy || HasSpeed;
+
+    /// <summary>The one model to get when the user has no preference.</summary>
+    [ObservableProperty]
+    private bool _isBestForUser;
+
+    public bool HasLanguages => Metadata.Languages is { Count: > 0 };
+    public string LanguagesText => HasLanguages
+        ? Loc.Instance.GetString("Dictation.ModelLanguages", string.Join(", ",
+            Metadata.Languages!.Select(code => DictationSectionViewModel.GetLanguageDisplayName(code) ?? code)))
+        : "";
+
+    public bool HasLicense => !string.IsNullOrWhiteSpace(Metadata.License);
     public string LicenseText => Loc.Instance.GetString("Dictation.ModelLicense",
-        Metadata.License ?? Loc.Instance["Dictation.ModelMetadataUnknown"]);
+        Metadata.License ?? "");
     public string? LicenseUrl => Metadata.LicenseUrl;
     public bool HasReferenceBenchmarks => Metadata.ReferenceBenchmarks is { Count: > 0 };
     public string ReferenceBenchmarkText => string.Join("\n\n", (Metadata.ReferenceBenchmarks ?? []).Select(result =>
@@ -154,6 +202,10 @@ public sealed partial class LocalModelCard(
         OnPropertyChanged(nameof(DetailText));
         OnPropertyChanged(nameof(CapabilityText));
         OnPropertyChanged(nameof(LanguagesText));
+        OnPropertyChanged(nameof(Accuracy));
+        OnPropertyChanged(nameof(AccuracyText));
+        OnPropertyChanged(nameof(AccuracyValueText));
+        OnPropertyChanged(nameof(SpeedValueText));
         OnPropertyChanged(nameof(LicenseText));
         OnPropertyChanged(nameof(ReferenceBenchmarkText));
         RefreshTestStatus();
@@ -161,13 +213,6 @@ public sealed partial class LocalModelCard(
         OnPropertyChanged(nameof(RemoveText));
         OnPropertyChanged(nameof(LinkedSourceText));
     }
-
-    private static string KnownSupport(bool? support) => Loc.Instance[support switch
-    {
-        true => "Dictation.ModelMetadataYes",
-        false => "Dictation.ModelMetadataNo",
-        null => "Dictation.ModelMetadataUnknown",
-    }];
 
     // Cached so progress ticks do not stat every model's files.
     internal bool Downloaded { get; set; }

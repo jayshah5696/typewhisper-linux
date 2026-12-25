@@ -791,7 +791,11 @@ public sealed partial class YdotoolSetupHelper
             string.IsNullOrWhiteSpace(run.StandardError)
                 ? run.StandardOutput
                 : run.StandardError
-        );
+        )
+        {
+            // pkexec exits with 126 when the user closes the password prompt.
+            Cancelled = run.ExitCode == 126,
+        };
     }
 
     /// <summary>
@@ -1123,5 +1127,8 @@ public sealed partial class YdotoolSetupHelper
             && (UdevRulePresent || UinputAccessible);
     }
 
-    public sealed record SetupResult(bool Success, string Message, string? Detail = null);
+    public sealed record SetupResult(bool Success, string Message, string? Detail = null)
+    {
+        public bool Cancelled { get; init; }
+    }
 }

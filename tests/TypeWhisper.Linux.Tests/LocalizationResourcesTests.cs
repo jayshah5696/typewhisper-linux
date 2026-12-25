@@ -401,7 +401,7 @@ public sealed partial class LocalizationResourcesTests
             }
         )
         {
-            Assert.Contains("reload or re-login", catalog[key], StringComparison.Ordinal);
+            Assert.Contains("log in again", catalog[key], StringComparison.Ordinal);
             Assert.DoesNotContain("startup", catalog[key], StringComparison.OrdinalIgnoreCase);
         }
     }
@@ -516,8 +516,8 @@ public sealed partial class LocalizationResourcesTests
             Assert.False(string.IsNullOrWhiteSpace(value), $"Canonical key is empty: {key}");
         }
 
-        Assert.Contains("older hotkey or activation mode", en["Shortcuts.DesktopIntegrationStaleHint"]);
-        Assert.Contains("old desktop shortcut may stay authoritative", en["Shortcuts.DesktopIntegrationStaleHint"]);
+        Assert.Contains("old shortcut or mode", en["Shortcuts.DesktopIntegrationStaleHint"]);
+        Assert.Contains("the new one may not work", en["Shortcuts.DesktopIntegrationStaleHint"]);
         Assert.Contains("Refresh desktop integration", en["Shortcuts.RefreshDesktopIntegrationOn"]);
     }
 

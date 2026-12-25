@@ -14,18 +14,8 @@
         <converters:AliasSuggestionsAvailableConverter x:Key="AliasSuggestionsAvailableConverter" />
     </UserControl.Resources>
     <UserControl.Styles>
-        <Style Selector="TextBlock.page-title">
-            <Setter Property="FontSize" Value="16" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-        </Style>
-        <Style Selector="Border.panel">
-            <Setter Property="Background" Value="{DynamicResource TwSurfaceBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource TwBorderSubtleBrush}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="14" />
-        </Style>
         <Style Selector="Border.tab-button">
-            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="CornerRadius" Value="6" />
             <Setter Property="Padding" Value="12,8" />
             <Setter Property="Margin" Value="0,0,8,0" />
         </Style>
@@ -75,7 +65,7 @@
             <Setter Property="Background" Value="{DynamicResource TwSurfaceBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource TwBorderSubtleBrush}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="12" />
+            <Setter Property="CornerRadius" Value="10" />
             <Setter Property="Padding" Value="16,14" />
             <Setter Property="Margin" Value="0,0,0,10" />
             <Setter Property="Width" Value="252" />
@@ -85,14 +75,11 @@
 
     <ScrollViewer VerticalScrollBarVisibility="Auto"
                   HorizontalScrollBarVisibility="Disabled">
-        <StackPanel Margin="28"
-                    MaxWidth="980">
+        <StackPanel Margin="28,10,28,28"
+                    MaxWidth="{DynamicResource TwPageMaxWidth}">
             <Grid ColumnDefinitions="*,Auto,Auto,Auto"
                   ColumnSpacing="10"
                   Margin="0,0,0,14">
-                <TextBlock Text="{loc:Str Dictionary.Title}"
-                           Classes="page-title"
-                           VerticalAlignment="Center" />
                 <Button Grid.Column="1"
                         Content="{loc:Str Dictionary.SuggestAliases}"
                         Command="{Binding AliasSuggestions.OpenCommand}"
@@ -126,10 +113,10 @@
                         IsVisible="{Binding IsOpen}">
                     <StackPanel Spacing="10">
                         <TextBlock Text="{loc:Str Dictionary.AliasesTitle}"
-                                   FontSize="13"
+                                   FontSize="{DynamicResource TwFontBody}"
                                    FontWeight="SemiBold" />
                         <TextBlock Text="{loc:Str Dictionary.AliasesIntro}"
-                                   FontSize="12"
+                                   FontSize="{DynamicResource TwFontCaption}"
                                    Foreground="{DynamicResource TwTextSecondaryBrush}"
                                    TextWrapping="Wrap" />
                         <Grid ColumnDefinitions="*,160,*"
@@ -139,17 +126,17 @@
                             <TextBlock Grid.Row="0"
                                        Grid.Column="0"
                                        Text="{loc:Str Dictionary.AliasesTerm}"
-                                       FontSize="12"
+                                       FontSize="{DynamicResource TwFontCaption}"
                                        Foreground="{DynamicResource TwTextSecondaryBrush}" />
                             <TextBlock Grid.Row="0"
                                        Grid.Column="1"
                                        Text="{loc:Str Dictionary.AliasesLanguage}"
-                                       FontSize="12"
+                                       FontSize="{DynamicResource TwFontCaption}"
                                        Foreground="{DynamicResource TwTextSecondaryBrush}" />
                             <TextBlock Grid.Row="0"
                                        Grid.Column="2"
                                        Text="{loc:Str Dictionary.AliasesModel}"
-                                       FontSize="12"
+                                       FontSize="{DynamicResource TwFontCaption}"
                                        Foreground="{DynamicResource TwTextSecondaryBrush}" />
                             <TextBox Grid.Row="1"
                                      Grid.Column="0"
@@ -174,7 +161,7 @@
                                       AutomationProperties.Name="{loc:Str Dictionary.AliasesModel}" />
                         </Grid>
                         <TextBlock Text="{loc:Str Dictionary.AliasesPrivacy}"
-                                   FontSize="12"
+                                   FontSize="{DynamicResource TwFontCaption}"
                                    Foreground="{DynamicResource TwTextSecondaryBrush}"
                                    TextWrapping="Wrap" />
                         <ProgressBar IsIndeterminate="True"
@@ -196,7 +183,7 @@
                         </ScrollViewer>
                         <TextBlock Text="{Binding Status}"
                                    IsVisible="{Binding HasStatus}"
-                                   FontSize="12"
+                                   FontSize="{DynamicResource TwFontCaption}"
                                    Foreground="{DynamicResource TwWarningTextBrush}"
                                    TextWrapping="Wrap" />
                         <StackPanel Orientation="Horizontal"
@@ -254,6 +241,73 @@
             </StackPanel>
 
             <Border Classes="panel"
+                    Padding="14,12"
+                    Margin="0,0,0,12"
+                    IsVisible="{Binding ShowAddBar}">
+                <StackPanel Spacing="6">
+                    <Grid ColumnDefinitions="*,Auto,*,120"
+                          ColumnSpacing="10">
+                        <TextBox Grid.Column="0"
+                                 AutomationProperties.Name="{loc:Str History.Original}"
+                                 Text="{Binding NewOriginal}"
+                                 PlaceholderText="{loc:Str Dictionary.OriginalPlaceholder}" />
+                        <TextBlock Grid.Column="1"
+                                   Text="→"
+                                   VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TwTextSecondaryBrush}" />
+                        <TextBox Grid.Column="2"
+                                 AutomationProperties.Name="{loc:Str Dictionary.ReplacementPlaceholder}"
+                                 Text="{Binding NewReplacement}"
+                                 PlaceholderText="{loc:Str Dictionary.ReplacementPlaceholder}" />
+                        <NumericUpDown Grid.Column="3"
+                                       AutomationProperties.Name="{loc:Str Dictionary.PriorityPlaceholder}"
+                                       Minimum="0"
+                                       Maximum="999"
+                                       Value="{Binding NewPriority}"
+                                       PlaceholderText="{loc:Str Dictionary.PriorityPlaceholder}" />
+                    </Grid>
+                    <Grid ColumnDefinitions="Auto,Auto,Auto,Auto,*,Auto"
+                          ColumnSpacing="10">
+                        <ToggleButton Grid.Column="0"
+                                      IsChecked="{Binding IsNewTypeCorrection}"
+                                      Content="{loc:Str Dictionary.TypeCorrection}"
+                                      Padding="10,6" />
+                        <ToggleButton Grid.Column="1"
+                                      IsChecked="{Binding IsNewTypeTerm}"
+                                      Content="{loc:Str Dictionary.TypeTerm}"
+                                      Padding="10,6" />
+                        <CheckBox Grid.Column="2"
+                                  Content="Aa"
+                                  AutomationProperties.Name="{loc:Str Dictionary.CaseSensitive}"
+                                  IsChecked="{Binding CaseSensitive}"
+                                  ToolTip.Tip="{loc:Str Dictionary.CaseSensitive}"
+                                  VerticalAlignment="Center" />
+                        <CheckBox Grid.Column="3"
+                                  Content=".*"
+                                  AutomationProperties.Name="{loc:Str Dictionary.Regex}"
+                                  IsChecked="{Binding NewIsRegex}"
+                                  IsVisible="{Binding IsNewTypeCorrection}"
+                                  ToolTip.Tip="{loc:Str Dictionary.Regex}"
+                                  VerticalAlignment="Center" />
+                        <Button Grid.Column="5"
+                                Content="{loc:Str Dictionary.Add}"
+                                Command="{Binding AddEntryCommand}"
+                                Padding="14,7" />
+                    </Grid>
+                    <TextBlock Text="{loc:Str Dictionary.ReplacementEscapesHint}"
+                               IsVisible="{Binding IsNewTypeCorrection}"
+                               TextWrapping="Wrap"
+                               FontSize="{DynamicResource TwFontCaption}"
+                               Foreground="{DynamicResource TwTextSecondaryBrush}" />
+                    <TextBlock Text="{Binding RegexValidationError}"
+                               IsVisible="{Binding HasRegexValidationError}"
+                               FontSize="{DynamicResource TwFontCaption}"
+                               Foreground="{DynamicResource TwWarningTextBrush}"
+                               TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
+            <Border Classes="panel"
                     Padding="12"
                     Margin="0,0,0,12"
                     IsVisible="{Binding ShowFilterRow}">
@@ -268,13 +322,13 @@
                                Text="{Binding EntryCount, Converter={x:Static loc:LocFormatConverter.Instance}, ConverterParameter=Dictionary.EntriesCount}"
                                VerticalAlignment="Center"
                                Foreground="{DynamicResource TwTextSecondaryBrush}"
-                               FontSize="12" />
+                               FontSize="{DynamicResource TwFontCaption}" />
                 </Grid>
             </Border>
 
             <TextBlock
                 Text="{loc:Str Dictionary.PacksHeader}"
-                FontSize="12.5"
+                FontSize="{DynamicResource TwFontBody}"
                 Foreground="{DynamicResource TwTextSecondaryBrush}"
                 TextWrapping="Wrap"
                 Margin="0,0,0,12"
@@ -292,12 +346,12 @@
                                           Foreground="{DynamicResource TwTextDisabledBrush}"
                                           HorizontalAlignment="Center" />
                         <TextBlock Text="{Binding EmptyStateTitle}"
-                                   FontSize="16"
+                                   FontSize="{DynamicResource TwFontTitle}"
                                    FontWeight="SemiBold"
                                    HorizontalAlignment="Center"
                                    Margin="0,10,0,0" />
                         <TextBlock Text="{Binding EmptyStateSubtitle}"
-                                   FontSize="12"
+                                   FontSize="{DynamicResource TwFontCaption}"
                                    Foreground="{DynamicResource TwTextSecondaryBrush}"
                                    HorizontalAlignment="Center"
                                    Margin="0,6,0,0" />
@@ -323,11 +377,11 @@
                                               RowDefinitions="Auto,Auto,Auto">
                                             <StackPanel Classes="entry-name">
                                                 <TextBlock Text="{Binding Original}"
-                                                           FontSize="13"
+                                                           FontSize="{DynamicResource TwFontBody}"
                                                            TextWrapping="Wrap"
                                                            FontWeight="SemiBold" />
                                                 <TextBlock Text="{Binding Replacement}"
-                                                           FontSize="12"
+                                                           FontSize="{DynamicResource TwFontCaption}"
                                                            TextWrapping="Wrap"
                                                            Foreground="{DynamicResource TwTextSecondaryBrush}"
                                                            Margin="0,4,0,0"
@@ -344,7 +398,7 @@
                                                         CornerRadius="999"
                                                         Padding="8,3">
                                                     <TextBlock Text="{Binding EntryType, Converter={x:Static loc:LocEnumConverter.Instance}, ConverterParameter=Dictionary.Type}"
-                                                               FontSize="10.5"
+                                                               FontSize="{DynamicResource TwFontCaption}"
                                                                Foreground="{DynamicResource TwTextPrimaryBrush}" />
                                                 </Border>
                                                 <Border Background="{DynamicResource TwSurfaceRaisedBrush}"
@@ -354,7 +408,7 @@
                                                         Padding="8,3"
                                                         IsVisible="{Binding CaseSensitive}">
                                                     <TextBlock Text="Aa"
-                                                               FontSize="10.5"
+                                                               FontSize="{DynamicResource TwFontCaption}"
                                                                Foreground="{DynamicResource TwTextPrimaryBrush}" />
                                                 </Border>
                                                 <Border Background="{DynamicResource TwSurfaceRaisedBrush}"
@@ -365,7 +419,7 @@
                                                         ToolTip.Tip="{loc:Str Dictionary.Regex}"
                                                         IsVisible="{Binding IsRegex}">
                                                     <TextBlock Text=".*"
-                                                               FontSize="10.5"
+                                                               FontSize="{DynamicResource TwFontCaption}"
                                                                Foreground="{DynamicResource TwTextPrimaryBrush}" />
                                                 </Border>
                                                 <Border Background="{DynamicResource TwSurfaceRaisedBrush}"
@@ -374,7 +428,7 @@
                                                         CornerRadius="999"
                                                         Padding="8,3">
                                                     <TextBlock Text="{Binding UsageCount, StringFormat='{}{0}x'}"
-                                                               FontSize="10.5"
+                                                               FontSize="{DynamicResource TwFontCaption}"
                                                                Foreground="{DynamicResource TwTextPrimaryBrush}" />
                                                 </Border>
                                                 <Border Background="{DynamicResource TwSurfaceRaisedBrush}"
@@ -383,7 +437,7 @@
                                                         CornerRadius="999"
                                                         Padding="8,3">
                                                     <TextBlock Text="{Binding Priority, Converter={x:Static loc:LocFormatConverter.Instance}, ConverterParameter=Dictionary.PriorityBadge}"
-                                                               FontSize="10.5"
+                                                               FontSize="{DynamicResource TwFontCaption}"
                                                                Foreground="{DynamicResource TwTextPrimaryBrush}" />
                                                 </Border>
                                             </WrapPanel>
@@ -468,7 +522,7 @@
                                         <Grid ColumnDefinitions="*,Auto"
                                               ColumnSpacing="14">
                                             <StackPanel>
-                                                <TextBlock FontSize="13"
+                                                <TextBlock FontSize="{DynamicResource TwFontBody}"
                                                            FontWeight="SemiBold"
                                                            TextWrapping="Wrap"
                                                            MaxLines="2">
@@ -477,11 +531,11 @@
                                                     <Run Text="{Binding Name}" />
                                                 </TextBlock>
                                                 <TextBlock Text="{Binding TermCountLabel}"
-                                                           FontSize="11"
+                                                           FontSize="{DynamicResource TwFontCaption}"
                                                            Foreground="{DynamicResource TwTextSecondaryBrush}"
                                                            Margin="0,2,0,0" />
                                                 <TextBlock Text="{Binding TermsPreview}"
-                                                           FontSize="12"
+                                                           FontSize="{DynamicResource TwFontCaption}"
                                                            Foreground="{DynamicResource TwTextSecondaryBrush}"
                                                            MaxLines="2"
                                                            TextTrimming="CharacterEllipsis"
@@ -506,88 +560,21 @@
 
             <Border Classes="panel"
                     Padding="14,12"
-                    Margin="0,0,0,12"
-                    IsVisible="{Binding ShowAddBar}">
-                <StackPanel Spacing="6">
-                    <Grid ColumnDefinitions="*,Auto,*,92"
-                          ColumnSpacing="10">
-                        <TextBox Grid.Column="0"
-                                 AutomationProperties.Name="{loc:Str History.Original}"
-                                 Text="{Binding NewOriginal}"
-                                 PlaceholderText="{loc:Str Dictionary.OriginalPlaceholder}" />
-                        <TextBlock Grid.Column="1"
-                                   Text="→"
-                                   VerticalAlignment="Center"
-                                   Foreground="{DynamicResource TwTextSecondaryBrush}" />
-                        <TextBox Grid.Column="2"
-                                 AutomationProperties.Name="{loc:Str Dictionary.ReplacementPlaceholder}"
-                                 Text="{Binding NewReplacement}"
-                                 PlaceholderText="{loc:Str Dictionary.ReplacementPlaceholder}" />
-                        <NumericUpDown Grid.Column="3"
-                                       AutomationProperties.Name="{loc:Str Dictionary.PriorityPlaceholder}"
-                                       Minimum="0"
-                                       Maximum="999"
-                                       Value="{Binding NewPriority}"
-                                       PlaceholderText="{loc:Str Dictionary.PriorityPlaceholder}" />
-                    </Grid>
-                    <Grid ColumnDefinitions="Auto,Auto,Auto,Auto,*,Auto"
-                          ColumnSpacing="10">
-                        <ToggleButton Grid.Column="0"
-                                      IsChecked="{Binding IsNewTypeCorrection}"
-                                      Content="{loc:Str Dictionary.TypeCorrection}"
-                                      Padding="10,6" />
-                        <ToggleButton Grid.Column="1"
-                                      IsChecked="{Binding IsNewTypeTerm}"
-                                      Content="{loc:Str Dictionary.TypeTerm}"
-                                      Padding="10,6" />
-                        <CheckBox Grid.Column="2"
-                                  Content="Aa"
-                                  AutomationProperties.Name="{loc:Str Dictionary.CaseSensitive}"
-                                  IsChecked="{Binding CaseSensitive}"
-                                  ToolTip.Tip="{loc:Str Dictionary.CaseSensitive}"
-                                  VerticalAlignment="Center" />
-                        <CheckBox Grid.Column="3"
-                                  Content=".*"
-                                  AutomationProperties.Name="{loc:Str Dictionary.Regex}"
-                                  IsChecked="{Binding NewIsRegex}"
-                                  IsVisible="{Binding IsNewTypeCorrection}"
-                                  ToolTip.Tip="{loc:Str Dictionary.Regex}"
-                                  VerticalAlignment="Center" />
-                        <Button Grid.Column="5"
-                                Content="{loc:Str Dictionary.Add}"
-                                Command="{Binding AddEntryCommand}"
-                                Padding="14,7" />
-                    </Grid>
-                    <TextBlock Text="{loc:Str Dictionary.ReplacementEscapesHint}"
-                               IsVisible="{Binding IsNewTypeCorrection}"
-                               TextWrapping="Wrap"
-                               FontSize="12"
-                               Foreground="{DynamicResource TwTextSecondaryBrush}" />
-                    <TextBlock Text="{Binding RegexValidationError}"
-                               IsVisible="{Binding HasRegexValidationError}"
-                               FontSize="12"
-                               Foreground="{DynamicResource TwWarningTextBrush}"
-                               TextWrapping="Wrap" />
-                </StackPanel>
-            </Border>
-
-            <Border Classes="panel"
-                    Padding="14,12"
                     Margin="0,0,0,12">
                 <Grid ColumnDefinitions="*,Auto"
                       ColumnSpacing="16">
                     <StackPanel>
                         <TextBlock Text="{loc:Str Dictionary.EnableVocabularyBoosting}"
-                                   FontSize="13"
+                                   FontSize="{DynamicResource TwFontBody}"
                                    FontWeight="SemiBold" />
                         <TextBlock
                             Text="{loc:Str Dictionary.VocabularyBoostingHint}"
-                            FontSize="12"
+                            FontSize="{DynamicResource TwFontCaption}"
                             Foreground="{DynamicResource TwTextSecondaryBrush}"
                             TextWrapping="Wrap"
                             Margin="0,4,0,0" />
                         <TextBlock Text="{Binding VocabularyBoostingStatusText}"
-                                   FontSize="12"
+                                   FontSize="{DynamicResource TwFontCaption}"
                                    Foreground="{DynamicResource TwTextSecondaryBrush}"
                                    Margin="0,8,0,0" />
                     </StackPanel>
@@ -606,16 +593,16 @@
                       ColumnSpacing="16">
                     <StackPanel>
                         <TextBlock Text="{loc:Str Dictionary.EnableAcousticBoosting}"
-                                   FontSize="13"
+                                   FontSize="{DynamicResource TwFontBody}"
                                    FontWeight="SemiBold" />
                         <TextBlock
                             Text="{loc:Str Dictionary.AcousticBoostingHint}"
-                            FontSize="12"
+                            FontSize="{DynamicResource TwFontCaption}"
                             Foreground="{DynamicResource TwTextSecondaryBrush}"
                             TextWrapping="Wrap"
                             Margin="0,4,0,0" />
                         <TextBlock Text="{Binding AcousticBoostingStatusText}"
-                                   FontSize="12"
+                                   FontSize="{DynamicResource TwFontCaption}"
                                    Foreground="{DynamicResource TwTextSecondaryBrush}"
                                    Margin="0,8,0,0" />
                     </StackPanel>

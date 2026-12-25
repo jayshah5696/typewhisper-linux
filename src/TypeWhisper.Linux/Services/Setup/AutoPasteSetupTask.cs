@@ -34,6 +34,19 @@ public sealed class AutoPasteSetupTask : ISetupTask
     public string Title => Loc.Instance["Setup.AutoPasteTitle"];
     public SetupTaskSeverity Severity => SetupTaskSeverity.Required;
 
+    public string? MissingPackage
+    {
+        get
+        {
+            if (!IsWayland)
+            {
+                return _commands.GetSnapshot().HasXdotool ? null : "xdotool";
+            }
+
+            return _ydotool.IsCurrentlyConfigured().BinaryInstalled ? null : "ydotool";
+        }
+    }
+
     public bool AppliesToThisMachine()
     {
         return true;
@@ -123,7 +136,7 @@ public sealed class AutoPasteSetupTask : ISetupTask
         try
         {
             var setup = await _ydotool.SetUpAsync(ct).ConfigureAwait(false);
-            result = new SetupActionOutcome(setup.Success, setup.Message, setup.Detail);
+            result = new SetupActionOutcome(setup.Success, setup.Message, setup.Detail) { Cancelled = setup.Cancelled };
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

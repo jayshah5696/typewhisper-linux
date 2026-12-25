@@ -193,8 +193,7 @@ public record AppSettings
     // Overlay
     public bool ShowFloatingControl { get; init; }
     public OverlayPosition OverlayPosition { get; init; } = OverlayPosition.Bottom;
-    public OverlayWidget OverlayLeftWidget { get; init; } = OverlayWidget.Waveform;
-    public OverlayWidget OverlayRightWidget { get; init; } = OverlayWidget.Timer;
+    public OverlaySize OverlaySize { get; init; } = OverlaySize.Full;
     public int PreviewBubbleAutoHideMilliseconds { get; init; } = DefaultPreviewBubbleAutoHideMilliseconds;
     public double? OverlayCustomLeft { get; init; }
     public double? OverlayCustomTop { get; init; }
@@ -258,6 +257,17 @@ public record AppSettings
 
     // Prompt Palette
     public string PromptPaletteHotkey { get; init; } = "";
+    /// <summary>The prompt the palette ran last, which it lists first next time.</summary>
+    public string? LastPromptActionId { get; init; }
+
+    /// <summary>Apps for which the user declined Home's offer to create a profile.</summary>
+    public IReadOnlyList<string> DismissedProfileSuggestions
+    {
+        get;
+        // JsonSerializer passes null for a null JSON value.
+        // ReSharper disable once NullCoalescingConditionIsAlwaysNotNullAccordingToAPIContract
+        init => field = value ?? [];
+    } = [];
     public string? DefaultLlmProvider { get; init; }
 
     // Spoken commands (keyphrase command mode). When enabled, a dictation that starts
@@ -302,8 +312,11 @@ public record AppSettings
     // UI Language (null = auto-detect from system)
     public string? UiLanguage { get; init; }
 
-    // Dark keeps the look of releases that had no theme choice.
-    public InterfaceTheme InterfaceTheme { get; init; } = InterfaceTheme.Dark;
+    // A settings file from before this choice existed loads as Dark (see SettingsService).
+    public InterfaceTheme InterfaceTheme { get; init; } = InterfaceTheme.System;
+
+    // Scales every text size in the app's windows.
+    public int InterfaceTextSizePercent { get; init; } = 100;
 
     // Dashboard
     public int DashboardSelectedPeriod { get; init; }
@@ -406,6 +419,8 @@ public record AppSettings
             MinPreviewBubbleAutoHideMilliseconds,
             MaxPreviewBubbleAutoHideMilliseconds);
     }
+
+    public static int NormalizeInterfaceTextSizePercent(int percent) => Math.Clamp(percent, 90, 150);
 
     public static int NormalizeLiveTextWindowWidth(int width) =>
         Math.Clamp(width, MinLiveTextWindowWidth, MaxLiveTextWindowWidth);

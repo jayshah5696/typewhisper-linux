@@ -161,7 +161,7 @@ public sealed class DictationOrchestratorTerminalMultilineFallbackTests
                 // A terminal target must not hide the actionable setup diagnosis behind the
                 // generic "paste with Ctrl+Shift+V" hint.
                 const string expectedMessage =
-                    "Copied to clipboard. ydotool socket not reachable — open Settings → Text insertion to check daemon status.";
+                    "Copied. ydotool is not running: check Settings → Text insertion. Or paste with Ctrl+V.";
                 Assert.Equal("ready", result.Status);
                 Assert.Contains(
                     overlayStates,

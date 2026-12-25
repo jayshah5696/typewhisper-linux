@@ -36,7 +36,20 @@ public sealed record DictationOverlayState
     public string? ActionResultUrl { get; init; }
     public string? NotificationIconName { get; init; }
     public int? FeedbackDurationMilliseconds { get; init; }
+    /// <summary>Id of the history entry that can be tried again after a failure.</summary>
+    public string? RetryRecordId { get; init; }
+
+    public OverlayDelivery? Delivery { get; init; }
+
+    /// <summary>Value of <see cref="ActiveLanguage" /> while the engine detects the language.</summary>
+    public const string AutomaticLanguage = "auto";
+
+    public string? ActiveProfileId { get; init; }
     public string? ActiveProfileName { get; init; }
+
+    /// <summary>Spoken language codes for display, or null while the profile is not known yet.</summary>
+    public string? ActiveLanguage { get; init; }
+
     public string? ActiveAppName { get; init; }
     public DateTime? SessionStartedAtUtc { get; init; }
 }

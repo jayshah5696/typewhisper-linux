@@ -1,10 +1,20 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using System.Diagnostics;
 using TypeWhisper.Linux.Services.Localization;
 
 namespace TypeWhisper.Linux.Services;
+
+/// <summary>What the tray icon tells the user at a glance.</summary>
+public enum TrayActivity
+{
+    Idle,
+    Recording,
+    Working,
+}
 
 /// <summary>
 ///     Linux tray icon via Avalonia's built-in TrayIcon (StatusNotifierItem on
@@ -15,6 +25,8 @@ namespace TypeWhisper.Linux.Services;
 public sealed class TrayIconService : IDisposable
 {
     private readonly IProcessRunner _runner;
+    private readonly Dictionary<TrayActivity, WindowIcon?> _icons = [];
+    private TrayActivity _activity;
     private NativeMenuItem? _copyLastMenuItem;
     private NativeMenuItem? _dictationMenuItem;
     private bool _disposed;
@@ -100,7 +112,7 @@ public sealed class TrayIconService : IDisposable
         {
             _trayIcon = new TrayIcon
             {
-                ToolTipText = "TypeWhisper", IsVisible = true, Menu = BuildMenu(), Icon = LoadIcon(),
+                ToolTipText = "TypeWhisper", IsVisible = true, Menu = BuildMenu(), Icon = IconFor(_activity),
             };
             _trayIcon.Clicked += (_, _) => ShowSettingsRequested?.Invoke(this, EventArgs.Empty);
 
@@ -121,10 +133,60 @@ public sealed class TrayIconService : IDisposable
         }
     }
 
-    // ReSharper disable once UnusedMember.Global  public API surface (dynamic tray tooltip update); not currently called in-tree
-    public void UpdateTooltip(string text)
+    /// <summary>The activity a presented overlay state stands for; a result message counts as idle.</summary>
+    internal static TrayActivity ActivityOf(DictationOverlayState state) =>
+        !state.IsOverlayVisible || state.ShowFeedback ? TrayActivity.Idle
+        : state.IsRecording ? TrayActivity.Recording
+        : TrayActivity.Working;
+
+    /// <summary>Shows on the icon, tooltip and first menu item what the app is doing. UI thread only.</summary>
+    public void ShowActivity(TrayActivity activity)
     {
-        _trayIcon?.ToolTipText = text;
+        if (_disposed || _activity == activity)
+        {
+            return;
+        }
+
+        _activity = activity;
+        if (_trayIcon is null)
+        {
+            return;
+        }
+
+        _trayIcon.Icon = IconFor(activity);
+        RefreshActivityText();
+    }
+
+    internal string ToolTip => _trayIcon?.ToolTipText ?? "";
+
+    private void RefreshActivityText()
+    {
+        _trayIcon?.ToolTipText = _activity switch
+        {
+            TrayActivity.Recording => $"TypeWhisper: {Loc.Instance["Tray.Recording"]}",
+            TrayActivity.Working => $"TypeWhisper: {Loc.Instance["Tray.Working"]}",
+            TrayActivity.Idle or _ => "TypeWhisper",
+        };
+        _dictationMenuItem?.Header = DictationLabel;
+    }
+
+    private string DictationLabel =>
+        Loc.Instance[_activity == TrayActivity.Recording ? "Overlay.StopDictation" : "Tray.StartDictation"];
+
+    private WindowIcon? IconFor(TrayActivity activity)
+    {
+        if (!_icons.TryGetValue(activity, out var icon))
+        {
+            icon = activity switch
+            {
+                TrayActivity.Recording => LoadIcon(Color.Parse("#E5484D")),
+                TrayActivity.Working => LoadIcon(Color.Parse("#F5A524")),
+                TrayActivity.Idle or _ => LoadIcon(null),
+            };
+            _icons[activity] = icon;
+        }
+
+        return icon;
     }
 
     /// <summary>
@@ -187,7 +249,24 @@ public sealed class TrayIconService : IDisposable
             ]
             : [];
 
-    private static WindowIcon? LoadIcon()
+    // A dot in the corner marks activity, so the app stays recognizable in both states.
+    private static WindowIcon WithDot(Bitmap logo, Color dot)
+    {
+        var size = logo.PixelSize;
+        var radius = size.Width * 0.24;
+        var center = new Point(size.Width - radius, size.Height - radius);
+        var image = new RenderTargetBitmap(size);
+        using (var context = image.CreateDrawingContext())
+        {
+            context.DrawImage(logo, new Rect(logo.Size), new Rect(0, 0, size.Width, size.Height));
+            context.DrawEllipse(new SolidColorBrush(dot), new Pen(Brushes.White, size.Width / 16.0), center,
+                radius - size.Width / 32.0, radius - size.Width / 32.0);
+        }
+
+        return new WindowIcon(image);
+    }
+
+    private static WindowIcon? LoadIcon(Color? dot)
     {
         // 32x32 PNG is preferred; most SNI hosts downscale cleanly from there.
         // Fall back to the .ico if the PNG is missing.
@@ -197,6 +276,14 @@ public sealed class TrayIconService : IDisposable
 
         try
         {
+            if (dot is { } color)
+            {
+                using var logo = File.Exists(png)
+                    ? new Bitmap(png)
+                    : new Bitmap(AssetLoader.Open(new Uri("avares://typewhisper/Resources/typewhisper-32.png")));
+                return WithDot(logo, color);
+            }
+
             if (File.Exists(png))
             {
                 return new WindowIcon(png);
@@ -223,7 +310,7 @@ public sealed class TrayIconService : IDisposable
     {
         var menu = new NativeMenu();
 
-        _dictationMenuItem = new NativeMenuItem(Loc.Instance["Tray.ToggleDictation"]);
+        _dictationMenuItem = new NativeMenuItem(DictationLabel);
         _dictationMenuItem.Click += (_, _) =>
             DictationToggleRequested?.Invoke(this, EventArgs.Empty);
 
@@ -261,7 +348,7 @@ public sealed class TrayIconService : IDisposable
             return;
         }
 
-        _dictationMenuItem!.Header = Loc.Instance["Tray.ToggleDictation"];
+        RefreshActivityText();
         _pasteLastMenuItem!.Header = Loc.Instance["Tray.PasteLastTranscription"];
         _copyLastMenuItem!.Header = Loc.Instance["Tray.CopyLastTranscription"];
         _settingsMenuItem!.Header = Loc.Instance["Tray.Settings"];

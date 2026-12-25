@@ -17,19 +17,19 @@
             <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="0,0,0,14">
                 <StackPanel Spacing="4">
                     <TextBlock Text="{Binding SelectedProfileDisplayName}"
-                               FontSize="18"
+                               FontSize="{DynamicResource TwFontHeading}"
                                FontWeight="SemiBold" />
                     <TextBlock Text="{Binding SelectedProfileSummary}"
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                               Foreground="{DynamicResource TwTextSecondaryBrush}"
                                TextWrapping="Wrap" />
                 </StackPanel>
                 <Border Grid.Column="1"
                         Padding="10,6"
                         CornerRadius="999"
-                        Background="{DynamicResource ControlFillColorSecondaryBrush}"
+                        Background="{DynamicResource TwSurfaceRaisedBrush}"
                         VerticalAlignment="Center">
                     <TextBlock Text="{Binding MatchStatusText}"
-                               FontSize="11"
+                               FontSize="{DynamicResource TwFontCaption}"
                                FontWeight="SemiBold" />
                 </Border>
             </Grid>
@@ -38,11 +38,11 @@
                        Text="{loc:Str ProfilesContext.SelectProfileFirst}"
                        Margin="0,0,0,14"
                        TextWrapping="Wrap"
-                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                       Foreground="{DynamicResource TwTextSecondaryBrush}"
                        IsVisible="{Binding ShowLiveContextProfileHint}" />
 
             <Border Grid.Row="2"
-                    Background="{DynamicResource ControlFillColorSecondaryBrush}"
+                    Background="{DynamicResource TwSurfaceRaisedBrush}"
                     CornerRadius="10"
                     Padding="12"
                     Margin="0,0,0,10">
@@ -51,7 +51,7 @@
                         <TextBlock Text="{loc:Str ProfilesContext.CurrentApp}" FontWeight="SemiBold" />
                         <TextBlock Text="{Binding CurrentProcessName}" />
                         <TextBlock Text="{Binding CurrentWindowTitle}"
-                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                   Foreground="{DynamicResource TwTextSecondaryBrush}"
                                    TextWrapping="Wrap"
                                    IsVisible="{Binding HasCurrentWindowTitle}" />
                     </StackPanel>
@@ -65,7 +65,7 @@
             </Border>
 
             <Border Grid.Row="3"
-                    Background="{DynamicResource ControlFillColorSecondaryBrush}"
+                    Background="{DynamicResource TwSurfaceRaisedBrush}"
                     CornerRadius="10"
                     Padding="12">
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
@@ -76,11 +76,11 @@
                         <!-- Window title is shown here too as context for which
                              browser tab/page the URL was extracted from. -->
                         <TextBlock Text="{Binding CurrentWindowTitle}"
-                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                   Foreground="{DynamicResource TwTextSecondaryBrush}"
                                    TextWrapping="Wrap"
                                    IsVisible="{Binding HasCurrentWindowTitle}" />
                         <TextBlock Text="{loc:Str ProfilesContext.NoBrowserUrl}"
-                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                   Foreground="{DynamicResource TwTextSecondaryBrush}"
                                    IsVisible="{Binding ShowNoBrowserUrlHint}" />
                     </StackPanel>
                     <Button Grid.Column="1"

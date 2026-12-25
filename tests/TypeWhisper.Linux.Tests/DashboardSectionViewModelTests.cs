@@ -107,7 +107,7 @@ public sealed class DashboardSectionViewModelTests : IDisposable
         Assert.Equal("8s", sut.AverageDurationLabel);
         Assert.True(sut.HasTopApps);
         Assert.Equal("code", sut.TopApps[0].AppProcessName);
-        Assert.Equal("2 dictations · 6 words", sut.TopApps[0].Summary);
+        Assert.Equal("Dictations: 2 · Words: 6", sut.TopApps[0].Summary);
         Assert.Equal("66.7%", sut.InsertionSuccessRateLabel);
         Assert.Equal("1", sut.PastedCountLabel);
         Assert.Equal("1", sut.TypedCountLabel);
@@ -618,6 +618,53 @@ public sealed class DashboardSectionViewModelTests : IDisposable
         Assert.Equal(Loc.Instance["Dashboard.NoModelSelected"], sut.CurrentModelDisplayName);
         Assert.True(sut.HasSetupAction);
         Assert.Equal("warning", sut.ReadinessTone);
+    }
+
+    [Fact]
+    public async Task Readiness_WhenTheModelIsMissing_DoesNotBlameOptionalSetup()
+    {
+        var settings = new SettingsService(Path.Join(_tempDir, "settings.json"));
+        settings.Update(s => s with { SelectedModelId = null });
+
+        using var sut = new DashboardSectionViewModel(
+            new HistoryService(Path.Join(_tempDir, "history.json")),
+            settings,
+            new HistoryInsightsService(),
+            new FakeStatistics(),
+            setupTasks: [new FakeDashboardSetupTask("extension", "Window detection", SetupTaskSeverity.Recommended,
+                SetupTaskStatusKind.NeedsAction, "Extension not installed.", "Open install page")],
+            postToUi: action => action()
+        );
+
+        await sut.RefreshReadinessAsync();
+
+        Assert.Equal(Loc.Instance["Dashboard.NoModelSelected"], sut.SetupNextActionTitle);
+        Assert.Equal(Loc.Instance["Dashboard.SelectModelHint"], sut.ReadinessSubtitle);
+        Assert.False(sut.CanRunDirectSetupAction);
+    }
+
+    [Fact]
+    public async Task Readiness_WhilePluginsStillLoad_DoesNotAskForADownload()
+    {
+        var settings = new SettingsService(Path.Join(_tempDir, "settings.json"));
+        settings.Update(s => s with { SelectedModelId = ModelManagerService.GetPluginModelId("provider", "base") });
+        using var plugins = TestPluginManagerFactory.Create();
+        using var models = new ModelManagerService(plugins, settings);
+        using var sut = new DashboardSectionViewModel(
+            new HistoryService(Path.Join(_tempDir, "history.json")),
+            settings,
+            new HistoryInsightsService(),
+            new FakeStatistics(),
+            plugins: plugins,
+            models: models,
+            postToUi: action => action()
+        );
+
+        await sut.RefreshReadinessAsync();
+
+        Assert.Equal("busy", sut.ReadinessTone);
+        Assert.Equal("base", sut.CurrentModelDisplayName);
+        Assert.False(sut.HasSetupAction);
     }
 
     [Fact]
