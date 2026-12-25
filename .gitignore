@@ -18,10 +18,11 @@ releases/
 # Test result output (e.g. CI writes .trx into artifacts/test-results)
 artifacts/
 benchmarks/data/
-# Ignore everything under docs/ except published release notes and prompts
+# Ignore everything under docs/ except published release notes, prompts and README images
 docs/*
 !docs/releases/
 !docs/prompts/
+!docs/images/
 publish/
 .agents/
 !.agents/

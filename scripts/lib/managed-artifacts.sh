@@ -376,8 +376,11 @@ ma_file_fingerprint() {
   ma_file_fingerprint_for_mode "$path" "$mode"
 }
 
+# The list is sorted in the C locale, so the result does not depend on the caller's language.
+# Older installers sorted in the locale of the shell; pass it as $2 to repeat their result.
 ma_directory_fingerprint() {
   local root="$1"
+  local sort_locale="${2-C}"
   if [ -L "$root" ] || [ ! -d "$root" ]; then
     ma_error "expected a directory without a symbolic link: $root"
     return 1
@@ -393,7 +396,7 @@ ma_directory_fingerprint() {
     return 1
   }
   if ! find -P "$root" -mindepth 1 -print0 >"$unsorted_entries" \
-    || ! sort -z "$unsorted_entries" >"$entries"; then
+    || ! LC_ALL="$sort_locale" sort -z "$unsorted_entries" >"$entries"; then
     rm -f -- "$inventory" "$entries" "$unsorted_entries"
     return 1
   fi
@@ -500,6 +503,9 @@ ma_matches_fingerprint() {
   fi
   local actual
   actual="$(ma_path_fingerprint "$type" "$path")" || return 1
+  if [ "$actual" != "$expected" ] && [ "$type" = directory ]; then
+    actual="$(ma_directory_fingerprint "$path" "${LC_ALL-}")" || return 1
+  fi
   [ "$actual" = "$expected" ]
 }
 
@@ -598,7 +604,7 @@ ma_validate_current_installation() {
     MA_VALIDATED_OLD_FINGERPRINTS["$id"]="$actual"
     if [ "$MA_MANIFEST_PRESENT" -eq 1 ]; then
       expected="${MA_MANIFEST_FINGERPRINTS[$id]}"
-      if [ "$actual" != "$expected" ]; then
+      if ! ma_matches_fingerprint "$type" "$destination" "$expected"; then
         ma_error "refusing $id: recorded destination was customized: $destination"
         return 1
       fi
@@ -644,7 +650,7 @@ ma_validate_current_removal() {
     MA_VALIDATED_OLD_FINGERPRINTS["$id"]="$actual"
     if [ "$MA_MANIFEST_PRESENT" -eq 1 ]; then
       expected="${MA_MANIFEST_FINGERPRINTS[$id]}"
-      if [ "$actual" != "$expected" ]; then
+      if ! ma_matches_fingerprint "$type" "$destination" "$expected"; then
         ma_error "refusing removal of $id: recorded destination was customized: $destination"
         return 1
       fi
