@@ -2,7 +2,6 @@ using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using System.Collections.ObjectModel;
-using System.Globalization;
 using System.Runtime.InteropServices;
 using TypeWhisper.Core;
 using TypeWhisper.Core.Interfaces;
@@ -583,7 +582,7 @@ public partial class AboutSectionViewModel : ObservableObject
         // Distinct categories present, sorted for a stable dropdown order, behind an
         // "All categories" option (null Key) that clears the filter.
         var present = ErrorEntries
-            .Select(entry => entry.Category)
+            .Select(entry => entry.Record.Category)
             .Distinct()
             .ToList();
         present.Sort(StringComparer.Ordinal);
@@ -621,7 +620,7 @@ public partial class AboutSectionViewModel : ObservableObject
         var key = SelectedCategoryFilter?.Key;
 
         FilteredErrorEntries.Clear();
-        foreach (var entry in ErrorEntries.Where(entry => key is null || entry.Category == key))
+        foreach (var entry in ErrorEntries.Where(entry => key is null || entry.Record.Category == key))
         {
             FilteredErrorEntries.Add(entry);
         }
@@ -640,12 +639,18 @@ public partial class AboutSectionViewModel : ObservableObject
         ApplyFilter();
     }
 
-    private static string FormatCategory(string category)
+    /// <summary>The category in the interface language. A category from a newer version is shown as stored.</summary>
+    internal static string FormatCategory(string category) => category switch
     {
-        return string.IsNullOrEmpty(category)
-            ? category
-            : CultureInfo.CurrentCulture.TextInfo.ToTitleCase(category);
-    }
+        ErrorCategory.General => Loc.Instance["About.ErrorCategory.General"],
+        ErrorCategory.Transcription => Loc.Instance["About.ErrorCategory.Transcription"],
+        ErrorCategory.Recording => Loc.Instance["About.ErrorCategory.Recording"],
+        ErrorCategory.Prompt => Loc.Instance["About.ErrorCategory.Prompt"],
+        ErrorCategory.Plugin => Loc.Instance["About.ErrorCategory.Plugin"],
+        ErrorCategory.Insertion => Loc.Instance["About.ErrorCategory.Insertion"],
+        ErrorCategory.Detection => Loc.Instance["About.ErrorCategory.Detection"],
+        _ => category,
+    };
 
     /// <summary>A selectable error-log category filter; a null <paramref name="Key" /> matches every entry.</summary>
     public sealed record CategoryFilterOption(string? Key, string Display)
@@ -668,6 +673,6 @@ public sealed class ErrorLogEntryRow
 
     public ErrorLogEntry Record { get; }
     public DateTime LocalTimestamp { get; }
-    public string Category => Record.Category;
+    public string Category => AboutSectionViewModel.FormatCategory(Record.Category);
     public string Message => Record.Message;
 }

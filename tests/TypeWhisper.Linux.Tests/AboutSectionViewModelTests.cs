@@ -33,6 +33,31 @@ public sealed class AboutSectionViewModelTests : IDisposable
         finally { Loc.Instance.CurrentLanguage = original; }
     }
 
+    [Theory]
+    [InlineData(ErrorCategory.General)]
+    [InlineData(ErrorCategory.Transcription)]
+    [InlineData(ErrorCategory.Recording)]
+    [InlineData(ErrorCategory.Prompt)]
+    [InlineData(ErrorCategory.Plugin)]
+    [InlineData(ErrorCategory.Insertion)]
+    [InlineData(ErrorCategory.Detection)]
+    public void ErrorCategory_IsShownInTheInterfaceLanguage(string category)
+    {
+        var original = Loc.Instance.CurrentLanguage;
+        try
+        {
+            Loc.Instance.CurrentLanguage = "en";
+            var sut = CreateViewModel(new FakeProcessRunner(), entries: [ErrorLogEntry.Create("test", category)]);
+            Assert.Equal(category, sut.FilteredErrorEntries.Single().Category, ignoreCase: true);
+
+            Loc.Instance.CurrentLanguage = "ja";
+            var shown = sut.FilteredErrorEntries.Single().Category;
+            Assert.DoesNotContain(shown, char.IsAsciiLetter);
+            Assert.Equal(shown, sut.CategoryFilters.Single(option => option.Key == category).Display);
+        }
+        finally { Loc.Instance.CurrentLanguage = original; }
+    }
+
     [Fact]
     public void LanguageChange_RefreshesOnlyDefaultSupportStatus()
     {
