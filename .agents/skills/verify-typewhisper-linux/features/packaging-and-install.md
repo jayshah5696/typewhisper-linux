@@ -65,6 +65,6 @@ Proven on 2026-10-14: the build produced the tarball, the AppImage, and the `.de
 
 - Delete only the scratch folders the run created (`/tmp/tw-verify-dist`, `/tmp/tw-verify-pkgcheck`). They hold about 400 MB.
 - The package build runs `dotnet publish` against the Release `obj` folders; do not run another Release build at the same time.
-- `typewhisper --help` creates the app's data folders under the real `XDG_DATA_HOME` before printing. Run it with an isolated `HOME` and XDG folders on a machine without TypeWhisper data.
+- `typewhisper --help`, `status` and `record` exit before the app creates data folders or writes `boot.log`. A plain `typewhisper` launch does both, so run it with an isolated `HOME` and XDG folders.
 - Package-manager installs happen only inside the smoke test's containers. Do not install a test package on the host; it would replace the user's installation.
 - `--validate-only` is rejected when `CI=true`; CI must run the container checks.

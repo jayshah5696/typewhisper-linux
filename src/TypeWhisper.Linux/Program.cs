@@ -34,6 +34,12 @@ public static class Program
             return TranscriptionWorkerServer.Run(args);
         }
 
+        var action = CommandLineParser.Parse(args);
+        if (RunClientCommand(action) is { } clientExitCode)
+        {
+            return clientExitCode;
+        }
+
         // Pipe Debug.WriteLine output to stdout so plugin + service logs are
         // visible when the app runs from a terminal.
         Trace.Listeners.Add(new ConsoleTraceListener());
@@ -59,32 +65,8 @@ public static class Program
         var priorityResult = ProcessPriority.ResetToDefaults(new ProcessRunner());
         BootTrace.Stage($"ProcessPriority reset ({priorityResult})");
 
-        var action = CommandLineParser.Parse(args);
         StartMinimized = action.StartMinimized;
         StartPage = action.Page;
-
-        // ReSharper disable once SwitchStatementHandlesSomeKnownEnumValuesWithDefault
-        switch (action.Kind)
-        {
-            case CliActionKind.PrintHelp:
-                Console.Write(CommandLineParser.UsageText);
-                return 0;
-
-            case CliActionKind.Invalid:
-                Console.Error.WriteLine($"typewhisper: {action.ErrorMessage}");
-                Console.Error.Write(CommandLineParser.UsageText);
-                return 2;
-
-            case CliActionKind.Record:
-                return RecordCommand.Run(action.RecordVerb!); // RecordVerb is always non-null here
-
-            case CliActionKind.Status:
-                return StatusCommand.Run();
-
-            case CliActionKind.BareToggle:
-            case CliActionKind.LaunchGui:
-                break; // fall through to single-instance handling + GUI startup
-        }
 
         // Single-instance handling. Bare `typewhisper` sends `toggle` to a running instance
         // and exits. `--page` hands its page to a running instance. Other argument-bearing GUI
@@ -245,6 +227,35 @@ public static class Program
                     AppRelauncher.Relaunch();
                 }
             }
+        }
+    }
+
+    // Desktop shortcuts run `typewhisper record ...` on every press, so these commands skip the GUI's
+    // preamble: it would delay the recording, print traces before the JSON reply and replace the
+    // running app's boot.log. Null means the action starts the GUI.
+    private static int? RunClientCommand(CliAction action)
+    {
+        switch (action.Kind)
+        {
+            case CliActionKind.PrintHelp:
+                Console.Write(CommandLineParser.UsageText);
+                return 0;
+
+            case CliActionKind.Invalid:
+                Console.Error.WriteLine($"typewhisper: {action.ErrorMessage}");
+                Console.Error.Write(CommandLineParser.UsageText);
+                return 2;
+
+            case CliActionKind.Record:
+                return RecordCommand.Run(action.RecordVerb!); // RecordVerb is always non-null here
+
+            case CliActionKind.Status:
+                return StatusCommand.Run();
+
+            case CliActionKind.BareToggle:
+            case CliActionKind.LaunchGui:
+            default:
+                return null;
         }
     }
 

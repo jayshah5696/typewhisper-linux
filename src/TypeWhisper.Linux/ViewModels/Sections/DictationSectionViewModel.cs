@@ -1367,7 +1367,8 @@ public partial class DictationSectionViewModel : ObservableObject
             // "" and "und" resolve to the invariant culture, which is not a language.
             return nativeName.Length == 0 || culture.Equals(CultureInfo.InvariantCulture)
                 ? null
-                : culture.TextInfo.ToUpper(nativeName[0]) + nativeName[1..];
+                // culture.TextInfo loads a collator per language, which delays the first window by hundreds of ms.
+                : char.ToUpperInvariant(nativeName[0]) + nativeName[1..];
         }
         catch (CultureNotFoundException)
         {
