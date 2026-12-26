@@ -115,6 +115,16 @@ uv run --no-project scripts/verification/compare_benchmarks.py \
 
 The comparison rejects incomplete runs and mismatched corpus IDs, references, durations, or ordering. It reports first-request speed separately from warm median and nearest-rank p95. It reports word error rate separately from speed. A positive WER delta means more errors. A single run cannot establish a stable improvement; repeat the comparison under the same load and settings.
 
+## Streaming close
+
+Measure the time from stop to clipboard when a live provider never answers the WebSocket close. Build Release first:
+
+```bash
+uv run --no-project scripts/verification/streaming_close_smoke.py --out artifacts/verification/streaming-close
+```
+
+The script starts the app in a private X11 desktop with its own data folder. The Reson8 plugin streams public audio from a virtual microphone to a local fake server. Each dictation starts as soon as the previous text arrives. The run fails if a text is missing, if the server sees two open sessions, or if a session stays open. Pass `--app-dir` to measure another build. The timing covers only the local app; it does not include a real provider.
+
 ## Floating control
 
 Build Release, then use a fresh directory for each check:

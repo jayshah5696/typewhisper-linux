@@ -229,6 +229,10 @@ public sealed partial class DictationOrchestrator : IDisposable
     private string? _streamingProviderId;
     private CancellationTokenSource? _streamingStartupCts;
 
+    // Streaming sessions still closing after their text was delivered. Bounded by the coordinator's
+    // close deadline and never faulted. Guarded by _recordingSessionLock.
+    private Task _pendingStreamingClose = Task.CompletedTask;
+
     private readonly IAtSpiEventClient? _atSpiClient;
     private LockedFocusTarget? _recordingLockedField;
     private ActiveWindowSnapshot? _recordingTargetWindow;
@@ -462,7 +466,8 @@ public sealed partial class DictationOrchestrator : IDisposable
         );
         try
         {
-            streamingTeardown.Wait(TimeSpan.FromMilliseconds(500));
+            // A close that takes longer ends with the process, which drops its socket.
+            Task.WhenAll(streamingTeardown, PendingStreamingClose()).Wait(TimeSpan.FromMilliseconds(500));
         }
         catch (Exception ex)
         {
@@ -5947,6 +5952,7 @@ public sealed partial class DictationOrchestrator : IDisposable
         // either the streaming result or batch fallback.
         _streamingProviderId = plugin.ProviderId;
         _streamingModelId = plugin.SelectedModelId;
+        var previousClose = PendingStreamingClose();
 
         // Fire-and-forget the connect. The coordinator owns its internal CTS
         // and its own Faulted flag once StartAsync runs; before then, our
@@ -5961,7 +5967,7 @@ public sealed partial class DictationOrchestrator : IDisposable
 
             try
             {
-                await coordinator.StartAsync(startupCts.Token);
+                await coordinator.StartAsync(startupCts.Token, previousClose);
             }
             catch (Exception ex)
             {
@@ -5972,7 +5978,7 @@ public sealed partial class DictationOrchestrator : IDisposable
         });
     }
 
-    private static async Task<(string? FinalText, bool Faulted, string? DetectedLanguage)> TeardownStreamingSessionAsync(
+    private async Task<(string? FinalText, bool Faulted, string? DetectedLanguage)> TeardownStreamingSessionAsync(
         StreamingTranscriptionCoordinator? coordinator,
         CancellationTokenSource? startupCts,
         bool finalize,
@@ -6028,11 +6034,57 @@ public sealed partial class DictationOrchestrator : IDisposable
         }
 
         var detectedLanguage = coordinator.DetectedLanguage;
-        await coordinator.DisposeAsync();
-        startupCts?.Dispose();
+        var close = CloseStreamingCoordinatorAsync(coordinator, startupCts);
+        // Usable text must not wait for the close handshake. Every other result may go on to a batch
+        // request, so this session and any earlier one close first: the provider may allow only one.
+        if (
+            !string.IsNullOrWhiteSpace(finalText)
+            && !coordinator.Faulted
+            && !coordinator.HasDroppedAudio
+            && !ct.IsCancellationRequested
+        )
+        {
+            lock (_recordingSessionLock)
+            {
+                _pendingStreamingClose = _pendingStreamingClose.IsCompleted
+                    ? close
+                    : Task.WhenAll(_pendingStreamingClose, close);
+            }
+
+            return (finalText, false, detectedLanguage);
+        }
+
+        await close;
+        if (finalize)
+            await PendingStreamingClose();
         if (coordinator.HasDroppedAudio)
             Trace.WriteLine("[Dictation] Streaming audio was dropped; using complete-WAV batch fallback.");
         return (finalText, coordinator.Faulted || coordinator.HasDroppedAudio || finalizeThrew, detectedLanguage);
+    }
+
+    private Task PendingStreamingClose()
+    {
+        lock (_recordingSessionLock)
+        {
+            return _pendingStreamingClose;
+        }
+    }
+
+    private static async Task CloseStreamingCoordinatorAsync(
+        StreamingTranscriptionCoordinator coordinator,
+        CancellationTokenSource? startupCts
+    )
+    {
+        try
+        {
+            await coordinator.DisposeAsync();
+        }
+        catch (Exception ex)
+        {
+            Trace.WriteLine($"[Dictation] Streaming close failed: {ex.GetType().Name}: {FailureMessageSanitizer.Sanitize(ex.Message)}");
+        }
+
+        startupCts?.Dispose();
     }
 
     private async Task<string> StopPartialTranscriptionSessionAsync()

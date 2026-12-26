@@ -193,12 +193,10 @@ public sealed class StreamingTranscriptionCoordinatorTests
         connectTcs.SetResult(session);
         await startTask;
 
-        await WaitForAsync(() => session.SentChunks.Count == 3, TimeSpan.FromSeconds(2));
+        await WaitForAsync(() => session.SentChunks.Count == 1, TimeSpan.FromSeconds(2));
 
-        Assert.Equal(3, session.SentChunks.Count);
-        Assert.Equal(1, ReadMarker(session.SentChunks[0]));
-        Assert.Equal(2, ReadMarker(session.SentChunks[1]));
-        Assert.Equal(3, ReadMarker(session.SentChunks[2]));
+        // The buffered frames arrive in order, joined into one message.
+        Assert.Equal([1, 2, 3], Assert.Single(session.SentChunks).Chunk(64).Select(ReadMarker));
         Assert.False(coord.HasDroppedAudio);
     }
 
@@ -344,10 +342,9 @@ public sealed class StreamingTranscriptionCoordinatorTests
     }
 
     [Fact]
-    public async Task PendingFlush_ExceedingFrameCapacity_InvalidatesOtherwiseSuccessfulStream()
+    public async Task ChannelOverflow_InvalidatesOtherwiseSuccessfulStream()
     {
         var session = new FakeStreamingSession();
-        var connect = new TaskCompletionSource<IStreamingSession>(TaskCreationOptions.RunContinuationsAsynchronously);
         var sendEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseSend = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         session.OnSendAudio = async _ =>
@@ -355,20 +352,19 @@ public sealed class StreamingTranscriptionCoordinatorTests
             sendEntered.TrySetResult();
             await releaseSend.Task;
         };
-        var plugin = new FakePlugin { OnStartStreaming = _ => connect.Task };
+        var plugin = new FakePlugin { OnStartStreaming = _ => Task.FromResult<IStreamingSession>(session) };
         await using var coord = new StreamingTranscriptionCoordinator(
             plugin, LanguageSelection.Explicit("en"), [], 1, (_, _) => { }, _ => { });
-        var start = coord.StartAsync(CancellationToken.None);
-        // Small frames stay below the byte cap but overflow the channel during connect flush.
-        for (var i = 0; i < 200; i++)
-            coord.AcceptAudioFrame(MakeMarkedFrame(i), 16000);
-        Assert.False(coord.HasDroppedAudio);
 
         try
         {
-            connect.SetResult(session);
-            await start.WaitAsync(TimeSpan.FromSeconds(2));
+            await coord.StartAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(2));
+            coord.AcceptAudioFrame(MakeMarkedFrame(0), 16000);
             await sendEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.False(coord.HasDroppedAudio);
+            // The provider stopped reading, so live frames outrun the channel.
+            for (var i = 0; i < 200; i++)
+                coord.AcceptAudioFrame(MakeMarkedFrame(i), 16000);
             session.RaiseFinal("incomplete but successful", "en");
             releaseSend.TrySetResult();
             var text = await coord.FinalizeAsync(CancellationToken.None);
@@ -382,7 +378,6 @@ public sealed class StreamingTranscriptionCoordinatorTests
         finally
         {
             releaseSend.TrySetResult();
-            connect.TrySetResult(session);
         }
     }
 
@@ -1031,10 +1026,10 @@ public sealed class StreamingTranscriptionCoordinatorTests
 
         var startTask = coord.StartAsync(CancellationToken.None);
 
-        // Queue 5 chunks while connect is pending: they land in the pending buffer.
+        // Queue 5 full messages while connect is pending: they land in the pending buffer.
         for (var i = 0; i < 5; i++)
         {
-            coord.AcceptAudioFrame(MakeMarkedFrame(i), 16000);
+            coord.AcceptAudioFrame(MakeMarkedFrame(i, 4096), 16000);
         }
 
         connectTcs.SetResult(session);
@@ -1143,6 +1138,158 @@ public sealed class StreamingTranscriptionCoordinatorTests
         Assert.Equal(string.Empty, result);
         Assert.True(sw.ElapsedMilliseconds < 1500,
             $"FinalizeAsync grace window must time out near 500 ms, took {sw.ElapsedMilliseconds} ms");
+    }
+
+    [Fact]
+    public async Task FinalizeAsync_CompletedTranscript_ReturnsWithoutTheGraceWindow()
+    {
+        // The best of several runs, so a loaded machine cannot fail this: every run used to wait
+        // the whole 500 ms window, because no final segment ever ends it early here.
+        var fastest = TimeSpan.MaxValue;
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            var session = new HealthSession(new FakeStreamingSession(), transcriptComplete: true);
+            var plugin = new FakePlugin { OnStartStreaming = _ => Task.FromResult<IStreamingSession>(session) };
+            await using var coord = new StreamingTranscriptionCoordinator(
+                plugin, LanguageSelection.Automatic, [], 1, (_, _) => { }, _ => { });
+            await coord.StartAsync(CancellationToken.None);
+
+            var elapsed = Stopwatch.StartNew();
+            Assert.Equal(string.Empty, await coord.FinalizeAsync(CancellationToken.None));
+            fastest = elapsed.Elapsed < fastest ? elapsed.Elapsed : fastest;
+        }
+
+        Assert.True(fastest < TimeSpan.FromMilliseconds(400), $"The fastest finalize took {fastest.TotalMilliseconds:0} ms.");
+    }
+
+    [Fact]
+    public async Task FinalizeAsync_CompletedTranscript_KeepsFinalsRaisedBeforeTheEnd()
+    {
+        var inner = new FakeStreamingSession();
+        inner.OnFinalize = _ =>
+        {
+            inner.RaiseFinal("hello");
+            inner.RaiseFinal("world");
+            return Task.CompletedTask;
+        };
+        var session = new HealthSession(inner, transcriptComplete: true);
+        var plugin = new FakePlugin { OnStartStreaming = _ => Task.FromResult<IStreamingSession>(session) };
+        await using var coord = new StreamingTranscriptionCoordinator(
+            plugin, LanguageSelection.Automatic, [], 1, (_, _) => { }, _ => { });
+        await coord.StartAsync(CancellationToken.None);
+
+        Assert.Equal("hello\nworld", await coord.FinalizeAsync(CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task FinalizeAsync_UnconfirmedTranscript_StillWaitsForALateFinal()
+    {
+        var inner = new FakeStreamingSession();
+        inner.OnFinalize = ct =>
+        {
+            // The provider acknowledges the end of audio before its last segment.
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(100), CancellationToken.None);
+                inner.RaiseFinal("late");
+            }, ct);
+            return Task.CompletedTask;
+        };
+        var session = new HealthSession(inner, transcriptComplete: false);
+        var plugin = new FakePlugin { OnStartStreaming = _ => Task.FromResult<IStreamingSession>(session) };
+        await using var coord = new StreamingTranscriptionCoordinator(
+            plugin, LanguageSelection.Automatic, [], 1, (_, _) => { }, _ => { });
+        await coord.StartAsync(CancellationToken.None);
+
+        Assert.Equal("late", await coord.FinalizeAsync(CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task FinalizeAsync_CompletedTranscriptWithAFault_StillThrows()
+    {
+        var fault = new InvalidOperationException("late fault");
+        var session = new HealthSession(new FakeStreamingSession(), transcriptComplete: true, fault);
+        var plugin = new FakePlugin { OnStartStreaming = _ => Task.FromResult<IStreamingSession>(session) };
+        await using var coord = new StreamingTranscriptionCoordinator(
+            plugin, LanguageSelection.Automatic, [], 1, (_, _) => { }, _ => { });
+        await coord.StartAsync(CancellationToken.None);
+
+        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() => coord.FinalizeAsync(CancellationToken.None));
+        Assert.Same(fault, thrown.InnerException);
+    }
+
+    [Fact]
+    public async Task StartAsync_ConnectsOnlyAfterThePreviousSessionClosed()
+    {
+        var connected = 0;
+        var session = new FakeStreamingSession();
+        var plugin = new FakePlugin
+        {
+            OnStartStreaming = _ =>
+            {
+                Interlocked.Increment(ref connected);
+                return Task.FromResult<IStreamingSession>(session);
+            },
+        };
+        var previousClose = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var coord = new StreamingTranscriptionCoordinator(
+            plugin, LanguageSelection.Automatic, [], 1, (_, _) => { }, _ => { });
+
+        var start = coord.StartAsync(CancellationToken.None, previousClose.Task);
+        coord.AcceptAudioFrame([0.5f], 16000);
+        Assert.Equal(0, Volatile.Read(ref connected));
+        previousClose.SetResult();
+        await start.WaitAsync(TimeSpan.FromSeconds(5));
+        await coord.FinalizeAsync(CancellationToken.None);
+
+        Assert.Equal(1, Volatile.Read(ref connected));
+        Assert.Single(session.SentChunks);
+        Assert.False(coord.Faulted);
+    }
+
+    // A previous close can take two seconds, which is more small capture frames than the channel holds.
+    [Fact]
+    public async Task StartAsync_AfterASlowPreviousClose_SendsEveryBufferedSample()
+    {
+        const int frames = 400;
+        const int samplesPerFrame = 341;
+        var session = new FakeStreamingSession();
+        var plugin = new FakePlugin { OnStartStreaming = _ => Task.FromResult<IStreamingSession>(session) };
+        var previousClose = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var coord = new StreamingTranscriptionCoordinator(
+            plugin, LanguageSelection.Automatic, [], 1, (_, _) => { }, _ => { });
+        var input = CreateSignal(frames * samplesPerFrame, 16000);
+
+        var start = coord.StartAsync(CancellationToken.None, previousClose.Task);
+        for (var i = 0; i < frames; i++)
+            coord.AcceptAudioFrame(input[(i * samplesPerFrame)..((i + 1) * samplesPerFrame)], 16000);
+        previousClose.SetResult();
+        await start.WaitAsync(TimeSpan.FromSeconds(5));
+        await coord.FinalizeAsync(CancellationToken.None);
+
+        Assert.False(coord.HasDroppedAudio);
+        Assert.Equal(ToPcm16(input), session.SentChunks.SelectMany(static chunk => chunk).ToArray());
+        // Reson8 and the realtime providers take at most a fraction of a second per message.
+        Assert.All(session.SentChunks, chunk => Assert.InRange(chunk.Length, 2, 8192));
+    }
+
+    [Fact]
+    public async Task FinalizeAsync_WhileThePreviousSessionCloses_NeverConnects()
+    {
+        var plugin = new FakePlugin
+        {
+            OnStartStreaming = _ => throw new InvalidOperationException("The recording already ended."),
+        };
+        var previousClose = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var coord = new StreamingTranscriptionCoordinator(
+            plugin, LanguageSelection.Automatic, [], 1, (_, _) => { }, _ => { });
+
+        var start = coord.StartAsync(CancellationToken.None, previousClose.Task);
+        Assert.Equal(string.Empty, await coord.FinalizeAsync(CancellationToken.None));
+        await start.WaitAsync(TimeSpan.FromSeconds(5));
+        previousClose.SetResult();
+
+        Assert.False(coord.Faulted);
     }
 
     [Fact]
@@ -1525,6 +1672,27 @@ public sealed class StreamingTranscriptionCoordinatorTests
     {
         public TimeSpan FinalizeTimeout =>
             requested ?? throw new InvalidOperationException("No finalize timeout.");
+
+        public event Action<StreamingTranscriptEvent>? TranscriptReceived
+        {
+            add => inner.TranscriptReceived += value;
+            remove => inner.TranscriptReceived -= value;
+        }
+
+        public Task SendAudioAsync(ReadOnlyMemory<byte> pcm16, CancellationToken ct) =>
+            inner.SendAudioAsync(pcm16, ct);
+
+        public Task FinalizeAsync(CancellationToken ct) => inner.FinalizeAsync(ct);
+
+        public ValueTask DisposeAsync() => inner.DisposeAsync();
+    }
+
+    private sealed class HealthSession(FakeStreamingSession inner, bool transcriptComplete, Exception? fault = null)
+        : IStreamingSession, IStreamingSessionHealth
+    {
+        public Exception? Fault => fault;
+
+        public bool IsTranscriptComplete => transcriptComplete;
 
         public event Action<StreamingTranscriptEvent>? TranscriptReceived
         {

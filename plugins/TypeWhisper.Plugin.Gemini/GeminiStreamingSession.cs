@@ -27,6 +27,8 @@ internal sealed class GeminiStreamingSession : IStreamingSession, IStreamingSess
 
     public Exception? Fault => _pump.Fault;
 
+    public bool IsTranscriptComplete => _pump.IsTranscriptComplete;
+
     // The whole recording is one activity, so its only final transcript follows activityEnd.
     public TimeSpan FinalizeTimeout => TimeSpan.FromSeconds(15);
 

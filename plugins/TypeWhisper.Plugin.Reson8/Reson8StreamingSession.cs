@@ -37,6 +37,8 @@ internal sealed class Reson8StreamingSession : IStreamingSession, IStreamingSess
 
     public Exception? Fault => _pump.Fault;
 
+    public bool IsTranscriptComplete => _pump.IsTranscriptComplete;
+
     public event Action<StreamingTranscriptEvent>? TranscriptReceived
     {
         add => _pump.TranscriptReceived += value;

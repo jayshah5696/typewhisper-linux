@@ -19,6 +19,8 @@ internal sealed class ZoomStreamingSession : IStreamingSession, IStreamingSessio
 
     public Exception? Fault => _pump.Fault;
 
+    public bool IsTranscriptComplete => _pump.IsTranscriptComplete;
+
     // session.closed usually follows the stop by half a second, but the host's 2 s default is too
     // tight for a long dictation's last item; past this the host transcribes the recording instead.
     public TimeSpan FinalizeTimeout => TimeSpan.FromSeconds(10);

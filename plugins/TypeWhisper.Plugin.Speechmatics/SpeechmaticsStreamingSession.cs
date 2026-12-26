@@ -18,6 +18,8 @@ internal sealed class SpeechmaticsStreamingSession : IStreamingSession, IStreami
 
     public Exception? Fault => _pump.Fault;
 
+    public bool IsTranscriptComplete => _pump.IsTranscriptComplete;
+
     public event Action<StreamingTranscriptEvent>? TranscriptReceived
     {
         add => _pump.TranscriptReceived += value;

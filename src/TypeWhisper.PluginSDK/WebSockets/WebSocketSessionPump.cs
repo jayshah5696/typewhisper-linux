@@ -27,6 +27,7 @@ public sealed class WebSocketSessionPump : IStreamingSession, IStreamingSessionH
     private int _abortCalled;
     private int _transportDisposed;
     private int _sendStreamIndeterminate;
+    private int _transcriptComplete;
 
     private WebSocketSessionPump(
         IWebSocketSessionAdapter adapter,
@@ -46,6 +47,13 @@ public sealed class WebSocketSessionPump : IStreamingSession, IStreamingSessionH
         (WebSocketSessionState)Volatile.Read(ref _state);
 
     public Exception? Fault => Volatile.Read(ref _sessionFault);
+
+    /// <inheritdoc />
+    /// <remarks>
+    ///     Set only when the receive loop stops at the terminal signal. A session whose adapter reports
+    ///     <see cref="WebSocketFinalizePlan.AlreadyTerminal" /> is still reading, so it stays false.
+    /// </remarks>
+    public bool IsTranscriptComplete => Volatile.Read(ref _transcriptComplete) != 0;
 
     public event Action<StreamingTranscriptEvent>? TranscriptReceived;
 
@@ -412,7 +420,7 @@ public sealed class WebSocketSessionPump : IStreamingSession, IStreamingSessionH
 
                 if ((result.Signals & WebSocketSessionSignal.Terminal) != 0)
                 {
-                    _terminalCompletion.TrySetResult();
+                    CompleteTranscript();
                     return;
                 }
 
@@ -547,8 +555,15 @@ public sealed class WebSocketSessionPump : IStreamingSession, IStreamingSessionH
         if ((result.Signals & WebSocketSessionSignal.Terminal) == 0)
             return false;
 
-        _terminalCompletion.TrySetResult();
+        CompleteTranscript();
         return true;
+    }
+
+    // The receive loop ends right after this, so no later message can add a transcript.
+    private void CompleteTranscript()
+    {
+        Volatile.Write(ref _transcriptComplete, 1);
+        _terminalCompletion.TrySetResult();
     }
 
     private static string FormatClose(

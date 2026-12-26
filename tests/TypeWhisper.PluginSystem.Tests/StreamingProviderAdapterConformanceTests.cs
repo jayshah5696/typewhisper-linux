@@ -210,6 +210,144 @@ public sealed class StreamingProviderAdapterConformanceTests
         await finalize.WaitAsync(s_timeout);
     }
 
+    private static IEnumerable<string> Names(IEnumerable<object[]> rows) => rows.Select(row => (string)row[0]);
+
+    public static TheoryData<string> AllProviders => [.. Names(MigratedAdapters), .. Names(RemainingProviders)];
+
+    [Theory]
+    [MemberData(nameof(AllProviders))]
+    public async Task TerminalSignal_CompletesTheTranscriptAndNothingEarlierDoes(string provider)
+    {
+        var transport = new ScriptedWebSocketTransport();
+        await using var pump = Names(MigratedAdapters).Contains(provider)
+            ? await StartAsync(CreateMigratedAdapter(provider), transport)
+            : await StartAdditionalProviderAsync(provider, transport);
+
+        var finalize = pump.FinalizeAsync(CancellationToken.None);
+        var request = await transport.NextSentAsync();
+        var messages = TerminalMessages(provider, request);
+        foreach (var early in messages[..^1])
+            Enqueue(transport, provider, early);
+        await Task.Delay(TimeSpan.FromMilliseconds(50));
+        Assert.False(pump.IsTranscriptComplete);
+        Assert.False(finalize.IsCompleted);
+
+        Enqueue(transport, provider, messages[^1]);
+        await finalize.WaitAsync(s_timeout);
+        Assert.True(pump.IsTranscriptComplete);
+    }
+
+    private static void Enqueue(ScriptedWebSocketTransport transport, string provider, byte[] message)
+    {
+        if (provider == "Fish Audio")
+            transport.EnqueueBinary(message);
+        else
+            transport.EnqueueText(Encoding.UTF8.GetString(message));
+    }
+
+    // The end of each provider's protocol; all but the last message only look like the end.
+    private static byte[][] TerminalMessages(string provider, WebSocketOutboundMessage request)
+    {
+        string[] json = provider switch
+        {
+            "Meta" =>
+            [
+                """{"type":"transcript","transcript":"tail","final":false}""",
+                """{"type":"transcript","transcript":"tail","final":true}""",
+            ],
+            "AssemblyAI" =>
+            [
+                """{"type":"Turn","turn_order":0,"transcript":"tail","end_of_turn":true,"turn_is_formatted":true}""",
+                """{"type":"Termination"}""",
+            ],
+            "Deepgram" =>
+            [
+                """{"type":"Results","is_final":true,"speech_final":true,"channel":{"alternatives":[{"transcript":"tail"}]}}""",
+                """{"type":"Metadata"}""",
+            ],
+            "ElevenLabs" =>
+            [
+                """{"message_type":"partial_transcript","text":"tail"}""",
+                """{"message_type":"committed_transcript","text":"tail"}""",
+            ],
+            "Smallest AI" =>
+            [
+                """{"type":"transcription","transcript":"tail","is_final":true}""",
+                """{"type":"transcription","transcript":"","is_final":true,"is_last":true}""",
+            ],
+            "Reson8" =>
+            [
+                """{"type":"flush_confirmation","id":"another-request"}""",
+                $$"""{"type":"flush_confirmation","id":"{{JsonDocument.Parse(request.Payload).RootElement.GetProperty("id").GetString()}}"}""",
+            ],
+            "Soniox" =>
+            [
+                """{"tokens":[{"text":"tail","is_final":true},{"text":"<fin>","is_final":true}]}""",
+                """{"tokens":[],"finished":true}""",
+            ],
+            "Speechmatics" =>
+            [
+                """{"message":"AddTranscript","metadata":{"transcript":"tail"}}""",
+                """{"message":"EndOfTranscript"}""",
+            ],
+            "Gladia" =>
+            [
+                """{"type":"stop_recording","acknowledged":true}""",
+                """{"type":"end_recording"}""",
+                """{"type":"end_session"}""",
+            ],
+            "xAI" =>
+            [
+                """{"type":"transcript.partial","text":"tail","is_final":true,"speech_final":true}""",
+                """{"type":"transcript.done","text":"tail"}""",
+            ],
+            "OpenAI" =>
+            [
+                """{"type":"input_audio_buffer.committed","item_id":"tail"}""",
+                """{"type":"conversation.item.input_audio_transcription.completed","item_id":"other","transcript":"old"}""",
+                """{"type":"conversation.item.input_audio_transcription.completed","item_id":"tail","transcript":"tail"}""",
+            ],
+            "Gemini" =>
+            [
+                """{"serverContent":{"inputTranscription":{"text":"tail"}}}""",
+                """{"voiceActivity":{"type":"ACTIVITY_END","audioOffset":"0.0001s"}}""",
+            ],
+            "Zoom" =>
+            [
+                """{"type":"transcription.completed","item_id":"a","transcript":"tail"}""",
+                """{"type":"session.closed"}""",
+            ],
+            _ => [],
+        };
+        return provider == "Fish Audio"
+            ? [FishAudioMessage(("type", "committed"), ("turn_index", 0L), ("text", "tail")), FishAudioMessage(("type", "session_done"))]
+            : [.. json.Select(Encoding.UTF8.GetBytes)];
+    }
+
+    // A session that wraps the pump and forgets this keeps the host's grace wait on every dictation.
+    [Fact]
+    public void EverySessionBuiltOnThePumpReportsTranscriptCompletion()
+    {
+        Type[] pluginTypes =
+        [
+            typeof(AssemblyAiPlugin), typeof(DeepgramPlugin), typeof(ElevenLabsPlugin), typeof(FishAudioPlugin),
+            typeof(GeminiPlugin), typeof(GladiaPlugin), typeof(MetaPlugin), typeof(OpenAiRealtimeStreamingSession),
+            typeof(Reson8Plugin), typeof(SmallestAiPlugin), typeof(SonioxPlugin), typeof(SpeechmaticsPlugin),
+            typeof(XaiPlugin), typeof(ZoomPlugin),
+        ];
+        var sessions = pluginTypes
+            .SelectMany(type => type.Assembly.GetTypes())
+            .Where(type => type is { IsClass: true, IsAbstract: false } && type.IsAssignableTo(typeof(IStreamingSession)))
+            .ToList();
+
+        Assert.Equal(pluginTypes.Length, sessions.Count);
+        Assert.All(sessions, session =>
+        {
+            Assert.True(session.IsAssignableTo(typeof(IStreamingSessionHealth)), session.Name);
+            Assert.Equal(session, session.GetProperty(nameof(IStreamingSessionHealth.IsTranscriptComplete))?.DeclaringType);
+        });
+    }
+
     [Fact]
     public async Task Reson8_OnlyMatchingFlushIdCompletesFinalize()
     {
