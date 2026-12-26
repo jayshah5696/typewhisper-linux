@@ -86,6 +86,8 @@ When hardware acceleration (e.g. Vulkan, WebGPU, or ROCm/MIGraphX) is requested:
 
 [[plugins/TypeWhisper.Plugin.SherpaOnnx/SherpaOnnxPlugin.cs|Sherpa's Parakeet Vulkan mode]] uses a pinned GGUF model and downloads its transcribe.cpp runtime on demand. It can run alongside a previously loaded ONNX Runtime. If Vulkan fails, Sherpa uses its CPU recognizer and reports the cause. Qwen3-ASR remains CPU only.
 
+[[plugins/TypeWhisper.Plugin.SherpaOnnx/SherpaOnnxPlugin.cs|Sherpa's Parakeet configuration]] names the model type when the encoder's own metadata says it is a NeMo transducer. sherpa-onnx otherwise loads the encoder twice, once only to read its type. It ends the process when a named type does not fit, so other encoders keep its own detection.
+
 ### Optional native device selection
 
 The optional [[src/TypeWhisper.PluginSDK/ITranscriptionHardwareSelection.cs|hardware capability]] separates provider-native discovery from legacy backend settings. Providers without it keep their existing policy.
