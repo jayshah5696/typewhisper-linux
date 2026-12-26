@@ -83,4 +83,6 @@ Recent rows open the corresponding History entry and offer a Copy action. [[src/
 
 [[src/TypeWhisper.Linux/Services/UpdateCheckService.cs|Update checks]] run while the app is open. The window header grows when the update banner wraps its actions to keep the version readable. The setup guide stays available from Overview.
 
+The Dictionary page can hold thousands of entries, so [[src/TypeWhisper.Linux/Controls/LongList.cs|its list control]] builds only the rows near the visible ones. It numbers its rows and keeps the focused one, because the panel reuses rows and Tab would otherwise skip or reorder them. [[src/TypeWhisper.Linux/ViewModels/Sections/DictionarySectionViewModel.cs|The page model]] changes only the entries that differ, which keeps the scroll position and the focus. Screen readers see the rows that exist, as in every other virtualized list.
+
 Profile selection is painted by the rounded profile tile. The list item's theme presenter stays transparent so the desktop accent does not leak into square corners or the spacing below the tile.

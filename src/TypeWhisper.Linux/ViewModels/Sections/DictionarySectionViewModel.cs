@@ -530,8 +530,6 @@ public partial class DictionarySectionViewModel : ObservableObject
 
     private void Refresh()
     {
-        FilteredEntries.Clear();
-
         IEnumerable<DictionaryEntry> entries = _dict.Entries;
 
         entries = SelectedTab switch
@@ -553,15 +551,13 @@ public partial class DictionarySectionViewModel : ObservableObject
             );
         }
 
-        foreach (
-            var entry in entries
+        ShowEntries(
+            entries
                 .OrderByDescending(entry => entry.IsStarred)
                 .ThenByDescending(entry => entry.Priority)
                 .ThenBy(entry => entry.Original, StringComparer.OrdinalIgnoreCase)
-        )
-        {
-            FilteredEntries.Add(entry);
-        }
+                .ToList()
+        );
 
         OnPropertyChanged(nameof(EntryCount));
         OnPropertyChanged(nameof(ActiveBoostingTermCount));
@@ -578,6 +574,46 @@ public partial class DictionarySectionViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowPacksHeader));
         OnPropertyChanged(nameof(EmptyStateTitle));
         OnPropertyChanged(nameof(EmptyStateSubtitle));
+    }
+
+    /// <summary>
+    ///     Touches only the entries that were added, removed, moved or edited. The page builds just the rows near
+    ///     the visible ones, so clearing the list would lose the scroll position and the focused row.
+    /// </summary>
+    private void ShowEntries(List<DictionaryEntry> entries)
+    {
+        var ids = entries.Select(entry => entry.Id).ToHashSet();
+        for (var i = FilteredEntries.Count - 1; i >= 0; i--)
+        {
+            if (!ids.Contains(FilteredEntries[i].Id))
+            {
+                FilteredEntries.RemoveAt(i);
+            }
+        }
+
+        for (var i = 0; i < entries.Count; i++)
+        {
+            var entry = entries[i];
+            // An entry that moved is in the way at its old place; it is added again where it belongs.
+            if (i + 1 < FilteredEntries.Count && FilteredEntries[i].Id != entry.Id && FilteredEntries[i + 1].Id == entry.Id)
+            {
+                FilteredEntries.RemoveAt(i);
+            }
+
+            if (i >= FilteredEntries.Count || FilteredEntries[i].Id != entry.Id)
+            {
+                FilteredEntries.Insert(i, entry);
+            }
+            else if (FilteredEntries[i] != entry)
+            {
+                FilteredEntries[i] = entry;
+            }
+        }
+
+        while (FilteredEntries.Count > entries.Count)
+        {
+            FilteredEntries.RemoveAt(FilteredEntries.Count - 1);
+        }
     }
 }
 

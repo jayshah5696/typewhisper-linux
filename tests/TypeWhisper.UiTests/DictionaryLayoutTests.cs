@@ -138,24 +138,25 @@ public sealed class DictionaryLayoutTests(UiSession ui)
             try
             {
                 viewModel.SelectedItem = viewModel.NavItems.First(item => item.Content is DictionarySectionViewModel);
+                MainWindowRenderTests.Settle();
+                var section = (DictionarySectionViewModel)viewModel.SelectedItem.Content;
+                var list = window.GetVisualDescendants().OfType<ItemsControl>()
+                    .Single(items => ReferenceEquals(items.ItemsSource, section.FilteredEntries));
                 // 800x600 is the smallest size QA got a window manager to accept.
                 for (var width = 800; width <= 1400; width += 20)
                 {
                     window.Width = width;
                     MainWindowRenderTests.Settle();
-                    var cards = window.GetVisualDescendants().OfType<Border>()
-                        .Where(border => border.Classes.Contains("entry-card")
-                            && border.DataContext is DictionaryEntry { Id: "row-fit-term" or "row-fit-correction" or "row-fit-long" })
-                        .ToList();
-                    if (cards.Count != entries.Length)
+                    foreach (var entry in entries)
                     {
-                        found.Add($"{width}px: found {cards.Count} of {entries.Length} rows");
-                        continue;
+                        // The list builds only the rows near the visible ones.
+                        list.ScrollIntoView(section.FilteredEntries.IndexOf(entry));
+                        MainWindowRenderTests.Settle();
+                        var card = list.GetVisualDescendants().OfType<Border>()
+                            .SingleOrDefault(border => border.Classes.Contains("entry-card") && Equals(border.DataContext, entry));
+                        found.AddRange((card is null ? ["the row is missing"] : RowProblems(card))
+                            .Select(problem => $"{width}px {entry.Id}: {problem}"));
                     }
-
-                    foreach (var card in cards)
-                        found.AddRange(RowProblems(card).Select(problem =>
-                            $"{width}px {((DictionaryEntry)card.DataContext!).Id}: {problem}"));
                 }
             }
             finally

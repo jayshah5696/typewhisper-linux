@@ -1,3 +1,4 @@
+using System.Collections.Specialized;
 using Moq;
 using TypeWhisper.Core.Interfaces;
 using TypeWhisper.Core.Models;
@@ -547,6 +548,101 @@ public sealed class DictionarySectionViewModelTests : IDisposable
         Assert.True(sut.ShowEmptyState);
         Assert.False(sut.IsSearchFilteredEmpty);
         Assert.Equal(Loc.Instance["Dictionary.EmptyTitleCorrections"], sut.EmptyStateTitle);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void FilteredEntries_MatchAFullRebuildAfterAnyChange(int seed)
+    {
+        var random = new Random(seed);
+        var dictionary = CreateDictionaryService();
+        dictionary.AddEntries(Enumerable.Range(0, 30).Select(_ => RandomEntry(random)));
+        var sut = CreateViewModel(dictionary);
+
+        for (var step = 0; step < 300; step++)
+        {
+            for (var change = random.Next(4); change > 0; change--)
+            {
+                var entries = dictionary.Entries;
+                var picked = entries.Count == 0 ? null : entries[random.Next(entries.Count)];
+                switch (random.Next(5))
+                {
+                    case 0:
+                        dictionary.AddEntry(RandomEntry(random));
+                        break;
+                    case 1 when picked is not null:
+                        dictionary.DeleteEntry(picked.Id);
+                        break;
+                    case 2 when picked is not null:
+                        dictionary.UpdateEntry(picked with { Priority = random.Next(3), IsStarred = random.Next(4) == 0 });
+                        break;
+                    case 3 when picked is not null:
+                        dictionary.UpdateEntry(RandomEntry(random) with { Id = picked.Id });
+                        break;
+                    case 4 when picked is not null:
+                        dictionary.UpdateEntry(picked with { UsageCount = picked.UsageCount + 1 });
+                        break;
+                }
+            }
+
+            sut.SelectedTab = random.Next(6) switch { 0 => 1, 1 => 2, 2 => 3, _ => 0 };
+            // Every search text differs from the last one, so each step refreshes the list; spaces do not filter.
+            sut.SearchText = random.Next(3) == 0 ? $"{random.Next(10)}{new string(' ', step)}" : new string(' ', step + 1);
+
+            var search = sut.SearchText.Trim();
+            var expected = dictionary.Entries
+                .Where(entry => sut.SelectedTab switch
+                {
+                    1 => entry.EntryType == DictionaryEntryType.Term,
+                    2 => entry.EntryType == DictionaryEntryType.Correction,
+                    3 => false,
+                    _ => true,
+                })
+                .Where(entry => entry.Original.Contains(search, StringComparison.OrdinalIgnoreCase)
+                    || (entry.Replacement?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false))
+                .OrderByDescending(entry => entry.IsStarred)
+                .ThenByDescending(entry => entry.Priority)
+                .ThenBy(entry => entry.Original, StringComparer.OrdinalIgnoreCase);
+            Assert.Equal(expected, sut.FilteredEntries);
+        }
+    }
+
+    // Few distinct words, so that entries often sort as equals.
+    private static DictionaryEntry RandomEntry(Random random) => new()
+    {
+        Id = Guid.NewGuid().ToString(),
+        EntryType = random.Next(2) == 0 ? DictionaryEntryType.Term : DictionaryEntryType.Correction,
+        Original = $"word {random.Next(20)}",
+        Replacement = random.Next(2) == 0 ? null : $"fixed {random.Next(20)}",
+        Priority = random.Next(3),
+    };
+
+    [Fact]
+    public void FilteredEntries_KeepTheOtherRows_WhenAFewEntriesChange()
+    {
+        var dictionary = CreateDictionaryService();
+        dictionary.AddEntries(Enumerable.Range(0, 300).Select(i => new DictionaryEntry
+        {
+            Id = $"id-{i}", EntryType = DictionaryEntryType.Term, Original = $"word {i:000}",
+        }));
+        var sut = CreateViewModel(dictionary);
+        var changes = new List<NotifyCollectionChangedAction>();
+        sut.FilteredEntries.CollectionChanged += (_, e) => changes.Add(e.Action);
+
+        // An edit, a move up, a move back down, a learned entry above the others, and a deletion.
+        dictionary.UpdateEntry(dictionary.Entries[250] with { UsageCount = 7 });
+        dictionary.UpdateEntry(dictionary.Entries[200] with { Priority = 5 });
+        sut.SearchText = " ";
+        dictionary.UpdateEntry(dictionary.Entries[200] with { Priority = 0 });
+        dictionary.AddEntry(new DictionaryEntry { Id = "learned", EntryType = DictionaryEntryType.Correction, Original = "a word" });
+        dictionary.DeleteEntry("id-100");
+        sut.SearchText = "";
+
+        Assert.Equal(300, sut.FilteredEntries.Count);
+        Assert.DoesNotContain(NotifyCollectionChangedAction.Reset, changes);
+        Assert.InRange(changes.Count, 1, 10);
     }
 
     private DictionaryService CreateDictionaryService()
