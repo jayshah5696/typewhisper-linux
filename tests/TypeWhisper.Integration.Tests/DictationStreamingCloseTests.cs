@@ -66,12 +66,15 @@ public sealed class DictationStreamingCloseTests
             Assert.Equal("Second text.", (await BoundedTest.WaitAsync(resultTask)).Text);
         });
 
-    [Fact]
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     [Trait("Category", "Integration")]
-    public Task NextDictation_StoppedDuringTheEarlierClose_IsTranscribedFromTheRecording() =>
+    public Task NextDictation_StoppedDuringTheEarlierClose_IsTranscribedAfterIt(bool providerAnswers) =>
         BoundedTest.RunAsync(async () =>
         {
-            var first = NeverClosingSession("First text.");
+            var answer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var first = new ScriptedStreamingSession("First text.") { CloseAnswered = answer.Task };
             await using var fixture = await CreateStreamingFixtureAsync(first);
             await DictateAsync(fixture, first);
 
@@ -80,8 +83,15 @@ public sealed class DictationStreamingCloseTests
             var sessionId = await BoundedTest.WaitAsync(fixture.Orchestrator.StartAsync());
             fixture.FeedNonSilentAudio();
             var resultTask = fixture.WaitForResultAsync(sessionId);
-            await BoundedTest.WaitAsync(fixture.Orchestrator.StopAsync());
+            var stop = fixture.Orchestrator.StopAsync();
+            await Task.Delay(TimeSpan.FromMilliseconds(300));
+            // A provider that allows one request at a time would reject the recording here.
+            Assert.Equal(0, fixture.Plugin.TranscriptionCount);
 
+            // Without an answer the close gives up at its deadline and the recording still goes out.
+            if (providerAnswers)
+                answer.SetResult();
+            await BoundedTest.WaitAsync(stop);
             Assert.Equal("Recorded text.", (await BoundedTest.WaitAsync(resultTask)).Text);
             Assert.Single(fixture.Plugin.StreamingPrompts);
         });

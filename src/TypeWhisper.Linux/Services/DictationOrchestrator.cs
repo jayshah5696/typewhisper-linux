@@ -6036,7 +6036,7 @@ public sealed partial class DictationOrchestrator : IDisposable
         var detectedLanguage = coordinator.DetectedLanguage;
         var close = CloseStreamingCoordinatorAsync(coordinator, startupCts);
         // Usable text must not wait for the close handshake. Every other result may go on to a batch
-        // request, so the session closes first and the provider never serves both at once.
+        // request, so this session and any earlier one close first: the provider may allow only one.
         if (
             !string.IsNullOrWhiteSpace(finalText)
             && !coordinator.Faulted
@@ -6055,6 +6055,8 @@ public sealed partial class DictationOrchestrator : IDisposable
         }
 
         await close;
+        if (finalize)
+            await PendingStreamingClose();
         if (coordinator.HasDroppedAudio)
             Trace.WriteLine("[Dictation] Streaming audio was dropped; using complete-WAV batch fallback.");
         return (finalText, coordinator.Faulted || coordinator.HasDroppedAudio || finalizeThrew, detectedLanguage);
