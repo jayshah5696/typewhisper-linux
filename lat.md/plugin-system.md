@@ -11,6 +11,7 @@ The [[src/TypeWhisper.PluginSDK]] package defines the contracts, models, and int
 Critical invariants for the SDK boundary include:
 - **Binary compatibility**: The installed host application and all bundled plugins must compile against and target the exact same PluginSDK version.
 - **Error preservation**: When a plugin loader encounters assembly or dependency resolution failures, it must preserve the underlying loader exception for diagnostic reporting.
+- **Optional members**: A new member on an existing SDK interface needs a default body that keeps the old behavior, so plugins built against the previous SDK keep loading.
 - **Isolation**: Plugins must not reference internal host types or cross-reference other plugin assemblies directly.
 
 ## ASR and Transcription Providers

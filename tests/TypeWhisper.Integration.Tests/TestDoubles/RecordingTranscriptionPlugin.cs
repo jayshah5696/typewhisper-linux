@@ -159,7 +159,7 @@ internal sealed class RecordingTranscriptionPlugin : ITranscriptionEnginePlugin
 }
 
 /// <summary>Answers the first audio chunk with one final segment and counts finalize requests.</summary>
-internal sealed class ScriptedStreamingSession(string finalText) : IStreamingSession
+internal sealed class ScriptedStreamingSession(string finalText) : IStreamingSession, IStreamingSessionHealth
 {
     private int _finalizeCount;
     private int _sentAudio;
@@ -172,6 +172,16 @@ internal sealed class ScriptedStreamingSession(string finalText) : IStreamingSes
     internal int FinalizeCount => Volatile.Read(ref _finalizeCount);
 
     internal bool Disposed { get; private set; }
+
+    /// <summary>Holds the close open, like a provider that does not answer the close handshake.</summary>
+    internal Task CloseAnswered { get; init; } = Task.CompletedTask;
+
+    internal TaskCompletionSource CloseStarted { get; } =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public Exception? Fault => null;
+
+    public bool IsTranscriptComplete => FinalizeCount > 0;
 
     public Task SendAudioAsync(ReadOnlyMemory<byte> pcm16Audio, CancellationToken ct)
     {
@@ -191,9 +201,10 @@ internal sealed class ScriptedStreamingSession(string finalText) : IStreamingSes
         return Task.CompletedTask;
     }
 
-    public ValueTask DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
+        CloseStarted.TrySetResult();
+        await CloseAnswered;
         Disposed = true;
-        return ValueTask.CompletedTask;
     }
 }

@@ -21,6 +21,8 @@ internal sealed class GladiaStreamingSession : IStreamingSession, IStreamingSess
 
     public Exception? Fault => _pump.Fault;
 
+    public bool IsTranscriptComplete => _pump.IsTranscriptComplete;
+
     public event Action<StreamingTranscriptEvent>? TranscriptReceived
     {
         add => _pump.TranscriptReceived += value;

@@ -38,6 +38,8 @@ internal sealed class MetaRealtimeStreamingSession(WebSocketSessionPump pump) : 
 
     public Exception? Fault => pump.Fault;
 
+    public bool IsTranscriptComplete => pump.IsTranscriptComplete;
+
     public event Action<StreamingTranscriptEvent>? TranscriptReceived
     {
         add => pump.TranscriptReceived += value;

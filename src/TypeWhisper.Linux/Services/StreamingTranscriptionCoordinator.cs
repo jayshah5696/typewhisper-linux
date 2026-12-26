@@ -20,6 +20,7 @@ internal sealed class StreamingTranscriptionCoordinator : IAsyncDisposable
 {
     private const int ChannelCapacity = 128;
     private const int MaxPendingBytes = 1024 * 1024;
+    private const int PendingMessageBytes = MaxPendingBytes / ChannelCapacity;
     private const int FinalizeSenderTimeoutMs = 2000;
     private const int FinalizeSessionTimeoutMs = 2000;
 
@@ -224,11 +225,20 @@ internal sealed class StreamingTranscriptionCoordinator : IAsyncDisposable
         }
     }
 
-    public async Task StartAsync(CancellationToken ct)
+    /// <summary>
+    ///     Connects after <paramref name="previousClose" />, so a provider that allows one session at a
+    ///     time never sees two. Audio captured meanwhile waits in the pending buffer.
+    /// </summary>
+    public async Task StartAsync(CancellationToken ct, Task? previousClose = null)
     {
         _cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         try
         {
+            if (previousClose is not null)
+            {
+                await previousClose.WaitAsync(_cts.Token);
+            }
+
             var session = await _plugin.StartStreamingAsync(
                 _languageSelection,
                 _languageHints,
@@ -521,9 +531,11 @@ internal sealed class StreamingTranscriptionCoordinator : IAsyncDisposable
 
         // Grace window: wait for FinalizeGraceQuietMs of silence after the latest final so
         // providers that flush multiple segments at EOF all land before we return. Hard cap at
-        // FinalizeGraceWindowMs; exits immediately on caller cancel.
+        // FinalizeGraceWindowMs; exits immediately on caller cancel. Skipped when no segment can
+        // follow: the provider confirmed its last one, or the stream never opened.
+        var transcriptComplete = session is null or IStreamingSessionHealth { IsTranscriptComplete: true };
         var graceDeadline = Environment.TickCount64 + FinalizeGraceWindowMs;
-        while (Environment.TickCount64 < graceDeadline)
+        while (!transcriptComplete && Environment.TickCount64 < graceDeadline)
         {
             var lastFinal = Volatile.Read(ref _lastFinalTickMs);
             if (lastFinal > 0 && Environment.TickCount64 - lastFinal >= FinalizeGraceQuietMs)
@@ -780,23 +792,22 @@ internal sealed class StreamingTranscriptionCoordinator : IAsyncDisposable
         }
     }
 
+    // Joins the buffered frames, so a slow connect or previous close cannot overflow the channel with
+    // small capture frames: a full pending buffer is exactly ChannelCapacity messages. Runs under _lock.
     private void FlushPendingIntoChannel(ChannelWriter<byte[]> writer)
     {
-        while (true)
+        var buffered = new byte[_pendingBytes];
+        var length = 0;
+        while (_pending.TryDequeue(out var frame))
         {
-            byte[]? next;
-            lock (_lock)
-            {
-                if (!_pending.TryDequeue(out next))
-                {
-                    _pendingBytes = 0;
-                    return;
-                }
+            frame.CopyTo(buffered, length);
+            length += frame.Length;
+        }
 
-                _pendingBytes -= next.Length;
-            }
-
-            if (!writer.TryWrite(next))
+        _pendingBytes = 0;
+        foreach (var message in buffered.Chunk(PendingMessageBytes))
+        {
+            if (!writer.TryWrite(message))
             {
                 Trace.WriteLine("[StreamingCoordinator] FlushPending TryWrite returned false");
             }

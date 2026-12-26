@@ -26,6 +26,8 @@ internal sealed class FishAudioStreamingSession : IStreamingSession, IStreamingS
 
     public Exception? Fault => _pump.Fault;
 
+    public bool IsTranscriptComplete => _pump.IsTranscriptComplete;
+
     // session_done follows the last committed turn, 0.2 s after the stop in TypeWhisper's benchmark.
     public TimeSpan FinalizeTimeout => TimeSpan.FromSeconds(10);
 

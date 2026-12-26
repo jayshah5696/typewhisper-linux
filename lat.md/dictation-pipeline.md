@@ -30,6 +30,14 @@ Streaming previews replace the previous hypothesis. Polling previews retain thei
 
 [[src/TypeWhisper.Linux/Services/StreamingTranscriptionCoordinator.cs|The coordinator]] joins completed segments with the current hypothesis. [[src/TypeWhisper.Linux/Services/StreamingTranscriptState.cs|The transcript state]] accepts that complete snapshot without splicing an obsolete prefix into a correction. Empty snapshots clear a retracted preview. Session versions and commit revisions reject stale correction work in both modes. [[tests/TypeWhisper.Linux.Tests/StreamingTranscriptStateTests.cs|Focused tests]] cover corrections, retractions and concurrent callbacks.
 
+## Streaming completion and close
+
+Streamed text is delivered as soon as the provider confirms its last segment. The session then closes in the background.
+
+[[src/TypeWhisper.PluginSDK/IStreamingSessionHealth.cs|A session]] reports a complete transcript once no further segment can arrive. [[src/TypeWhisper.PluginSDK/WebSockets/WebSocketSessionPump.cs|The WebSocket pump]] does so when it stops reading at the provider's terminal signal, and a worker stream when its finalize reply arrived. [[src/TypeWhisper.Linux/Services/StreamingTranscriptionCoordinator.cs|Finalization]] keeps its grace wait for late segments when a session does not report this, as with plugins built against an older SDK.
+
+[[src/TypeWhisper.Linux/Services/DictationOrchestrator.cs|Teardown]] does not wait for the close handshake when the streamed text is usable. A faulted, empty, canceled, or incomplete stream closes first, because a batch request to the same provider can follow. The close is bounded and then aborts. The next dictation connects only after it, so a provider never serves two of these sessions at once; audio spoken meanwhile is buffered and then sent in larger messages. App shutdown waits briefly and then drops the socket. [[tests/TypeWhisper.Integration.Tests/DictationStreamingCloseTests.cs|Close tests]] cover these orders with a provider that never answers.
+
 ## Speculative and Final Cleanup
 
 Live text refinement runs speculatively during speech, while final cleanup applies authoritative prompt templates and LLM formatting on dictation end.

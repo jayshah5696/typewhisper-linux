@@ -6,7 +6,7 @@ using TypeWhisper.PluginSDK.WebSockets;
 
 namespace TypeWhisper.Plugin.Xai;
 
-internal sealed class XaiStreamingSession : IStreamingSession
+internal sealed class XaiStreamingSession : IStreamingSession, IStreamingSessionHealth
 {
     private static readonly TimeSpan s_providerReadinessTimeout =
         TimeSpan.FromSeconds(10);
@@ -36,6 +36,11 @@ internal sealed class XaiStreamingSession : IStreamingSession
         _disposePumpWait = disposePumpWait ?? s_disposePumpWait;
         _ = AttachPendingSubscribersAsync();
     }
+
+    public Exception? Fault => _pumpTask.IsCompletedSuccessfully ? _pumpTask.Result.Fault : null;
+
+    public bool IsTranscriptComplete =>
+        _pumpTask.IsCompletedSuccessfully && _pumpTask.Result.IsTranscriptComplete;
 
     public event Action<StreamingTranscriptEvent>? TranscriptReceived
     {

@@ -301,6 +301,72 @@ public sealed class WebSocketSessionPumpConformanceTests
     }
 
     [Fact]
+    public async Task TranscriptComplete_IsSetByTheTerminalSignalAndNoTranscriptFollowsIt()
+    {
+        var transport = new ScriptedWebSocketTransport();
+        await using var pump = await StartAsync(new TestAdapter(), transport);
+        var events = new List<StreamingTranscriptEvent>();
+        pump.TranscriptReceived += events.Add;
+
+        var finalize = pump.FinalizeAsync(CancellationToken.None);
+        await transport.NextSentAsync();
+        Assert.False(pump.IsTranscriptComplete);
+        transport.EnqueueText("terminal-with-transcript");
+        transport.EnqueueText("transcript");
+        await finalize.WaitAsync(s_timeout);
+
+        Assert.True(pump.IsTranscriptComplete);
+        // The pump stopped reading at the terminal signal, so waiting longer cannot add text.
+        await Task.Delay(TimeSpan.FromMilliseconds(100));
+        Assert.Equal([new StreamingTranscriptEvent("tail", true)], events);
+    }
+
+    [Fact]
+    public async Task TranscriptComplete_IsSetWhenACloseAwareAdapterCompletesOnClose()
+    {
+        var transport = new ScriptedWebSocketTransport();
+        var adapter = new TestAdapter { OnClose = (_, _) => new WebSocketInboundResult([], WebSocketSessionSignal.Terminal) };
+        await using var pump = await StartAsync(adapter, transport);
+
+        var finalize = pump.FinalizeAsync(CancellationToken.None);
+        await transport.NextSentAsync();
+        transport.EnqueueClose();
+        await finalize.WaitAsync(s_timeout);
+
+        Assert.True(pump.IsTranscriptComplete);
+    }
+
+    [Fact]
+    public async Task TranscriptComplete_StaysFalseWhileAnAlreadyTerminalSessionStillReads()
+    {
+        var transport = new ScriptedWebSocketTransport();
+        await using var pump = await StartAsync(new TestAdapter { AlreadyTerminal = true }, transport);
+        var late = new TaskCompletionSource<StreamingTranscriptEvent>(TaskCreationOptions.RunContinuationsAsynchronously);
+        pump.TranscriptReceived += transcript => late.TrySetResult(transcript);
+
+        await pump.FinalizeAsync(CancellationToken.None).WaitAsync(s_timeout);
+
+        Assert.False(pump.IsTranscriptComplete);
+        transport.EnqueueText("transcript");
+        Assert.Equal("partial", (await late.Task.WaitAsync(s_timeout)).Text);
+    }
+
+    [Fact]
+    public async Task TranscriptComplete_StaysFalseWhenTheConnectionDropsBeforeTheTerminalSignal()
+    {
+        var transport = new ScriptedWebSocketTransport();
+        await using var pump = await StartAsync(new TestAdapter(), transport);
+
+        var finalize = pump.FinalizeAsync(CancellationToken.None);
+        await transport.NextSentAsync();
+        transport.EnqueueText("transcript");
+        transport.EnqueueFault(new WebSocketException("dropped"));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => finalize.WaitAsync(s_timeout));
+        Assert.False(pump.IsTranscriptComplete);
+    }
+
+    [Fact]
     public async Task FaultPropagationOrdering_FirstFaultWinsAndReachesSendThenFinalize()
     {
         var transport = new ScriptedWebSocketTransport();
@@ -419,6 +485,7 @@ public sealed class WebSocketSessionPumpConformanceTests
         internal TaskCompletionSource TwoMessages { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal WebSocketClosePolicy? ClosePolicyOverride { get; init; }
+        internal bool AlreadyTerminal { get; init; }
         internal WebSocketReadinessPolicy? ReadinessOverride { get; init; }
 
         public string ProviderName => "Test";
@@ -460,7 +527,8 @@ public sealed class WebSocketSessionPumpConformanceTests
                             "finish"u8.ToArray(),
                             WebSocketMessageType.Text
                         ),
-                    ]
+                    ],
+                    AlreadyTerminal
                 )
             );
 

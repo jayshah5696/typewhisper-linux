@@ -1262,7 +1262,11 @@ public sealed class TranscriptionWorkerTests : IAsyncLifetime
         session.TranscriptReceived += events.Add;
         await session.SendAudioAsync(s_audio, CancellationToken.None);
         await session.SendAudioAsync(s_audio, CancellationToken.None);
+        var health = Assert.IsType<IStreamingSessionHealth>(session, exactMatch: false);
+        Assert.False(health.IsTranscriptComplete);
         await session.FinalizeAsync(CancellationToken.None);
+        // The finalize reply carries the last update, so the host has nothing left to wait for.
+        Assert.True(health.IsTranscriptComplete);
         Assert.Equal(["very bad", "very very good", "very very good"], events.Select(update => update.Text));
         Assert.Equal([false, false, true], events.Select(update => update.IsFinal));
         Assert.Equal("en", events[^1].DetectedLanguage);

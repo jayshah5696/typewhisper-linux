@@ -40,7 +40,7 @@ internal sealed partial class IsolatedTranscriptionEngine
 
     // Each feed waits for its response before accepting more audio. The coordinator owns the
     // bounded capture queue; this transport adds no unbounded queue or background audio copies.
-    private sealed class WorkerStreamingSession : IStreamingSession, IStreamingSessionFinalizeTimeout
+    private sealed class WorkerStreamingSession : IStreamingSession, IStreamingSessionFinalizeTimeout, IStreamingSessionHealth
     {
         private readonly IsolatedTranscriptionEngine _owner;
         private readonly CancellationTokenSource _lifetime;
@@ -49,9 +49,16 @@ internal sealed partial class IsolatedTranscriptionEngine
         private long _sequence;
         private int _invalid;
         private int _disposed;
+        private int _transcriptComplete;
         private readonly TaskCompletionSource _disposal = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal string SessionId { get; }
         public TimeSpan FinalizeTimeout { get; }
+
+        // A fault ends the worker and is thrown by the operation that hit it.
+        public Exception? Fault => null;
+
+        // The finalize reply carries the worker's last updates; the worker then ends its session.
+        public bool IsTranscriptComplete => Volatile.Read(ref _transcriptComplete) != 0;
         public event Action<StreamingTranscriptEvent>? TranscriptReceived;
 
         internal WorkerStreamingSession(IsolatedTranscriptionEngine owner, TranscriptionWorkerMessage start,
@@ -112,6 +119,7 @@ internal sealed partial class IsolatedTranscriptionEngine
                 }
                 if (command == TranscriptionWorkerCommands.StreamFinalize)
                 {
+                    Interlocked.Exchange(ref _transcriptComplete, 1);
                     Invalidate();
                     _owner._activeStream = null;
                 }
