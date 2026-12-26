@@ -12,6 +12,7 @@ using TypeWhisper.PluginSDK.Helpers;
 using TypeWhisper.PluginSDK.Models;
 
 namespace TypeWhisper.Plugin.OpenRouter;
+using TypeWhisper.Plugins.Shared.Net;
 
 public sealed class OpenRouterPlugin
     : ITranscriptionEnginePlugin,
@@ -98,7 +99,7 @@ public sealed class OpenRouterPlugin
         new(DefaultLlmModelId, DefaultLlmModelName, "0", "0");
 
     public OpenRouterPlugin()
-        : this(new HttpClient { Timeout = TimeSpan.FromSeconds(120) })
+        : this(new HttpClient(ProviderHttp.CreateHandler()) { Timeout = TimeSpan.FromSeconds(120) })
     {
     }
 

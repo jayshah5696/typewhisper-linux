@@ -11,6 +11,7 @@ using TypeWhisper.PluginSDK.Helpers;
 using TypeWhisper.PluginSDK.Models;
 
 namespace TypeWhisper.Plugin.Deepgram;
+using TypeWhisper.Plugins.Shared.Net;
 
 public sealed class DeepgramPlugin
     : ITranscriptionEnginePlugin,
@@ -20,7 +21,7 @@ public sealed class DeepgramPlugin
 {
     private const string BaseUrl = "https://api.deepgram.com";
 
-    private readonly HttpClient _httpClient = new();
+    private readonly HttpClient _httpClient = new(ProviderHttp.CreateHandler());
     private IPluginHostServices? _host;
 
     // https://developers.deepgram.com/docs/models-languages-overview (checked 2026-09-10)

@@ -11,6 +11,7 @@ using TypeWhisper.PluginSDK;
 using TypeWhisper.PluginSDK.Models;
 
 namespace TypeWhisper.Plugin.GoogleCloudStt;
+using TypeWhisper.Plugins.Shared.Net;
 
 // NOTE (2026-05-29): This plugin is intentionally BATCH-ONLY for now — it does not
 // implement real-time streaming (no SupportsStreaming override). Other cloud STT
@@ -44,7 +45,7 @@ public sealed class GoogleCloudSttPlugin
     private string? _apiKey;
 
     public GoogleCloudSttPlugin()
-        : this(new HttpClientHandler()) { }
+        : this(ProviderHttp.CreateHandler()) { }
 
     // Bounds each request round trip, not the total segmented transcription. A 55s chunk has
     // ample headroom for its ~2.3 MB base64 upload; 120s matches the other cloud STT plugins here.

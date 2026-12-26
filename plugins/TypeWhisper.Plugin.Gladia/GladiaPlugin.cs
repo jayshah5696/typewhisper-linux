@@ -12,6 +12,7 @@ using TypeWhisper.PluginSDK.Helpers;
 using TypeWhisper.PluginSDK.Models;
 
 namespace TypeWhisper.Plugin.Gladia;
+using TypeWhisper.Plugins.Shared.Net;
 
 public sealed class GladiaPlugin
     : ITranscriptionEnginePlugin,
@@ -806,7 +807,7 @@ public sealed class GladiaPlugin
         );
 
     private static HttpClient CreateHttpClient() =>
-        new()
+        new(ProviderHttp.CreateHandler())
         {
             Timeout = TimeSpan.FromSeconds(120),
         };

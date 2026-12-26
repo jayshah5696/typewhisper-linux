@@ -14,6 +14,7 @@ using TypeWhisper.PluginSDK.Models;
 using TypeWhisper.Plugins.Shared.Catalog;
 
 namespace TypeWhisper.Plugin.Cerebras;
+using TypeWhisper.Plugins.Shared.Net;
 
 public sealed class CerebrasPlugin : ILlmProviderPlugin, IPluginSettingsProvider, IPluginLocalizationAware
 {
@@ -66,7 +67,7 @@ public sealed class CerebrasPlugin : ILlmProviderPlugin, IPluginSettingsProvider
     private long _catalogGeneration;
 
     public CerebrasPlugin()
-        : this(new HttpClient(), refreshModelsAutomatically: ModelCatalogAutoRefresh.AllowedInThisProcess)
+        : this(new HttpClient(ProviderHttp.CreateHandler()), refreshModelsAutomatically: ModelCatalogAutoRefresh.AllowedInThisProcess)
     {
     }
 

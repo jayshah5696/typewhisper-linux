@@ -13,6 +13,7 @@ using TypeWhisper.PluginSDK.Models;
 using TypeWhisper.Plugins.Shared.Catalog;
 
 namespace TypeWhisper.Plugin.Claude;
+using TypeWhisper.Plugins.Shared.Net;
 
 public sealed class ClaudePlugin : ILlmProviderPlugin, IPluginSettingsProvider, IPluginLocalizationAware
 {
@@ -56,7 +57,7 @@ public sealed class ClaudePlugin : ILlmProviderPlugin, IPluginSettingsProvider, 
 
     public ClaudePlugin()
         : this(
-            new HttpClient { Timeout = TimeSpan.FromSeconds(60) },
+            new HttpClient(ProviderHttp.CreateHandler()) { Timeout = TimeSpan.FromSeconds(60) },
             refreshModelsAutomatically: ModelCatalogAutoRefresh.AllowedInThisProcess)
     {
     }

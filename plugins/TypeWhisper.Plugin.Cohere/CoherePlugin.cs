@@ -13,6 +13,7 @@ using TypeWhisper.PluginSDK.Helpers;
 using TypeWhisper.PluginSDK.Models;
 
 namespace TypeWhisper.Plugin.Cohere;
+using TypeWhisper.Plugins.Shared.Net;
 
 public sealed class CoherePlugin
     : ILlmProviderPlugin,
@@ -53,7 +54,7 @@ public sealed class CoherePlugin
     private volatile string _selectedModelId = Transcribe2ModelId;
 
     public CoherePlugin()
-        : this(new HttpClient { Timeout = TimeSpan.FromSeconds(120) })
+        : this(new HttpClient(ProviderHttp.CreateHandler()) { Timeout = TimeSpan.FromSeconds(120) })
     {
     }
 

@@ -11,6 +11,7 @@ using TypeWhisper.PluginSDK;
 using TypeWhisper.PluginSDK.Models;
 
 namespace TypeWhisper.Plugin.FishAudio;
+using TypeWhisper.Plugins.Shared.Net;
 
 /// <summary>Fish Audio speech to text: Transcribe 2 Pro for recordings and files, Transcribe Stream 2 for live dictations.</summary>
 public sealed class FishAudioPlugin
@@ -58,7 +59,7 @@ public sealed class FishAudioPlugin
 
     public FishAudioPlugin()
         // Each request sets its own deadline in ReadAsync.
-        : this(new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = Timeout.InfiniteTimeSpan })
+        : this(new HttpClient(ProviderHttp.CreateHandler(allowAutoRedirect: false)) { Timeout = Timeout.InfiniteTimeSpan })
     {
     }
 

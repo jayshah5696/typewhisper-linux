@@ -13,6 +13,7 @@ using TypeWhisper.PluginSDK.Helpers;
 using TypeWhisper.PluginSDK.Models;
 
 namespace TypeWhisper.Plugin.CloudflareAsr;
+using TypeWhisper.Plugins.Shared.Net;
 
 public sealed class CloudflareAsrPlugin
     : ITranscriptionEnginePlugin,
@@ -56,7 +57,7 @@ public sealed class CloudflareAsrPlugin
 
     public CloudflareAsrPlugin()
         : this(
-            new HttpClient(new HttpClientHandler { AllowAutoRedirect = false })
+            new HttpClient(ProviderHttp.CreateHandler(allowAutoRedirect: false))
             {
                 Timeout = TimeSpan.FromSeconds(120),
             }

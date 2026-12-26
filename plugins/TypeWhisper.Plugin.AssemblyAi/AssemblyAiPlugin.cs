@@ -14,6 +14,7 @@ using TypeWhisper.PluginSDK.Helpers;
 using TypeWhisper.PluginSDK.Models;
 
 namespace TypeWhisper.Plugin.AssemblyAi;
+using TypeWhisper.Plugins.Shared.Net;
 
 public sealed class AssemblyAiPlugin
     : ITranscriptionEnginePlugin,
@@ -49,7 +50,7 @@ public sealed class AssemblyAiPlugin
     ];
 
     public AssemblyAiPlugin()
-        : this(new HttpClient()) { }
+        : this(new HttpClient(ProviderHttp.CreateHandler())) { }
 
     internal AssemblyAiPlugin(HttpClient httpClient)
     {
