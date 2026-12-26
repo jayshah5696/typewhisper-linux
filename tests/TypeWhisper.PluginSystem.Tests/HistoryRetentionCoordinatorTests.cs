@@ -1,6 +1,9 @@
+using System.Collections.Immutable;
 using TypeWhisper.Core.Interfaces;
 using TypeWhisper.Core.Models;
+using TypeWhisper.Core.Services;
 using TypeWhisper.Linux.Services;
+using TypeWhisper.Tests;
 
 namespace TypeWhisper.PluginSystem.Tests;
 
@@ -23,6 +26,60 @@ public class HistoryRetentionCoordinatorTests
 
         Assert.Equal(1, history.PurgeCallCount);
         Assert.Equal(TimeSpan.FromHours(1), history.LastPurgeRetention);
+    }
+
+    [Theory]
+    [InlineData(HistoryRetentionMode.Forever)]
+    [InlineData(HistoryRetentionMode.Duration)]
+    public async Task Shutdown_WaitsForADictationThatIsBeingSaved(HistoryRetentionMode mode)
+    {
+        var hangLimit = TimeSpan.FromSeconds(30);
+        var directory = TestPaths.CreateTempDirectory("HistoryRetentionShutdown");
+        try
+        {
+            var path = Path.Join(directory, "history.json");
+            var history = new HistoryService(path);
+            using var sut = new HistoryRetentionCoordinator(
+                history, new FakeSettingsService(AppSettings.Default with { HistoryRetentionMode = mode }));
+            sut.Initialize();
+            using var writing = new ManualResetEventSlim();
+            using var release = new ManualResetEventSlim();
+            // A second store over the same file shares its write lock and can hold a write open.
+            var slowDisk = new AtomicJsonStore<ImmutableArray<TranscriptionRecord>>(
+                path,
+                static () => [],
+                new AtomicJsonStoreOptions<ImmutableArray<TranscriptionRecord>>(),
+                (destination, json) =>
+                {
+                    writing.Set();
+                    release.Wait(hangLimit);
+                    File.WriteAllText(destination, json);
+                }
+            );
+            var write = Task.Run(() => slowDisk.Update(current => current.Add(new TranscriptionRecord
+            {
+                Id = "last", Timestamp = DateTime.UtcNow, RawText = "text", FinalText = "text", EngineUsed = "e",
+            })));
+            Assert.True(writing.Wait(hangLimit));
+
+            Task shutdown;
+            try
+            {
+                shutdown = Task.Run(sut.HandleShutdown);
+                Assert.NotSame(shutdown, await Task.WhenAny(shutdown, Task.Delay(TimeSpan.FromMilliseconds(200))));
+            }
+            finally
+            {
+                release.Set();
+            }
+
+            await Task.WhenAll(write, shutdown).WaitAsync(hangLimit);
+            Assert.Equal("last", Assert.Single(new HistoryService(path).Records).Id);
+        }
+        finally
+        {
+            TestPaths.DeleteDirectory(directory);
+        }
     }
 
     [Fact]
