@@ -86,6 +86,8 @@ When hardware acceleration (e.g. Vulkan, WebGPU, or ROCm/MIGraphX) is requested:
 
 [[plugins/TypeWhisper.Plugin.SherpaOnnx/SherpaOnnxPlugin.cs|Sherpa's Parakeet Vulkan mode]] uses a pinned GGUF model and downloads its transcribe.cpp runtime on demand. It can run alongside a previously loaded ONNX Runtime. If Vulkan fails, Sherpa uses its CPU recognizer and reports the cause. Qwen3-ASR remains CPU only.
 
+Parakeet Ultra and TDT can leave out speech without an error. [[plugins/TypeWhisper.Plugin.SherpaOnnx/SherpaDecodeCoordinator.MissingSpeech.cs|Missing speech recovery]] finds stretches with sound but no words, decodes them again with different audio around them, and adds only words that fit in the gap. These two models use 20-second chunks; other Sherpa models keep 15 seconds and get no recovery.
+
 ### Optional native device selection
 
 The optional [[src/TypeWhisper.PluginSDK/ITranscriptionHardwareSelection.cs|hardware capability]] separates provider-native discovery from legacy backend settings. Providers without it keep their existing policy.
