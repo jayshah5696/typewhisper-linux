@@ -62,6 +62,8 @@ On Linux desktops, input delivery interacts with the active display server:
 
 A clipboard write returns as soon as `wl-copy` or `xclip` exits. The daemon each tool leaves behind keeps the output pipes open, so [[src/TypeWhisper.Linux/Services/ProcessRunner.cs|the process runner]] does not wait for them after a successful exit. A failed exit still gets the normal drain, which keeps the tool's whole error message. Paste reads the clipboard back before it sends the shortcut, so the write itself needs no settling delay.
 
+When accessibility confirms that the text arrived, the old clipboard is restored at once. Otherwise the dictated text stays for 750 ms after the paste shortcut, or 850 ms on KDE, because a busy target can read the clipboard late and would then paste the old content.
+
 [[src/TypeWhisper.Linux/Services/Insertion/RichClipboardWriter.cs|Rich clipboard restoration]] republishes captured X11 MIME payloads after Auto or Clipboard paste. On Wayland, [[src/TypeWhisper.Linux/Services/Insertion/WaylandDataControlClipboard.cs|clipboard restoration]] uses the compositor's data control protocol when available and checks that the app still owns the clipboard before restoring it. [[src/TypeWhisper.Linux/Services/Insertion/CompoundTextDecoder.cs|COMPOUND_TEXT decoding]] preserves clipboards whose X11 or Xwayland owner offers text only as `COMPOUND_TEXT`.
 
 [[src/TypeWhisper.Linux/Services/TextInsertionService.cs|Text insertion]] avoids `wtype` for XWayland targets and for GTK3 or unverifiable paste targets on Sway. When it types with `wtype`, it splits the text into runs that avoid keycodes Chromium interprets as Escape or Backspace. The app reports clipboard fallback when safe direct Unicode typing is unavailable.

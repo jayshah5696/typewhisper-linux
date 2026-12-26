@@ -89,11 +89,15 @@ public sealed class TextInsertionService
     // 200 ms was marginal for GTK apps and lost the race outright once accessibility is active
     // (AT-SPI makes the app do extra per-event work, delaying its clipboard read) — e.g. the
     // target-app correction-learning feature. 500 ms comfortably covers GTK4's async paste.
-    private static readonly TimeSpan s_clipboardRestoreDelayDefault = TimeSpan.FromMilliseconds(500);
+    // The other 250 ms keeps a busy target's deadline where it was: a clipboard write used to wait
+    // that long for wl-copy/xclip pipes that never close, so our text stayed available that much
+    // longer. Without it, a stalled target reads the restored content measurably more often.
+    // A confirmed delivery skips this delay.
+    private static readonly TimeSpan s_clipboardRestoreDelayDefault = TimeSpan.FromMilliseconds(750);
 
     // KDE Plasma's Klipper races us when restoring the clipboard — the
-    // ~600 ms delay matches what OpenWhispr landed after the same race.
-    private static readonly TimeSpan s_clipboardRestoreDelayKde = TimeSpan.FromMilliseconds(600);
+    // ~600 ms delay matches what OpenWhispr landed after the same race, plus the 250 ms above.
+    private static readonly TimeSpan s_clipboardRestoreDelayKde = TimeSpan.FromMilliseconds(850);
     private static readonly TimeSpan s_pasteRetryDelay = TimeSpan.FromMilliseconds(75);
 
     // Pre-paste readiness: wl-copy forks a child to own the selection, and until that
