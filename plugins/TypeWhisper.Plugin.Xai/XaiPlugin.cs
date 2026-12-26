@@ -12,6 +12,7 @@ using TypeWhisper.PluginSDK.Helpers;
 using TypeWhisper.PluginSDK.Models;
 
 namespace TypeWhisper.Plugin.Xai;
+using TypeWhisper.Plugins.Shared.Net;
 
 internal enum ApiKeyCheck { Valid, Invalid, NoTeamAccess, Forbidden }
 
@@ -705,7 +706,7 @@ public sealed class XaiPlugin
         return false;
     }
 
-    private static HttpClient CreateHttpClient() => new() { Timeout = TimeSpan.FromSeconds(120) };
+    private static HttpClient CreateHttpClient() => new(ProviderHttp.CreateHandler()) { Timeout = TimeSpan.FromSeconds(120) };
 
     public void Dispose()
     {

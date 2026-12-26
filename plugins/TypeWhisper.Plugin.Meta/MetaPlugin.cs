@@ -11,6 +11,7 @@ using TypeWhisper.PluginSDK.Helpers;
 using TypeWhisper.PluginSDK.Models;
 
 namespace TypeWhisper.Plugin.Meta;
+using TypeWhisper.Plugins.Shared.Net;
 
 /// <summary>
 /// Provides Meta transcription and language-model capabilities.
@@ -94,7 +95,7 @@ public sealed class MetaPlugin : ITranscriptionEnginePlugin, ILlmProviderPlugin,
     /// Initializes a new Meta plugin instance.
     /// </summary>
     public MetaPlugin()
-        : this(new HttpClient { Timeout = TimeSpan.FromMinutes(10) })
+        : this(new HttpClient(ProviderHttp.CreateHandler()) { Timeout = TimeSpan.FromMinutes(10) })
     {
     }
 

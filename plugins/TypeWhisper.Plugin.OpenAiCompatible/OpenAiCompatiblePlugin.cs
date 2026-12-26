@@ -15,6 +15,7 @@ using TypeWhisper.PluginSDK.WebSockets;
 using TypeWhisper.Plugins.Shared.OpenAi;
 
 namespace TypeWhisper.Plugin.OpenAiCompatible;
+using TypeWhisper.Plugins.Shared.Net;
 
 public sealed class OpenAiCompatiblePlugin
     : ITranscriptionEnginePlugin,
@@ -90,7 +91,7 @@ public sealed class OpenAiCompatiblePlugin
 
     public OpenAiCompatiblePlugin()
         : this(
-            new HttpClient { Timeout = Timeout.InfiniteTimeSpan },
+            new HttpClient(ProviderHttp.CreateHandler()) { Timeout = Timeout.InfiniteTimeSpan },
             loopbackHttpClient: new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false })
             {
                 Timeout = Timeout.InfiniteTimeSpan,

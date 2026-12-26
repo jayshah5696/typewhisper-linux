@@ -13,6 +13,7 @@ using TypeWhisper.PluginSDK.Helpers;
 using TypeWhisper.PluginSDK.Models;
 
 namespace TypeWhisper.Plugin.ElevenLabs;
+using TypeWhisper.Plugins.Shared.Net;
 
 internal enum ElevenLabsTranscriptionMode { Automatic, RestOnly }
 internal enum ApiKeyCheck { Valid, Invalid, Unverified, Unavailable }
@@ -773,7 +774,7 @@ public sealed class ElevenLabsPlugin
         return false;
     }
 
-    private static HttpClient CreateHttpClient() => new() { Timeout = TimeSpan.FromSeconds(120) };
+    private static HttpClient CreateHttpClient() => new(ProviderHttp.CreateHandler()) { Timeout = TimeSpan.FromSeconds(120) };
 
     private sealed record ElevenLabsModelEntry(
         string Id,

@@ -11,6 +11,7 @@ using TypeWhisper.PluginSDK.Helpers;
 using TypeWhisper.PluginSDK.Models;
 
 namespace TypeWhisper.Plugin.Gemini;
+using TypeWhisper.Plugins.Shared.Net;
 
 public sealed class GeminiPlugin
     : ITranscriptionEnginePlugin,
@@ -99,7 +100,7 @@ public sealed class GeminiPlugin
     private bool _streamResponses = true;
 
     public GeminiPlugin()
-        : this(new HttpClient { Timeout = TimeSpan.FromMinutes(5) })
+        : this(new HttpClient(ProviderHttp.CreateHandler()) { Timeout = TimeSpan.FromMinutes(5) })
     {
     }
 

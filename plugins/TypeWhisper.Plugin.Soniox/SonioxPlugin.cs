@@ -10,6 +10,7 @@ using TypeWhisper.PluginSDK.Helpers;
 using TypeWhisper.PluginSDK.Models;
 
 namespace TypeWhisper.Plugin.Soniox;
+using TypeWhisper.Plugins.Shared.Net;
 
 public sealed class SonioxPlugin
     : ITranscriptionEnginePlugin,
@@ -1366,7 +1367,7 @@ public sealed class SonioxPlugin
         return false;
     }
 
-    private static HttpClient CreateHttpClient() => new() { Timeout = TimeSpan.FromMinutes(5) };
+    private static HttpClient CreateHttpClient() => new(ProviderHttp.CreateHandler()) { Timeout = TimeSpan.FromMinutes(5) };
 
     private sealed record SonioxTimedToken(string Text, double Start, double End);
 

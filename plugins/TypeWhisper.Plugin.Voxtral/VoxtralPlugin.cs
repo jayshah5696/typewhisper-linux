@@ -11,6 +11,7 @@ using TypeWhisper.PluginSDK.Helpers;
 using TypeWhisper.PluginSDK.Models;
 
 namespace TypeWhisper.Plugin.Voxtral;
+using TypeWhisper.Plugins.Shared.Net;
 
 public sealed partial class VoxtralPlugin
     : ITranscriptionEnginePlugin,
@@ -30,7 +31,7 @@ public sealed partial class VoxtralPlugin
     private IPluginHostServices? _host;
 
     public VoxtralPlugin()
-        : this(new HttpClient(new MistralErrorHandler(new HttpClientHandler())) { Timeout = TimeSpan.FromSeconds(60) })
+        : this(new HttpClient(new MistralErrorHandler(ProviderHttp.CreateHandler())) { Timeout = TimeSpan.FromSeconds(60) })
     {
     }
 

@@ -15,6 +15,7 @@ using TypeWhisper.PluginSDK.WebSockets;
 using TypeWhisper.Plugins.Shared.OpenAi;
 
 namespace TypeWhisper.Plugin.OpenAi;
+using TypeWhisper.Plugins.Shared.Net;
 
 public sealed class OpenAiPlugin
     : ITranscriptionEnginePlugin,
@@ -1624,7 +1625,7 @@ public sealed class OpenAiPlugin
         }
     }
 
-    private static HttpClient CreateHttpClient() => new() { Timeout = TimeSpan.FromSeconds(120) };
+    private static HttpClient CreateHttpClient() => new(ProviderHttp.CreateHandler()) { Timeout = TimeSpan.FromSeconds(120) };
 
     private static string? NormalizeApiKey(string? apiKey) =>
         string.IsNullOrWhiteSpace(apiKey) ? null : apiKey.Trim();

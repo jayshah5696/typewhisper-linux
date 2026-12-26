@@ -12,6 +12,7 @@ using TypeWhisper.PluginSDK.Helpers;
 using TypeWhisper.PluginSDK.Models;
 
 namespace TypeWhisper.Plugin.Groq;
+using TypeWhisper.Plugins.Shared.Net;
 
 public sealed class GroqPlugin
     : ITranscriptionEnginePlugin,
@@ -549,7 +550,7 @@ public sealed class GroqPlugin
         }
     }
 
-    private static HttpClient CreateHttpClient() => new() { Timeout = TimeSpan.FromSeconds(30) };
+    private static HttpClient CreateHttpClient() => new(ProviderHttp.CreateHandler()) { Timeout = TimeSpan.FromSeconds(30) };
 
     public void Dispose()
     {

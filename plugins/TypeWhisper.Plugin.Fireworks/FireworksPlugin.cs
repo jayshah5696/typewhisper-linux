@@ -13,6 +13,7 @@ using TypeWhisper.PluginSDK.Helpers;
 using TypeWhisper.PluginSDK.Models;
 
 namespace TypeWhisper.Plugin.Fireworks;
+using TypeWhisper.Plugins.Shared.Net;
 
 public sealed class FireworksPlugin
     : ILlmProviderPlugin,
@@ -76,7 +77,7 @@ public sealed class FireworksPlugin
     private long _catalogGeneration;
 
     public FireworksPlugin()
-        : this(new HttpClient { Timeout = TimeSpan.FromSeconds(30) })
+        : this(new HttpClient(ProviderHttp.CreateHandler()) { Timeout = TimeSpan.FromSeconds(30) })
     {
     }
 

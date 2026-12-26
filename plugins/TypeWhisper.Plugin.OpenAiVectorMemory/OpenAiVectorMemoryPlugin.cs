@@ -11,6 +11,7 @@ using TypeWhisper.PluginSDK;
 using TypeWhisper.PluginSDK.Models;
 
 namespace TypeWhisper.Plugin.OpenAiVectorMemory;
+using TypeWhisper.Plugins.Shared.Net;
 
 public sealed class OpenAiVectorMemoryPlugin : IMemoryStoragePlugin, IPluginSettingsProvider, IPluginLocalizationAware
 {
@@ -30,7 +31,7 @@ public sealed class OpenAiVectorMemoryPlugin : IMemoryStoragePlugin, IPluginSett
 
     // ReSharper disable once UnusedMember.Global -- the host instantiates the plugin through this public parameterless constructor via reflection, which the analyzer cannot see.
     public OpenAiVectorMemoryPlugin()
-        : this(new HttpClientHandler())
+        : this(ProviderHttp.CreateHandler())
     {
     }
 

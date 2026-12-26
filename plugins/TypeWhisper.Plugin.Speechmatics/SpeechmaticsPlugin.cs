@@ -12,6 +12,7 @@ using TypeWhisper.PluginSDK.Helpers;
 using TypeWhisper.PluginSDK.Models;
 
 namespace TypeWhisper.Plugin.Speechmatics;
+using TypeWhisper.Plugins.Shared.Net;
 
 public sealed class SpeechmaticsPlugin
     : ITranscriptionEnginePlugin,
@@ -65,7 +66,7 @@ public sealed class SpeechmaticsPlugin
     ];
 
     public SpeechmaticsPlugin()
-        : this(new HttpClient { Timeout = TimeSpan.FromMinutes(5) })
+        : this(new HttpClient(ProviderHttp.CreateHandler()) { Timeout = TimeSpan.FromMinutes(5) })
     {
     }
 

@@ -11,6 +11,7 @@ using TypeWhisper.PluginSDK;
 using TypeWhisper.PluginSDK.Models;
 
 namespace TypeWhisper.Plugin.MicrosoftAi;
+using TypeWhisper.Plugins.Shared.Net;
 
 internal enum MicrosoftAiTranscriptStyle
 {
@@ -83,7 +84,7 @@ public sealed class MicrosoftAiPlugin : ITranscriptionEnginePlugin,
     private bool _speakerDiarizationEnabled;
 
     public MicrosoftAiPlugin()
-        : this(new HttpClient { Timeout = TimeSpan.FromSeconds(180) })
+        : this(new HttpClient(ProviderHttp.CreateHandler()) { Timeout = TimeSpan.FromSeconds(180) })
     {
     }
 

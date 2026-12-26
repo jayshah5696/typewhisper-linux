@@ -11,6 +11,7 @@ using TypeWhisper.PluginSDK;
 using TypeWhisper.PluginSDK.Models;
 
 namespace TypeWhisper.Plugin.Zoom;
+using TypeWhisper.Plugins.Shared.Net;
 
 /// <summary>Zoom Scribe transcription: the Fast mode for recordings and files, the Live mode for dictations.</summary>
 public sealed partial class ZoomPlugin
@@ -46,7 +47,7 @@ public sealed partial class ZoomPlugin
 
     // Each request sets its own deadline.
     public ZoomPlugin()
-        : this(new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = Timeout.InfiniteTimeSpan }) { }
+        : this(new HttpClient(ProviderHttp.CreateHandler(allowAutoRedirect: false)) { Timeout = Timeout.InfiniteTimeSpan }) { }
 
     internal ZoomPlugin(
         HttpClient httpClient,
