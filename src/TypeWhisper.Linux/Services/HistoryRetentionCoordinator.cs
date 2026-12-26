@@ -55,6 +55,9 @@ public sealed class HistoryRetentionCoordinator : IDisposable
             return;
         }
 
+        // This read waits for a write in progress, so a dictation that is being saved reaches the
+        // disk before the app exits, also when no retention rule applies.
+        _ = _history.TryGetRecords(out _);
         ApplyRetention(_settings.Current, HistoryRetentionTrigger.Shutdown);
     }
 

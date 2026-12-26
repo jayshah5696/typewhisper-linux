@@ -63,7 +63,14 @@ internal sealed class AtomicJsonPathCoordinator
 
     internal Lock Gate { get; } = new();
 
-    internal long Revision { get; set; }
+    private long _revision;
+
+    /// <summary>Written only under <see cref="Gate" />; also read without it.</summary>
+    internal long Revision
+    {
+        get => Volatile.Read(ref _revision);
+        set => Volatile.Write(ref _revision, value);
+    }
 
     internal static AtomicJsonPathCoordinator ForPath(string fullPath) =>
         s_coordinators.GetOrAdd(fullPath, static _ => new AtomicJsonPathCoordinator());
@@ -110,6 +117,7 @@ public sealed class AtomicJsonStore<T>
     private T _current = default!;
     private string? _currentJson;
     private bool _hasCommittedPrimary;
+    private volatile CommittedSnapshot? _lastCommitted;
     private bool _loaded;
     private long _loadedRevision;
     private bool _resetAfterCorruption;
@@ -179,6 +187,22 @@ public sealed class AtomicJsonStore<T>
     }
 
     /// <summary>
+    ///     Like <see cref="GetCurrent" />, but does not wait for a write in progress: until that write
+    ///     commits, this returns the snapshot before it. Waits only when a load is needed. Use it only
+    ///     when no update mutates its snapshot in place, because such a change would show before it commits.
+    /// </summary>
+    internal T GetLastCommitted(out bool resetAfterCorruption)
+    {
+        if (_lastCommitted is { } last && last.Revision == _coordinator.Revision)
+        {
+            resetAfterCorruption = last.ResetAfterCorruption;
+            return last.Value;
+        }
+
+        return GetCurrent(out resetAfterCorruption);
+    }
+
+    /// <summary>
     ///     Whether a current snapshot is already in memory, so reading <see cref="Current" /> will
     ///     not touch the disk. Lets callers keep a synchronous fast path instead of offloading a
     ///     load that has already happened. Never waits: a load in flight reads as not loaded, so a
@@ -211,7 +235,7 @@ public sealed class AtomicJsonStore<T>
             var loaded = LoadSnapshotLocked();
             PublishLoadedLocked(loaded);
             _coordinator.Revision++;
-            _loadedRevision = _coordinator.Revision;
+            MarkFreshLocked();
             return _current;
         }
     }
@@ -276,7 +300,7 @@ public sealed class AtomicJsonStore<T>
                 _resetAfterCorruption = false;
                 _loaded = true;
                 _coordinator.Revision++;
-                _loadedRevision = _coordinator.Revision;
+                MarkFreshLocked();
                 return _current;
             }
             catch (Exception ex)
@@ -297,6 +321,7 @@ public sealed class AtomicJsonStore<T>
                 if (publishedPrimary || !CacheStillMatchesLocked(committedJson))
                 {
                     _loaded = false;
+                    _lastCommitted = null;
                 }
 
                 throw;
@@ -313,7 +338,13 @@ public sealed class AtomicJsonStore<T>
 
         var loaded = LoadSnapshotLocked();
         PublishLoadedLocked(loaded);
+        MarkFreshLocked();
+    }
+
+    private void MarkFreshLocked()
+    {
         _loadedRevision = _coordinator.Revision;
+        _lastCommitted = new CommittedSnapshot(_current, _resetAfterCorruption, _loadedRevision);
     }
 
     private LoadedSnapshot LoadSnapshotLocked()
@@ -667,6 +698,9 @@ public sealed class AtomicJsonStore<T>
             // Diagnostics must not alter transaction or recovery semantics.
         }
     }
+
+    /// <summary>One reference, so a reader without the gate cannot mix fields of two commits.</summary>
+    private sealed record CommittedSnapshot(T Value, bool ResetAfterCorruption, long Revision);
 
     private readonly record struct LoadedSnapshot(
         T Value,

@@ -13,6 +13,9 @@ public sealed class AtomicJsonStoreTests
         WriteIndented = true,
     };
 
+    /// <summary>Turns a read that waits forever into a failure; no test measures against it.</summary>
+    private static readonly TimeSpan s_hangLimit = TimeSpan.FromSeconds(30);
+
     [Fact]
     public async Task Update_ConcurrentAcrossOneAndTwoInstances_PreservesEveryMarker()
     {
@@ -473,6 +476,223 @@ public sealed class AtomicJsonStoreTests
             TestPaths.DeleteDirectory(directory);
         }
     }
+
+    [Fact]
+    public async Task GetLastCommitted_DuringAWrite_ReturnsTheCommittedSnapshotWithoutWaiting()
+    {
+        var directory = TestPaths.CreateTempDirectory("AtomicJsonStoreReadDuringWrite");
+        var path = Path.Join(directory, "state.json");
+        try
+        {
+            using var writing = new ManualResetEventSlim();
+            using var release = new ManualResetEventSlim();
+            var store = CreateStore(path, HeldWriter(writing, release));
+            Assert.Empty(store.GetLastCommitted(out _));
+
+            var update = Task.Run(() =>
+            {
+                store.Update(current => current.Add("A"));
+                // The writer sees its own write as soon as Update returns.
+                return Read(store);
+            });
+            Assert.True(writing.Wait(s_hangLimit));
+            try
+            {
+                var read = await Task.Run(() => store.GetLastCommitted(out _)).WaitAsync(s_hangLimit);
+                Assert.Empty(read);
+            }
+            finally
+            {
+                release.Set();
+            }
+
+            Assert.Equal(["A"], await update);
+            Assert.Equal(["A"], Read(store));
+        }
+        finally
+        {
+            TestPaths.DeleteDirectory(directory);
+        }
+    }
+
+    [Fact]
+    public void GetLastCommitted_AfterAFailedWrite_KeepsThePreviousSnapshot()
+    {
+        var directory = TestPaths.CreateTempDirectory("AtomicJsonStoreReadAfterFailure");
+        var path = Path.Join(directory, "state.json");
+        try
+        {
+            CreateStore(path).Update(current => current.Add("A"));
+            var store = CreateStore(path, (_, _) => throw new IOException("Injected write failure."));
+            Assert.Equal(["A"], Read(store));
+
+            Assert.Throws<IOException>(() => store.Update(current => current.Add("B")));
+
+            Assert.Equal(["A"], Read(store));
+        }
+        finally
+        {
+            TestPaths.DeleteDirectory(directory);
+        }
+    }
+
+    [Fact]
+    public void GetLastCommitted_AfterAnIndeterminateCommit_ReturnsWhatIsOnDisk()
+    {
+        var directory = TestPaths.CreateTempDirectory("AtomicJsonStoreReadIndeterminate");
+        var path = Path.Join(directory, "state.json");
+        try
+        {
+            CreateStore(path).Update(current => current.Add("A"));
+            var peer = CreateStore(path);
+            var store = CreateStore(path, (destination, contents) =>
+            {
+                File.WriteAllText(destination, contents);
+                throw new AtomicFileWriteIndeterminateCommitException(
+                    destination, directory, new IOException("Injected directory sync failure."));
+            });
+            Assert.Equal(["A"], Read(store));
+            Assert.Equal(["A"], Read(peer));
+
+            Assert.Throws<AtomicFileWriteIndeterminateCommitException>(() =>
+                store.Update(current => current.Add("B")));
+
+            Assert.Equal(["A", "B"], Read(store));
+            Assert.Equal(["A", "B"], Read(peer));
+        }
+        finally
+        {
+            TestPaths.DeleteDirectory(directory);
+        }
+    }
+
+    [Fact]
+    public void GetLastCommitted_AfterAPeerCommitOrReload_IsNotStale()
+    {
+        var directory = TestPaths.CreateTempDirectory("AtomicJsonStoreReadPeer");
+        var path = Path.Join(directory, "state.json");
+        try
+        {
+            var store = CreateStore(path);
+            var peer = CreateStore(path);
+            Assert.Empty(store.GetLastCommitted(out _));
+
+            peer.Update(current => current.Add("A"));
+            Assert.Equal(["A"], Read(store));
+
+            File.WriteAllText(path, "[\"B\"]");
+            peer.Reload();
+            Assert.Equal(["B"], Read(peer));
+            Assert.Equal(["B"], Read(store));
+        }
+        finally
+        {
+            TestPaths.DeleteDirectory(directory);
+        }
+    }
+
+    [Fact]
+    public void GetLastCommitted_PreserveAndReset_ReportsTheResetUntilAnUpdateCommits()
+    {
+        var directory = TestPaths.CreateTempDirectory("AtomicJsonStoreReadReset");
+        var path = Path.Join(directory, "state.json");
+        try
+        {
+            File.WriteAllText(path, "{ not json");
+            var store = CreateStore(path);
+
+            for (var read = 0; read < 2; read++)
+            {
+                Assert.Empty(store.GetLastCommitted(out var reset));
+                Assert.True(reset);
+            }
+
+            store.Update(current => current.Add("A"));
+            Assert.Equal(["A"], store.GetLastCommitted(out var resetAfterCommit).ToArray());
+            Assert.False(resetAfterCommit);
+        }
+        finally
+        {
+            TestPaths.DeleteDirectory(directory);
+        }
+    }
+
+    /// <summary>
+    ///     Readers race a writer whose every third write fails. A reader may be one commit behind,
+    ///     but it must never see a value that was not committed, and never go backwards.
+    /// </summary>
+    [Fact]
+    public async Task GetLastCommitted_RacingWritesAndFailures_OnlySeesCommittedValuesInOrder()
+    {
+        var directory = TestPaths.CreateTempDirectory("AtomicJsonStoreReadRace");
+        var path = Path.Join(directory, "state.json");
+        try
+        {
+            var attempt = 0;
+            var store = CreateStore(path, (destination, contents) =>
+            {
+                if (attempt % 3 == 0)
+                {
+                    throw new IOException("Injected write failure.");
+                }
+
+                File.WriteAllText(destination, contents);
+            });
+            Assert.Empty(store.GetLastCommitted(out _));
+            var done = false;
+            var readers = Enumerable.Range(0, 3).Select(_ => Task.Run(() =>
+            {
+                var seen = 0;
+                while (!Volatile.Read(ref done))
+                {
+                    var snapshot = store.GetLastCommitted(out var _);
+                    Assert.DoesNotContain(snapshot, value => int.Parse(value) % 3 == 0);
+                    Assert.True(snapshot.Length >= seen, $"Went back from {seen} to {snapshot.Length}.");
+                    seen = snapshot.Length;
+                }
+            })).ToArray();
+
+            try
+            {
+                for (attempt = 1; attempt <= 300; attempt++)
+                {
+                    var value = attempt.ToString();
+                    try
+                    {
+                        store.Update(current => current.Add(value));
+                        Assert.Equal(value, store.GetLastCommitted(out _)[^1]);
+                    }
+                    catch (IOException)
+                    {
+                        Assert.DoesNotContain(value, store.GetLastCommitted(out _));
+                    }
+                }
+            }
+            finally
+            {
+                Volatile.Write(ref done, true);
+            }
+
+            await Task.WhenAll(readers).WaitAsync(s_hangLimit);
+            Assert.Equal(200, store.GetLastCommitted(out _).Length);
+        }
+        finally
+        {
+            TestPaths.DeleteDirectory(directory);
+        }
+    }
+
+    // An array compares by content; ImmutableArray compares by reference.
+    private static string[] Read(AtomicJsonStore<ImmutableArray<string>> store) =>
+        store.GetLastCommitted(out _).ToArray();
+
+    private static Action<string, string> HeldWriter(ManualResetEventSlim writing, ManualResetEventSlim release) =>
+        (destination, contents) =>
+        {
+            writing.Set();
+            release.Wait(s_hangLimit);
+            File.WriteAllText(destination, contents);
+        };
 
     /// <summary>
     ///     A mutable <c>T</c> is what the public plugin store contract allows, and it is the case

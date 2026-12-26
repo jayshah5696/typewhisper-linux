@@ -50,7 +50,9 @@ public sealed partial class HistoryService : IHistoryService
     public bool RecordsAvailable { get; private set; } = true;
     public bool TryGetRecords(out IReadOnlyList<TranscriptionRecord> records)
     {
-        var available = ReadRecords(out var read, out var reset);
+        // Waits for a write in progress: callers may delete recordings that no returned record
+        // points at, and shutdown relies on it to let a dictation reach the disk.
+        var available = ReadRecords(out var read, out var reset, waitForWrite: true);
         records = read.ToArray();
         return available && !reset;
     }
@@ -65,6 +67,7 @@ public sealed partial class HistoryService : IHistoryService
     ///     A read failure must not stop the app, so it degrades to empty — same contract as
     ///     <c>ErrorLogService.ReadEntries</c> and <c>WatchFolderService.ReadHistory</c>. Writes
     ///     still go through the store, which refuses to overwrite an unreadable primary.
+    ///     Does not wait for a write in progress: the UI thread reads while a dictation is saved.
     /// </summary>
     private ImmutableArray<TranscriptionRecord> ReadRecords()
     {
@@ -72,12 +75,18 @@ public sealed partial class HistoryService : IHistoryService
         return records;
     }
 
-    private bool ReadRecords(out ImmutableArray<TranscriptionRecord> records, out bool resetAfterCorruption)
+    private bool ReadRecords(
+        out ImmutableArray<TranscriptionRecord> records,
+        out bool resetAfterCorruption,
+        bool waitForWrite = false
+    )
     {
         resetAfterCorruption = false;
         try
         {
-            records = _store.GetCurrent(out resetAfterCorruption);
+            records = waitForWrite
+                ? _store.GetCurrent(out resetAfterCorruption)
+                : _store.GetLastCommitted(out resetAfterCorruption);
             RecordsAvailable = true;
             return true;
         }
