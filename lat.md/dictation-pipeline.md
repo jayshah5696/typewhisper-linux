@@ -12,6 +12,8 @@ The capture layer records 16 kHz mono PCM audio buffers. When voice activity beg
 
 [[src/TypeWhisper.Linux/Services/AudioRecordingService.cs|Audio capture]] reports the time to open the stream, the time to receive its first frame, and the length of leading silence. The final WAV uses the same session resampler as the preview.
 
+The audio callback only queues frames. [[src/TypeWhisper.Linux/Services/AudioRecordingService.cs|A session timer]] converts queued frames to 16 kHz PCM on the thread pool and releases them, so stop converts only the last moment, whatever the recording length or preview mode. A conversion failure during recording fails the stop instead of returning audio with a gap.
+
 ## Speech to Text Routing
 
 Audio segments are routed to the active ASR provider chosen in user configuration or overridden for specific application profiles.

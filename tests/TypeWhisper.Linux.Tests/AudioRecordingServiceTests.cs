@@ -412,6 +412,291 @@ public sealed class AudioRecordingServiceTests
         Assert.Equal(1, injectionCount);
     }
 
+    // Work left for stop must depend on the conversion interval, not on the recording length.
+    [Theory]
+    [InlineData(2)]
+    [InlineData(120)]
+    public void StopRecording_WithoutPolling_LeavesOnlyAudioSinceTheLastConversion(int seconds)
+    {
+        var timeProvider = new ManualTimeProvider();
+        using var service = CreateConversionTestService(48000, timeProvider);
+        var session = Assert.IsType<AudioRecordingService.AudioCaptureSession>(service.TryStartRecording(false));
+        var frame = GenerateTone(440, 48000, 0.01);
+        var mostPending = 0;
+        for (var i = 0; i < seconds * 100; i++)
+        {
+            service.ProcessAudioBufferForTest(frame);
+            mostPending = Math.Max(mostPending, session.PendingSampleCount);
+            timeProvider.Advance(TimeSpan.FromMilliseconds(10));
+        }
+
+        Assert.InRange(mostPending, 1, 48000);
+        var wav = service.StopRecording(session);
+        Assert.Equal(44 + (seconds * 16000 * 2), wav.Length);
+        Assert.Equal(0, timeProvider.ActiveTimerCount);
+    }
+
+    [Theory]
+    [InlineData(8000)]
+    [InlineData(16000)]
+    [InlineData(22050)]
+    [InlineData(32000)]
+    [InlineData(44100)]
+    [InlineData(48000)]
+    [InlineData(96000)]
+    public void StopRecording_AnyConversionSchedule_MatchesOneShotConversionExactly(int sampleRate)
+    {
+        var random = new Random(sampleRate);
+        for (var run = 0; run < 12; run++)
+        {
+            var whisperMode = run % 2 == 1;
+            var timeProvider = new ManualTimeProvider();
+            using var service = CreateConversionTestService(sampleRate, timeProvider);
+            var session = Assert.IsType<AudioRecordingService.AudioCaptureSession>(
+                service.TryStartRecording(whisperMode)
+            );
+            var recorded = new List<float>();
+            // Runs 0 to 3 cover clips of only one to a few samples.
+            var frameCount = run < 4 ? 1 : random.Next(2, 60);
+            for (var i = 0; i < frameCount; i++)
+            {
+                var frame = new float[run < 4 ? run + 1 : random.Next(1, 1500)];
+                for (var j = 0; j < frame.Length; j++)
+                {
+                    // Leading digital silence, then quiet noise that whisper mode boosts.
+                    frame[j] = i < frameCount / 4 ? 0f : (random.NextSingle() - 0.5f) * 0.1f;
+                }
+
+                service.ProcessAudioBufferForTest(frame);
+                recorded.AddRange(AudioRecordingService.ApplyWhisperModeGain(frame, whisperMode));
+                switch (random.Next(4))
+                {
+                    case 0:
+                        timeProvider.Advance(TimeSpan.FromSeconds(1));
+                        break;
+                    case 1:
+                        service.GetCurrentBuffer(session);
+                        break;
+                    default:
+                        break;
+                }
+            }
+
+            var expected = AudioRecordingService
+                .ResampleToSampleRate([.. recorded], sampleRate, 16000)
+                .Select(AudioRecordingService.ToPcm16)
+                .ToArray();
+            AssertPcm16Wav(service.StopRecording(session), expected);
+        }
+    }
+
+    [Fact]
+    public async Task StopRecording_WhileConversionsRun_LosesAndRepeatsNoAudio()
+    {
+        for (var run = 0; run < 20; run++)
+        {
+            using var service = CreateConversionTestService(44100, new ManualTimeProvider());
+            var session = Assert.IsType<AudioRecordingService.AudioCaptureSession>(service.TryStartRecording(false));
+            var tone = GenerateTone(440, 44100, 2);
+            using var stopped = new CancellationTokenSource();
+            var converting = Task.Run(() =>
+            {
+                while (!stopped.IsCancellationRequested)
+                {
+                    session.ConvertPending();
+                }
+            });
+            foreach (var frame in tone.Chunk(512))
+            {
+                service.ProcessAudioBufferForTest(frame);
+            }
+
+            var wav = service.StopRecording(session);
+            await stopped.CancelAsync();
+            await converting;
+
+            var expected = AudioRecordingService
+                .ResampleToSampleRate(tone, 44100, 16000)
+                .Select(AudioRecordingService.ToPcm16)
+                .ToArray();
+            AssertPcm16Wav(wav, expected);
+        }
+    }
+
+    [Fact]
+    public void Conversion_InProgress_DoesNotBlockTheAudioCallback()
+    {
+        AudioRecordingService? recorder = null;
+        var delivered = false;
+        using var service = new AudioRecordingService(
+            _ => { },
+            () => 0,
+            () => { },
+            wavMaterializationObserver: _ =>
+            {
+                var callback = Task.Run(() => recorder!.ProcessAudioBufferForTest([0.5f]));
+                delivered = callback.Wait(TimeSpan.FromSeconds(5));
+            }
+        );
+        recorder = service;
+        var session = Assert.IsType<AudioRecordingService.AudioCaptureSession>(service.TryStartRecording(false));
+        service.ProcessAudioBufferForTest([0.25f]);
+
+        AssertPcm16Wav(Assert.IsType<byte[]>(service.GetCurrentBuffer(session)), ToPcm16([0.25f]));
+
+        Assert.True(delivered, "The audio callback waited for a conversion.");
+        AssertPcm16Wav(service.StopRecording(session), ToPcm16([0.25f, 0.5f]));
+    }
+
+    [Fact]
+    public void NextRecording_AtAnotherDeviceRate_StartsFromCleanConversionState()
+    {
+        var timeProvider = new ManualTimeProvider();
+        using var service = CreateConversionTestService(48000, timeProvider);
+        var first = Assert.IsType<AudioRecordingService.AudioCaptureSession>(service.TryStartRecording(false));
+        service.ProcessAudioBufferForTest(GenerateTone(440, 48000));
+        timeProvider.Advance(TimeSpan.FromSeconds(1));
+        service.ProcessAudioBufferForTest(GenerateTone(440, 48000));
+
+        // The device opened for the next recording must not relabel audio already captured.
+        service.CaptureSampleRate = 44100;
+        Assert.Equal(44 + (16000 * 2), service.StopRecording(first).Length);
+
+        var second = Assert.IsType<AudioRecordingService.AudioCaptureSession>(service.TryStartRecording(false));
+        var tone = GenerateTone(880, 44100);
+        service.ProcessAudioBufferForTest(tone);
+        first.ConvertPending();
+        timeProvider.Advance(TimeSpan.FromSeconds(1));
+
+        var expected = AudioRecordingService
+            .ResampleToSampleRate(tone, 44100, 16000)
+            .Select(AudioRecordingService.ToPcm16)
+            .ToArray();
+        AssertPcm16Wav(service.StopRecording(second), expected);
+    }
+
+    // A hole in the middle of a recording must fail the stop, not shorten the audio silently.
+    [Fact]
+    public void ConversionFailureDuringRecording_FailsTheStopAndFreesTheMicrophone()
+    {
+        var timeProvider = new ManualTimeProvider();
+        using var service = CreateConversionTestService(0, timeProvider);
+        var session = Assert.IsType<AudioRecordingService.AudioCaptureSession>(service.TryStartRecording(false));
+        service.ProcessAudioBufferForTest([0.25f]);
+        timeProvider.Advance(TimeSpan.FromSeconds(1));
+
+        Assert.Equal(0, session.PendingSampleCount);
+        Assert.Throws<InvalidOperationException>(() => service.StopRecording(session));
+
+        service.CaptureSampleRate = 16000;
+        var next = Assert.IsType<AudioRecordingService.AudioCaptureSession>(service.TryStartRecording(false));
+        service.ProcessAudioBufferForTest([0.5f]);
+        AssertPcm16Wav(service.StopRecording(next), ToPcm16([0.5f]));
+    }
+
+    [Fact]
+    public void Dispose_DuringRecording_StopsBackgroundConversion()
+    {
+        var timeProvider = new ManualTimeProvider();
+        var service = CreateConversionTestService(48000, timeProvider);
+        var session = Assert.IsType<AudioRecordingService.AudioCaptureSession>(service.TryStartRecording(false));
+        service.ProcessAudioBufferForTest(GenerateTone(440, 48000));
+
+        service.Dispose();
+
+        Assert.Equal(0, timeProvider.ActiveTimerCount);
+        Assert.Empty(service.StopRecording(session));
+        Assert.Null(service.GetCurrentBuffer(session));
+    }
+
+    [Fact]
+    public void StopRecording_WhenStreamTeardownThrows_StillReleasesTheRecording()
+    {
+        var timeProvider = new ManualTimeProvider();
+        var teardownFails = true;
+        using var service = new AudioRecordingService(
+            _ => { },
+            () => 0,
+            () =>
+            {
+                if (teardownFails)
+                {
+                    throw new InvalidOperationException("native teardown failed");
+                }
+            },
+            timeProvider: timeProvider,
+            postToUiThread: _ => { }
+        );
+        var session = Assert.IsType<AudioRecordingService.AudioCaptureSession>(service.TryStartRecording(false));
+        service.ProcessAudioBufferForTest([0.25f]);
+
+        var thrown = Assert.Throws<InvalidOperationException>(() => service.StopRecording(session));
+
+        Assert.Equal("native teardown failed", thrown.Message);
+        Assert.Equal(0, timeProvider.ActiveTimerCount);
+        Assert.Equal(0, session.PendingSampleCount);
+        teardownFails = false;
+        var next = Assert.IsType<AudioRecordingService.AudioCaptureSession>(service.TryStartRecording(false));
+        service.ProcessAudioBufferForTest([0.5f]);
+        AssertPcm16Wav(service.StopRecording(next), ToPcm16([0.5f]));
+    }
+
+    // A console listener throws when stdout is broken.
+    [Fact]
+    public void ThrowingTraceListener_LeavesNoUnownedRecordingAndNoTimerException()
+    {
+        var timeProvider = new ManualTimeProvider();
+        using var service = CreateConversionTestService(0, timeProvider);
+        using var listener = new ThrowingTraceListener(Environment.CurrentManagedThreadId);
+        Trace.Listeners.Add(listener);
+        try
+        {
+            Assert.Throws<IOException>(() => service.TryStartRecording(false));
+        }
+        finally
+        {
+            Trace.Listeners.Remove(listener);
+        }
+
+        Assert.False(service.IsRecording);
+        Assert.Equal(0, timeProvider.ActiveTimerCount);
+
+        var session = Assert.IsType<AudioRecordingService.AudioCaptureSession>(service.TryStartRecording(false));
+        service.ProcessAudioBufferForTest([0.25f]);
+        Trace.Listeners.Add(listener);
+        try
+        {
+            // The conversion fails at rate 0. An exception here would end the process in the app.
+            timeProvider.Advance(TimeSpan.FromSeconds(1));
+        }
+        finally
+        {
+            Trace.Listeners.Remove(listener);
+        }
+
+        Assert.Throws<InvalidOperationException>(() => service.StopRecording(session));
+    }
+
+    // Trace listeners are process-wide, so this one ignores tests running on other threads.
+    private sealed class ThrowingTraceListener(int threadId) : TraceListener
+    {
+        public override void Write(string? message)
+        {
+            if (Environment.CurrentManagedThreadId == threadId)
+            {
+                throw new IOException("stdout is broken");
+            }
+        }
+
+        public override void WriteLine(string? message) => Write(message);
+    }
+
+    private static AudioRecordingService CreateConversionTestService(int sampleRate, TimeProvider timeProvider) =>
+        new(_ => { }, () => 0, () => { }, timeProvider: timeProvider, postToUiThread: _ => { })
+        {
+            CaptureSampleRate = sampleRate,
+        };
+
     [Fact]
     public void LiveFrameSink_InvokedFromCallback_WithProcessedSamples()
     {
@@ -1220,7 +1505,10 @@ public sealed class AudioRecordingServiceTests
 
     private sealed class ManualTimeProvider : TimeProvider
     {
+        private readonly List<ManualTimer> _timers = [];
         private long _timestamp;
+
+        public int ActiveTimerCount => _timers.Count;
 
         public override long GetTimestamp()
         {
@@ -1230,6 +1518,58 @@ public sealed class AudioRecordingServiceTests
         public void Advance(TimeSpan elapsed)
         {
             _timestamp += (long)(elapsed.TotalSeconds * TimestampFrequency);
+            foreach (var timer in _timers.ToArray())
+            {
+                timer.FireIfDue();
+            }
+        }
+
+        public override ITimer CreateTimer(
+            TimerCallback callback,
+            object? state,
+            TimeSpan dueTime,
+            TimeSpan period
+        )
+        {
+            var timer = new ManualTimer(this, () => callback(state));
+            timer.Change(dueTime, period);
+            _timers.Add(timer);
+            return timer;
+        }
+
+        private sealed class ManualTimer(ManualTimeProvider owner, Action callback) : ITimer
+        {
+            private TimeSpan _dueIn;
+            private long _armedAt;
+            private TimeSpan _period;
+
+            // Fires once per Advance, like a late thread pool that skips missed ticks.
+            public void FireIfDue()
+            {
+                if (owner.GetElapsedTime(_armedAt) < _dueIn)
+                {
+                    return;
+                }
+
+                Change(_period, _period);
+                callback();
+            }
+
+            public bool Change(TimeSpan dueTime, TimeSpan period)
+            {
+                _armedAt = owner._timestamp;
+                _dueIn = dueTime;
+                _period = period;
+                return true;
+            }
+
+            public void Dispose() => owner._timers.Remove(this);
+
+            public ValueTask DisposeAsync()
+            {
+                Dispose();
+                return ValueTask.CompletedTask;
+            }
         }
     }
 

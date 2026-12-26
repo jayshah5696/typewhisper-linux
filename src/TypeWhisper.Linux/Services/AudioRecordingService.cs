@@ -16,12 +16,23 @@ namespace TypeWhisper.Linux.Services;
 /// </summary>
 public sealed class AudioRecordingService : IDisposable
 {
+    /// <summary>
+    ///     One recording. The audio callback only queues frames; a timer converts them to
+    ///     16 kHz PCM on the thread pool, so a stop has just the last moment left to convert.
+    /// </summary>
     internal sealed class AudioCaptureSession : IDisposable
     {
+        // Always taken before _pendingLock. Conversion runs under this one, so the audio
+        // callback, which takes only _pendingLock, never waits for it.
         private readonly Lock _resampleLock = new();
+        private readonly Lock _pendingLock = new();
         private readonly MemoryStream _resampledPcmStream = new();
+        private readonly Action<bool>? _wavMaterializationObserver;
+        private readonly ITimer _conversionTimer;
+        private List<float[]> _pendingFrames = [];
+        private bool _sealed;
         private StreamingSampleRateConverter? _resampler;
-        private int _resampledRawSampleCount;
+        private Exception? _conversionFault;
         private bool _disposed;
 
         private const long NoFrameYet = long.MinValue;
@@ -30,12 +41,23 @@ public sealed class AudioRecordingService : IDisposable
         internal AudioCaptureSession(
             long diagnosticId,
             long startRequestedTimestamp = 0,
-            long streamReadyTimestamp = 0
+            long streamReadyTimestamp = 0,
+            int captureSampleRate = SampleRate,
+            TimeProvider? timeProvider = null,
+            Action<bool>? wavMaterializationObserver = null
         )
         {
             DiagnosticId = diagnosticId;
+            CaptureSampleRate = captureSampleRate;
+            _wavMaterializationObserver = wavMaterializationObserver;
             StartRequestedTimestamp = startRequestedTimestamp;
             StreamReadyTimestamp = streamReadyTimestamp;
+            _conversionTimer = (timeProvider ?? TimeProvider.System).CreateTimer(
+                static session => ((AudioCaptureSession)session!).ConvertPending(),
+                this,
+                s_conversionInterval,
+                s_conversionInterval
+            );
         }
 
         internal long DiagnosticId { get; }
@@ -56,7 +78,66 @@ public sealed class AudioRecordingService : IDisposable
 
         public override string ToString() => $"AudioCaptureSession({DiagnosticId})";
 
-        internal byte[] AppendAndGetPcmSnapshot(RecordedAudioSnapshot snapshot, bool isFinal)
+        internal int CaptureSampleRate { get; }
+
+        internal long ConvertedSampleCount { get; private set; }
+
+        internal long LeadingSilentSampleCount { get; private set; }
+
+        internal int PendingSampleCount
+        {
+            get
+            {
+                lock (_pendingLock)
+                {
+                    return _pendingFrames.Sum(static frame => frame.Length);
+                }
+            }
+        }
+
+        /// <summary>Queues one frame. Returns false once the recording has been finalized.</summary>
+        internal bool TryAddFrame(float[] frame)
+        {
+            lock (_pendingLock)
+            {
+                if (_sealed)
+                {
+                    return false;
+                }
+
+                _pendingFrames.Add(frame);
+                return true;
+            }
+        }
+
+        internal void ConvertPending()
+        {
+            // Whoever holds the lock is already converting; do not queue pool threads behind it.
+            if (!_resampleLock.TryEnter())
+            {
+                return;
+            }
+
+            try
+            {
+                if (!_disposed && _conversionFault is null)
+                {
+                    Convert(TakePendingFrames(isFinal: false));
+                }
+            }
+            catch
+            {
+                // Convert kept the fault and the next GetWav reports it. Do not trace here: a
+                // listener can throw, and an exception from a timer callback ends the process.
+            }
+            finally
+            {
+                _resampleLock.Exit();
+            }
+        }
+
+        /// <summary>Converts what is still pending and returns the whole recording so far.</summary>
+        internal byte[] GetWav(bool isFinal)
         {
             lock (_resampleLock)
             {
@@ -65,57 +146,77 @@ public sealed class AudioRecordingService : IDisposable
                     return [];
                 }
 
-                var newSampleCount = snapshot.SampleCount - _resampledRawSampleCount;
-                if (newSampleCount > 0)
+                if (_conversionFault is not null)
                 {
-                    var newSamples = ExtractNewSamples(snapshot, _resampledRawSampleCount, newSampleCount);
-                    _resampledRawSampleCount = snapshot.SampleCount;
-
-                    if (snapshot.CaptureSampleRate == SampleRate)
-                    {
-                        AppendPcm16Samples(newSamples);
-                    }
-                    else
-                    {
-                        _resampler ??= new StreamingSampleRateConverter(SampleRate);
-                        var converted = _resampler.Append(newSamples, snapshot.CaptureSampleRate);
-                        AppendPcm16Samples(converted);
-                    }
+                    throw new InvalidOperationException(
+                        $"The recorded audio could not be converted: {_conversionFault.Message}",
+                        _conversionFault
+                    );
                 }
 
+                var frames = TakePendingFrames(isFinal);
+                _wavMaterializationObserver?.Invoke(_pendingLock.IsHeldByCurrentThread);
+                Convert(frames);
                 if (isFinal && _resampler is not null)
                 {
-                    var trailing = _resampler.Complete();
-                    AppendPcm16Samples(trailing);
+                    AppendPcm16Samples(_resampler.Complete());
                 }
 
-                return _resampledPcmStream.ToArray();
+                return _resampledPcmStream.Length == 0
+                    ? []
+                    : Pcm16ToWav(
+                        _resampledPcmStream.GetBuffer().AsSpan(0, (int)_resampledPcmStream.Length),
+                        SampleRate
+                    );
             }
         }
 
-        private static float[] ExtractNewSamples(RecordedAudioSnapshot snapshot, int startIndex, int count)
+        private List<float[]> TakePendingFrames(bool isFinal)
         {
-            var result = new float[count];
-            var destOffset = 0;
-            var currentPos = 0;
-
-            foreach (var chunk in snapshot.Chunks)
+            lock (_pendingLock)
             {
-                var chunkStart = currentPos;
-                var chunkEnd = currentPos + chunk.Length;
-                currentPos = chunkEnd;
+                _sealed |= isFinal;
+                var frames = _pendingFrames;
+                _pendingFrames = [];
+                return frames;
+            }
+        }
 
-                var overlapStart = Math.Max(chunkStart, startIndex);
-                var overlapEnd = Math.Min(chunkEnd, startIndex + count);
-                if (overlapEnd > overlapStart)
+        private void Convert(List<float[]> frames)
+        {
+            try
+            {
+                foreach (var frame in frames)
                 {
-                    var copyLength = overlapEnd - overlapStart;
-                    Array.Copy(chunk, overlapStart - chunkStart, result, destOffset, copyLength);
-                    destOffset += copyLength;
+                    CountLeadingSilence(frame);
+                    ConvertedSampleCount += frame.Length;
+                    if (CaptureSampleRate == SampleRate)
+                    {
+                        AppendPcm16Samples(frame);
+                        continue;
+                    }
+
+                    _resampler ??= new StreamingSampleRateConverter(SampleRate);
+                    AppendPcm16Samples(_resampler.Append(frame, CaptureSampleRate));
                 }
             }
+            catch (Exception ex)
+            {
+                // The frames are gone from the queue, so later audio would hide a gap.
+                _conversionFault = ex;
+                throw;
+            }
+        }
 
-            return result;
+        private void CountLeadingSilence(float[] frame)
+        {
+            if (LeadingSilentSampleCount != ConvertedSampleCount)
+            {
+                return;
+            }
+
+            var firstSound = Array.FindIndex(frame, static sample => sample != 0f);
+            LeadingSilentSampleCount += firstSound >= 0 ? firstSound : frame.Length;
         }
 
         private void AppendPcm16Samples(ReadOnlySpan<float> samples)
@@ -150,6 +251,8 @@ public sealed class AudioRecordingService : IDisposable
                 }
 
                 _disposed = true;
+                _conversionTimer.Dispose();
+                TakePendingFrames(isFinal: true);
                 _resampler?.Reset();
                 _resampler = null;
                 _resampledPcmStream.Dispose();
@@ -160,12 +263,6 @@ public sealed class AudioRecordingService : IDisposable
     private sealed record LiveFrameSubscription(
         AudioCaptureSession Session,
         Action<float[]> Sink
-    );
-
-    internal sealed record RecordedAudioSnapshot(
-        float[][] Chunks,
-        int SampleCount,
-        int CaptureSampleRate
     );
 
     private sealed class LevelDeliveryGeneration(
@@ -193,6 +290,7 @@ public sealed class AudioRecordingService : IDisposable
 
     private const int SampleRate = 16000;
     private const int Channels = 1;
+    private const int WavHeaderSize = 44;
     private const uint FramesPerBuffer = 512;
     private const float AgcTargetRms = 0.1f;
     private const float AgcMaxGain = 20f;
@@ -200,6 +298,7 @@ public sealed class AudioRecordingService : IDisposable
     private const float SpeechEnergyThreshold = 0.01f;
     private static readonly TimeSpan s_levelPostInterval = TimeSpan.FromMilliseconds(66);
     private static readonly TimeSpan s_stopDrainDuration = TimeSpan.FromMilliseconds(120);
+    private static readonly TimeSpan s_conversionInterval = TimeSpan.FromMilliseconds(250);
 
     private static int s_paInitCount;
     private static readonly Lock s_paInitLock = new();
@@ -240,8 +339,6 @@ public sealed class AudioRecordingService : IDisposable
     private bool _followSystemDefault;
     private readonly Action<int> _openInputStream;
     private readonly Action<Action> _postToUiThread;
-    private readonly List<float[]> _sampleChunks = [];
-    private readonly Lock _sampleLock = new();
     private readonly Action _stopAndDisposeInputStreamCore;
     private readonly bool _terminatePortAudioOnDispose;
     private readonly TimeProvider _timeProvider;
@@ -262,7 +359,6 @@ public sealed class AudioRecordingService : IDisposable
     // Fed only by preview frames; written under _captureLock, read lock-free by the callback.
     private MicrophoneTest? _microphoneTest;
     private int? _openStreamDeviceIndex;
-    private int _sampleCount;
     private int? _selectedDeviceIndex;
     private PaStream? _stream;
     private int _whisperModeEnabled;
@@ -619,29 +715,28 @@ public sealed class AudioRecordingService : IDisposable
                 throw;
             }
 
-            lock (_sampleLock)
-            {
-                _sampleChunks.Clear();
-                _sampleCount = 0;
-                // Do NOT reset CaptureSampleRate: the input seam may reuse a preview
-                // stream, whose negotiated rate was assigned when that stream opened.
-            }
-
             Volatile.Write(ref _whisperModeEnabled, whisperModeEnabled ? 1 : 0);
             Volatile.Write(ref _liveFrameSink, null);
+            // A trace listener can throw, so trace before a session exists that no caller would own.
+            var diagnosticId = ++_captureSessionGeneration;
+            Trace.WriteLine(
+                $"[AudioRecordingService] Recording started: session={diagnosticId}, "
+                + $"captureSampleRate={CaptureSampleRate} Hz, target={SampleRate} Hz."
+            );
+
+            // Do NOT reset CaptureSampleRate: the input seam may reuse a preview
+            // stream, whose negotiated rate was assigned when that stream opened.
             var session = new AudioCaptureSession(
-                ++_captureSessionGeneration,
+                diagnosticId,
                 startRequestedTimestamp,
-                streamReadyTimestamp
+                streamReadyTimestamp,
+                CaptureSampleRate,
+                _timeProvider,
+                _wavMaterializationObserver
             );
             Volatile.Write(ref _activeCaptureSession, session);
             Volatile.Write(ref _isRecording, 1);
             PublishLevelGenerationLocked(acceptsFrameUpdates: true, session);
-
-            Trace.WriteLine(
-                $"[AudioRecordingService] Recording started: session={session.DiagnosticId}, "
-                + $"captureSampleRate={CaptureSampleRate} Hz, target={SampleRate} Hz."
-            );
             return session;
         }
     }
@@ -699,23 +794,31 @@ public sealed class AudioRecordingService : IDisposable
             Volatile.Write(ref _activeCaptureSession, null);
             Volatile.Write(ref _liveFrameSink, null);
             Volatile.Write(ref _isRecording, 0);
-            PublishLevelGenerationLocked(
-                acceptsFrameUpdates: IsPreviewing,
-                captureSession: null
-            );
 
-            if (!IsPreviewing)
+            // Nothing else can reach the session now, so every exit must dispose it: its timer
+            // would otherwise keep the recording in memory for the life of the app.
+            try
             {
-                StopAndDisposeInputStream();
+                PublishLevelGenerationLocked(
+                    acceptsFrameUpdates: IsPreviewing,
+                    captureSession: null
+                );
+
+                if (!IsPreviewing)
+                {
+                    StopAndDisposeInputStream();
+                }
+
+                wav = session.GetWav(isFinal: true);
+                TraceStartLatency(session);
+                TraceFinalizedWav(session, wav);
+            }
+            finally
+            {
+                session.Dispose();
             }
 
-            // Keep the capture lock through materialization. A new owner cannot
-            // clear or reuse the sample list until this WAV is complete.
-            var snapshot = SnapshotRecordedAudio();
-            TraceStartLatency(session, snapshot);
-            wav = BuildWavFromSession(session, snapshot, isFinal: true);
             migrationPending = _preferredDeviceMigrationPending;
-            session.Dispose();
         }
 
         // A default-device change may have been deferred while this recording was in
@@ -762,25 +865,14 @@ public sealed class AudioRecordingService : IDisposable
 
     internal byte[]? GetCurrentBuffer(AudioCaptureSession session)
     {
-        RecordedAudioSnapshot snapshot;
-        lock (_captureLock)
-        {
-            if (!ReferenceEquals(_activeCaptureSession, session))
-            {
-                return null;
-            }
-
-            snapshot = SnapshotRecordedAudio();
-        }
-
-        if (snapshot.SampleCount == 0)
+        if (!IsRecordingOwnedBy(session))
         {
             return null;
         }
 
-        // The snapshot owns references to immutable chunks. Conversion can run without
-        // blocking stop, device control, or a new capture session.
-        var wav = BuildWavFromSession(session, snapshot, isFinal: false);
+        // Runs without the capture lock, so it does not block device control. The session owns
+        // its audio, so a stop or a new recording from here on cannot mix into this one.
+        var wav = session.GetWav(isFinal: false);
         return wav.Length == 0 ? null : wav;
     }
 
@@ -1199,22 +1291,15 @@ public sealed class AudioRecordingService : IDisposable
             return StreamCallbackResult.Continue;
         }
 
-        lock (_sampleLock)
+        if (captureSession.FirstFrameTimestamp is null)
         {
-            // Re-check the token here: a callback from a stopped preview-backed
-            // recording can still land after a later owner reset the buffer.
-            if (!ReferenceEquals(Volatile.Read(ref _activeCaptureSession), captureSession))
-            {
-                return StreamCallbackResult.Continue;
-            }
+            captureSession.MarkFirstFrame(_timeProvider.GetTimestamp());
+        }
 
-            if (_sampleCount == 0)
-            {
-                captureSession.MarkFirstFrame(_timeProvider.GetTimestamp());
-            }
-
-            _sampleChunks.Add(processedBuffer);
-            _sampleCount += processedBuffer.Length;
+        // A callback from a stopped preview-backed recording can still land after the stop.
+        if (!captureSession.TryAddFrame(processedBuffer))
+        {
+            return StreamCallbackResult.Continue;
         }
 
         var subscription = Volatile.Read(ref _liveFrameSink);
@@ -1962,21 +2047,9 @@ public sealed class AudioRecordingService : IDisposable
         }
     }
 
-    private RecordedAudioSnapshot SnapshotRecordedAudio()
-    {
-        lock (_sampleLock)
-        {
-            return new RecordedAudioSnapshot(
-                _sampleChunks.ToArray(),
-                _sampleCount,
-                CaptureSampleRate
-            );
-        }
-    }
-
     // Speech is clipped when the stream opens slowly, the first frame arrives late,
     // or the device delivers silence while it wakes (a Bluetooth profile switch).
-    private void TraceStartLatency(AudioCaptureSession session, RecordedAudioSnapshot snapshot)
+    private void TraceStartLatency(AudioCaptureSession session)
     {
         var streamReadyMs = _timeProvider
             .GetElapsedTime(session.StartRequestedTimestamp, session.StreamReadyTimestamp)
@@ -1985,21 +2058,8 @@ public sealed class AudioRecordingService : IDisposable
             ? $"{_timeProvider.GetElapsedTime(session.StartRequestedTimestamp, firstFrameTimestamp).TotalMilliseconds:F0} ms"
             : "none";
 
-        var leadingSilentSamples = 0;
-        foreach (var chunk in snapshot.Chunks)
-        {
-            var firstSound = Array.FindIndex(chunk, static sample => sample != 0f);
-            if (firstSound >= 0)
-            {
-                leadingSilentSamples += firstSound;
-                break;
-            }
-
-            leadingSilentSamples += chunk.Length;
-        }
-
-        var leadingSilenceMs = snapshot.CaptureSampleRate > 0
-            ? leadingSilentSamples * 1000.0 / snapshot.CaptureSampleRate
+        var leadingSilenceMs = session.CaptureSampleRate > 0
+            ? session.LeadingSilentSampleCount * 1000.0 / session.CaptureSampleRate
             : 0;
         Trace.WriteLine(
             $"[AudioRecordingService] Capture start latency: session={session.DiagnosticId}, "
@@ -2008,35 +2068,23 @@ public sealed class AudioRecordingService : IDisposable
         );
     }
 
-    private byte[] BuildWavFromSession(
-        AudioCaptureSession session,
-        RecordedAudioSnapshot snapshot,
-        bool isFinal
-    )
+    private static void TraceFinalizedWav(AudioCaptureSession session, byte[] wav)
     {
-        _wavMaterializationObserver?.Invoke(_sampleLock.IsHeldByCurrentThread);
-
-        var pcmBytes = session.AppendAndGetPcmSnapshot(snapshot, isFinal);
-        if (pcmBytes.Length == 0)
+        if (wav.Length == 0)
         {
-            return [];
+            return;
         }
 
-        var outputSampleCount = pcmBytes.Length / 2;
-        if (isFinal)
-        {
-            Trace.WriteLine(
-                $"[AudioRecordingService] Finalized WAV: capturedSamples={snapshot.SampleCount} @ {snapshot.CaptureSampleRate} Hz "
-                + $"({snapshot.SampleCount / (double)snapshot.CaptureSampleRate:F2}s real-time), "
-                + $"outputSamples={outputSampleCount} @ {SampleRate} Hz "
-                + $"({outputSampleCount / (double)SampleRate:F2}s tagged)."
-            );
-        }
-
-        return Pcm16ToWav(pcmBytes, SampleRate);
+        var outputSampleCount = (wav.Length - WavHeaderSize) / 2;
+        Trace.WriteLine(
+            $"[AudioRecordingService] Finalized WAV: capturedSamples={session.ConvertedSampleCount} @ {session.CaptureSampleRate} Hz "
+            + $"({session.ConvertedSampleCount / (double)session.CaptureSampleRate:F2}s real-time), "
+            + $"outputSamples={outputSampleCount} @ {SampleRate} Hz "
+            + $"({outputSampleCount / (double)SampleRate:F2}s tagged)."
+        );
     }
 
-    private static byte[] Pcm16ToWav(byte[] pcmBytes, int sampleRate)
+    private static byte[] Pcm16ToWav(ReadOnlySpan<byte> pcmBytes, int sampleRate)
     {
         const short bitsPerSample = 16;
         const short channels = 1;
@@ -2044,7 +2092,8 @@ public sealed class AudioRecordingService : IDisposable
         const int blockAlign = channels * bitsPerSample / 8;
         var dataSize = pcmBytes.Length;
 
-        using var ms = new MemoryStream(44 + dataSize);
+        var wav = new byte[WavHeaderSize + dataSize];
+        using var ms = new MemoryStream(wav);
         using var w = new BinaryWriter(ms);
         w.Write("RIFF"u8);
         w.Write(36 + dataSize);
@@ -2061,7 +2110,7 @@ public sealed class AudioRecordingService : IDisposable
         w.Write(dataSize);
         w.Write(pcmBytes);
 
-        return ms.ToArray();
+        return wav;
     }
 
     // Idempotent: initializes on first call only. GetInputDevices also calls

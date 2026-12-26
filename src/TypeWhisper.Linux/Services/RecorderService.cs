@@ -355,7 +355,7 @@ public sealed class RecorderService : IDisposable
 
     private async Task FinishSegmentAsync(RecorderState nextState, string status)
     {
-        // Materializing a long segment's WAV can take tens of seconds; publish the transition now,
+        // Stopping waits for the capture to drain and builds the segment's WAV; publish the transition now,
         // with the elapsed time frozen, so status does not keep reporting a growing recording.
         AudioRecordingService.AudioCaptureSession capture;
         lock (_snapshotLock)
