@@ -65,6 +65,14 @@ A dictation that follows the default input refreshes the table before opening th
 
 [[src/TypeWhisper.Linux/Services/AudioDuckingService.cs|Audio ducking]] watches for playback streams that start during a recording and respects manual volume changes. It saves the original volume before lowering a stream so the next launch can restore volumes left low after a crash.
 
+## Watch folder
+
+The watch folder transcribes audio files that appear in one folder. Subfolders are not watched, and each file version is processed once.
+
+[[src/TypeWhisper.Linux/Services/WatchFolderService.cs|The watch folder service]] queues only the file that a create, change, or rename event names, so the cost of an event does not grow with the folder. Files are processed in the order they arrive.
+
+A full scan in name order runs at start, after a watcher error such as an event overflow, and every 5 seconds. The periodic scan also finds files that changed while they were being transcribed, and files in a folder that was removed and created again.
+
 ## Interface language changes
 
 Changing the interface language refreshes displayed labels and status messages while preserving current operations and unsaved plugin settings.

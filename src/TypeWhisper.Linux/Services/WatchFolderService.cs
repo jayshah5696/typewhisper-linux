@@ -318,9 +318,11 @@ public sealed class WatchFolderService : IDisposable, IAsyncDisposable
                 transcribeHandler,
                 watcher
             );
-            watcher.Created += (_, e) => TryScanEventFolder(run, e.FullPath);
-            watcher.Changed += (_, e) => TryScanEventFolder(run, e.FullPath);
-            watcher.Renamed += (_, e) => TryScanEventFolder(run, e.FullPath);
+            watcher.Created += (_, e) => EnqueueEventFile(run, e.FullPath);
+            watcher.Changed += (_, e) => EnqueueEventFile(run, e.FullPath);
+            watcher.Renamed += (_, e) => EnqueueEventFile(run, e.FullPath);
+            // An event buffer overflow drops events, so look for the files they named.
+            watcher.Error += (_, _) => ScanFolder(run, options.WatchPath);
             watcher.EnableRaisingEvents = true;
         }
         catch
@@ -333,7 +335,7 @@ public sealed class WatchFolderService : IDisposable, IAsyncDisposable
         // ReSharper disable once MethodSupportsCancellation -- the worker observes run.CancellationSource internally; passing the token to Task.Run would leave a Canceled task for StopCoreAsync to await.
         var queueWorker = Task.Run(() => ProcessQueueAsync(run));
         var observedQueueWorker = ObserveWorkerAsync(run, queueWorker, "queue");
-        // Periodic rescan catches files missed when the OS event buffer overflows.
+        // Periodic rescan catches files whose events were missed or arrived while the file was busy.
         // ReSharper disable once MethodSupportsCancellation -- the worker observes run.CancellationSource internally; passing the token to Task.Run would leave a Canceled task for StopCoreAsync to await.
         var rescanWorker = Task.Run(() => RescanLoopAsync(run));
         var observedRescanWorker = ObserveWorkerAsync(run, rescanWorker, "rescan");
@@ -458,24 +460,13 @@ public sealed class WatchFolderService : IDisposable, IAsyncDisposable
         }
     }
 
-    private void TryScanEventFolder(WatchFolderRun run, string filePath)
+    // Handles only the file the event names. A growing recording raises an event per write, so
+    // listing the folder here would cost a full scan each time.
+    private void EnqueueEventFile(WatchFolderRun run, string filePath)
     {
-        if (!IsRunCurrentAndLive(run))
+        if (AudioFileService.IsSupported(filePath))
         {
-            return;
-        }
-
-        try
-        {
-            var folderPath = Path.GetDirectoryName(filePath);
-            if (!string.IsNullOrWhiteSpace(folderPath))
-            {
-                ScanFolder(run, folderPath);
-            }
-        }
-        catch (Exception ex) when (IsExpectedFolderScanException(ex))
-        {
-            Debug.WriteLine($"WatchFolder event scan failed: {ex}");
+            EnqueueFile(run, filePath);
         }
     }
 
