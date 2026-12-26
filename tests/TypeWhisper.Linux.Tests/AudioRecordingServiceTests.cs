@@ -609,6 +609,88 @@ public sealed class AudioRecordingServiceTests
         Assert.Null(service.GetCurrentBuffer(session));
     }
 
+    [Fact]
+    public void StopRecording_WhenStreamTeardownThrows_StillReleasesTheRecording()
+    {
+        var timeProvider = new ManualTimeProvider();
+        var teardownFails = true;
+        using var service = new AudioRecordingService(
+            _ => { },
+            () => 0,
+            () =>
+            {
+                if (teardownFails)
+                {
+                    throw new InvalidOperationException("native teardown failed");
+                }
+            },
+            timeProvider: timeProvider,
+            postToUiThread: _ => { }
+        );
+        var session = Assert.IsType<AudioRecordingService.AudioCaptureSession>(service.TryStartRecording(false));
+        service.ProcessAudioBufferForTest([0.25f]);
+
+        var thrown = Assert.Throws<InvalidOperationException>(() => service.StopRecording(session));
+
+        Assert.Equal("native teardown failed", thrown.Message);
+        Assert.Equal(0, timeProvider.ActiveTimerCount);
+        Assert.Equal(0, session.PendingSampleCount);
+        teardownFails = false;
+        var next = Assert.IsType<AudioRecordingService.AudioCaptureSession>(service.TryStartRecording(false));
+        service.ProcessAudioBufferForTest([0.5f]);
+        AssertPcm16Wav(service.StopRecording(next), ToPcm16([0.5f]));
+    }
+
+    // A console listener throws when stdout is broken.
+    [Fact]
+    public void ThrowingTraceListener_LeavesNoUnownedRecordingAndNoTimerException()
+    {
+        var timeProvider = new ManualTimeProvider();
+        using var service = CreateConversionTestService(0, timeProvider);
+        using var listener = new ThrowingTraceListener(Environment.CurrentManagedThreadId);
+        Trace.Listeners.Add(listener);
+        try
+        {
+            Assert.Throws<IOException>(() => service.TryStartRecording(false));
+        }
+        finally
+        {
+            Trace.Listeners.Remove(listener);
+        }
+
+        Assert.False(service.IsRecording);
+        Assert.Equal(0, timeProvider.ActiveTimerCount);
+
+        var session = Assert.IsType<AudioRecordingService.AudioCaptureSession>(service.TryStartRecording(false));
+        service.ProcessAudioBufferForTest([0.25f]);
+        Trace.Listeners.Add(listener);
+        try
+        {
+            // The conversion fails at rate 0. An exception here would end the process in the app.
+            timeProvider.Advance(TimeSpan.FromSeconds(1));
+        }
+        finally
+        {
+            Trace.Listeners.Remove(listener);
+        }
+
+        Assert.Throws<InvalidOperationException>(() => service.StopRecording(session));
+    }
+
+    // Trace listeners are process-wide, so this one ignores tests running on other threads.
+    private sealed class ThrowingTraceListener(int threadId) : TraceListener
+    {
+        public override void Write(string? message)
+        {
+            if (Environment.CurrentManagedThreadId == threadId)
+            {
+                throw new IOException("stdout is broken");
+            }
+        }
+
+        public override void WriteLine(string? message) => Write(message);
+    }
+
     private static AudioRecordingService CreateConversionTestService(int sampleRate, TimeProvider timeProvider) =>
         new(_ => { }, () => 0, () => { }, timeProvider: timeProvider, postToUiThread: _ => { })
         {

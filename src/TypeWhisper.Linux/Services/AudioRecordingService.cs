@@ -125,10 +125,10 @@ public sealed class AudioRecordingService : IDisposable
                     Convert(TakePendingFrames(isFinal: false));
                 }
             }
-            catch (Exception ex)
+            catch
             {
-                // Convert kept the fault, so the next GetWav reports it.
-                Trace.WriteLine($"[AudioRecordingService] Conversion during recording failed: {ex.Message}");
+                // Convert kept the fault and the next GetWav reports it. Do not trace here: a
+                // listener can throw, and an exception from a timer callback ends the process.
             }
             finally
             {
@@ -149,7 +149,7 @@ public sealed class AudioRecordingService : IDisposable
                 if (_conversionFault is not null)
                 {
                     throw new InvalidOperationException(
-                        "The recorded audio could not be converted.",
+                        $"The recorded audio could not be converted: {_conversionFault.Message}",
                         _conversionFault
                     );
                 }
@@ -717,10 +717,17 @@ public sealed class AudioRecordingService : IDisposable
 
             Volatile.Write(ref _whisperModeEnabled, whisperModeEnabled ? 1 : 0);
             Volatile.Write(ref _liveFrameSink, null);
+            // A trace listener can throw, so trace before a session exists that no caller would own.
+            var diagnosticId = ++_captureSessionGeneration;
+            Trace.WriteLine(
+                $"[AudioRecordingService] Recording started: session={diagnosticId}, "
+                + $"captureSampleRate={CaptureSampleRate} Hz, target={SampleRate} Hz."
+            );
+
             // Do NOT reset CaptureSampleRate: the input seam may reuse a preview
             // stream, whose negotiated rate was assigned when that stream opened.
             var session = new AudioCaptureSession(
-                ++_captureSessionGeneration,
+                diagnosticId,
                 startRequestedTimestamp,
                 streamReadyTimestamp,
                 CaptureSampleRate,
@@ -730,11 +737,6 @@ public sealed class AudioRecordingService : IDisposable
             Volatile.Write(ref _activeCaptureSession, session);
             Volatile.Write(ref _isRecording, 1);
             PublishLevelGenerationLocked(acceptsFrameUpdates: true, session);
-
-            Trace.WriteLine(
-                $"[AudioRecordingService] Recording started: session={session.DiagnosticId}, "
-                + $"captureSampleRate={CaptureSampleRate} Hz, target={SampleRate} Hz."
-            );
             return session;
         }
     }
@@ -792,18 +794,21 @@ public sealed class AudioRecordingService : IDisposable
             Volatile.Write(ref _activeCaptureSession, null);
             Volatile.Write(ref _liveFrameSink, null);
             Volatile.Write(ref _isRecording, 0);
-            PublishLevelGenerationLocked(
-                acceptsFrameUpdates: IsPreviewing,
-                captureSession: null
-            );
 
-            if (!IsPreviewing)
-            {
-                StopAndDisposeInputStream();
-            }
-
+            // Nothing else can reach the session now, so every exit must dispose it: its timer
+            // would otherwise keep the recording in memory for the life of the app.
             try
             {
+                PublishLevelGenerationLocked(
+                    acceptsFrameUpdates: IsPreviewing,
+                    captureSession: null
+                );
+
+                if (!IsPreviewing)
+                {
+                    StopAndDisposeInputStream();
+                }
+
                 wav = session.GetWav(isFinal: true);
                 TraceStartLatency(session);
                 TraceFinalizedWav(session, wav);
