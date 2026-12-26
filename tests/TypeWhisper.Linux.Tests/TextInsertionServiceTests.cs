@@ -4,6 +4,7 @@ using TypeWhisper.Core.Models;
 using TypeWhisper.Linux.Services;
 using TypeWhisper.Linux.Services.ActiveWindow;
 using TypeWhisper.Linux.Services.Insertion;
+using TypeWhisper.PluginSDK.Processes;
 using Xunit;
 
 namespace TypeWhisper.Linux.Tests;
@@ -4019,6 +4020,56 @@ public sealed class TextInsertionServiceTests
         Assert.Equal(["--type", "text/plain;charset=utf-8"], call.Args);
         Assert.Equal("hello", call.StandardInput);
         Assert.Equal(TimeSpan.FromSeconds(5), call.Timeout);
+    }
+
+    [Theory]
+    [InlineData("Wayland", "wl-copy")]
+    [InlineData("X11", "xclip")]
+    public async Task LinuxTextInsertionPlatform_ClipboardWrite_DoesNotWaitForTheServingDaemon(
+        string session,
+        string tool
+    )
+    {
+        var runner = new FakeProcessRunner();
+        var platform = new LinuxTextInsertionPlatform(SnapshotFor(session, false, false), runner);
+
+        Assert.True(await platform.SetClipboardTextAsync("hello"));
+
+        var write = Assert.Single(runner.SupervisorInvocations);
+        Assert.Equal(tool, write.Command.FileName);
+        Assert.Equal(ProcessPostExitPipePolicy.AbandonAfterGrace, write.Options.PostExitPipePolicy);
+        Assert.Equal(TimeSpan.Zero, write.Options.PostExitDrainGrace);
+    }
+
+    [Fact]
+    public async Task LinuxTextInsertionPlatform_ClipboardWrite_ReportsTheErrorOfAFailedTool()
+    {
+        var runner = new FakeProcessRunner();
+        runner.FailWhen((file, _) => file == "wl-copy", "Failed to connect to a Wayland server\n");
+        var platform = new LinuxTextInsertionPlatform(
+            SnapshotFor("Wayland", false, true),
+            runner
+        );
+        await using var traceOutput = new StringWriter();
+        using TraceListener traceListener = new TextWriterTraceListener(traceOutput);
+        Trace.Listeners.Add(traceListener);
+
+        bool result;
+        try
+        {
+            result = await platform.SetClipboardTextAsync("hello");
+        }
+        finally
+        {
+            Trace.Listeners.Remove(traceListener);
+        }
+
+        Assert.False(result);
+        Assert.Contains(
+            "clipboard write failed: wl-copy exited with code 1: Failed to connect to a Wayland server",
+            traceOutput.ToString(),
+            StringComparison.Ordinal
+        );
     }
 
     [Fact]

@@ -2103,16 +2103,19 @@ internal sealed class LinuxTextInsertionPlatform : ITextInsertionPlatform
 
         try
         {
-            var result = await _ioRunner.RunAsync(
-                fileName,
-                args,
-                standardInput: text,
-                timeout: s_clipboardOperationTimeout,
-                // wl-copy/xclip leave a selection-serving daemon holding our stdout pipe; without
-                // this every clipboard write would block the full timeout (~5 s) draining it.
-                detachAfterExit: true
+            var result = await _ioRunner.RunOneShotAsync(
+                new ProcessCommand(fileName, args),
+                new ProcessOneShotOptions(
+                    Timeout: s_clipboardOperationTimeout,
+                    StandardInput: new Utf8ProcessInput(text),
+                    StandardOutput: ProcessCaptureMode.Discard,
+                    // wl-copy/xclip leave a selection-serving daemon holding our pipes, so they
+                    // never reach EOF. The tool's exit is the answer; do not wait past it.
+                    PostExitPipePolicy: ProcessPostExitPipePolicy.AbandonAfterGrace,
+                    PostExitDrainGrace: TimeSpan.Zero
+                )
             ).ConfigureAwait(false);
-            if (result.TimedOut)
+            if (result.Status == ProcessRunStatus.TimedOut)
             {
                 Trace.WriteLine(
                     $"[TextInsertionService] clipboard write timed out after {s_clipboardOperationTimeout.TotalSeconds:0} seconds and was killed."
@@ -2120,13 +2123,11 @@ internal sealed class LinuxTextInsertionPlatform : ITextInsertionPlatform
                 return false;
             }
 
-            // ReSharper disable once InvertIf -- early-return guard clause; inverting would nest the happy path
-            if (!result.Started)
+            if (!result.Succeeded)
             {
                 Trace.WriteLine(
-                    $"[TextInsertionService] clipboard write failed: {result.StandardError}"
+                    $"[TextInsertionService] clipboard write failed: {result.StartError ?? $"{fileName} exited with code {result.ExitCode}: {result.StandardErrorText.Trim()}"}"
                 );
-                return false;
             }
 
             return result.Succeeded;

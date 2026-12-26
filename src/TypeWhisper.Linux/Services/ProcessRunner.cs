@@ -272,7 +272,14 @@ public sealed class ProcessRunner : IProcessRunner
             var exitCode = process.ExitCode;
             if (options.PostExitPipePolicy == ProcessPostExitPipePolicy.AbandonAfterGrace)
             {
+                // A failed tool leaves no daemon holding its pipes, so they close at once. Waiting
+                // for that, even when the caller skips the drain, keeps its whole error message.
                 var drainGrace = options.PostExitDrainGrace ?? s_cleanupGrace;
+                if (exitCode != 0 && drainGrace == TimeSpan.Zero)
+                {
+                    drainGrace = s_cleanupGrace;
+                }
+
                 var allPumps = Task.WhenAll(stdoutTask, stderrTask);
                 try
                 {

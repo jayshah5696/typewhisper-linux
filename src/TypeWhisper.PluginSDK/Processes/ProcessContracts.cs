@@ -28,6 +28,12 @@ public enum ProcessPostExitPipePolicy
     AbandonAfterGrace,
 }
 
+/// <summary>How a one-shot child is run, captured, and drained.</summary>
+/// <param name="PostExitDrainGrace">
+///     How long <see cref="ProcessPostExitPipePolicy.AbandonAfterGrace" /> waits for the pipes to
+///     close after the child exits, or null for the supervisor's default. Zero returns at once
+///     after a successful exit; a failed exit still gets the default so its error text is kept.
+/// </param>
 public sealed record ProcessOneShotOptions(
     TimeSpan? Timeout = null,
     ProcessInput? StandardInput = null,
