@@ -1825,6 +1825,39 @@ public sealed partial class SherpaOnnxPlugin
             );
     }
 
+    // Whether the encoder has the metadata entry model_type=EncDecRNNTBPEModel. Skips the graph, so it
+    // reads only a few KB of the file.
+    private static bool IsNemoTransducer(string encoderPath)
+    {
+        var fileName = Path.GetFileName(encoderPath);
+        // A StringStringEntryProto: key in field 1, value in field 2, each after its length.
+        var expected = "\u000a\u000amodel_type\u0012\u0012EncDecRNNTBPEModel"u8;
+        Span<byte> entry = stackalloc byte[expected.Length];
+        using var stream = File.OpenRead(encoderPath);
+        while (stream.Position < stream.Length)
+        {
+            var key = ReadProtobufVarint(stream, fileName);
+            var valueOrLength = ReadProtobufVarint(stream, fileName);
+            if ((key & 7) == 0)
+                continue;
+            if ((key & 7) != 2)
+                return false;
+
+            // Field 14 is metadata_props.
+            if (key >> 3 != 14 || valueOrLength != (ulong)entry.Length)
+            {
+                SkipProtobufBytes(stream, valueOrLength, fileName);
+                continue;
+            }
+
+            stream.ReadExactly(entry);
+            if (entry.SequenceEqual(expected))
+                return true;
+        }
+
+        return false;
+    }
+
     private static ulong ReadProtobufVarint(Stream stream, string fileName)
     {
         ulong value = 0;
@@ -2081,10 +2114,17 @@ public sealed partial class SherpaOnnxPlugin
         return new OfflineRecognizer(config);
     }
 
-    private static OfflineRecognizer CreateParakeetRecognizer(string modelDir, string provider)
+    private static OfflineRecognizer CreateParakeetRecognizer(string modelDir, string provider) =>
+        new(CreateParakeetConfig(modelDir, provider));
+
+    internal static OfflineRecognizerConfig CreateParakeetConfig(string modelDir, string provider)
     {
         var config = new OfflineRecognizerConfig();
         config.ModelConfig.Transducer.Encoder = Path.Join(modelDir, "encoder.int8.onnx");
+        // Without a type, sherpa-onnx loads the whole encoder once just to read its type, then again to
+        // use it. A wrong type ends the process, so name it only when the encoder states it.
+        if (IsNemoTransducer(config.ModelConfig.Transducer.Encoder))
+            config.ModelConfig.ModelType = "nemo_transducer";
         config.ModelConfig.Transducer.Decoder = Path.Join(modelDir, "decoder.int8.onnx");
         config.ModelConfig.Transducer.Joiner = Path.Join(modelDir, "joiner.int8.onnx");
         config.ModelConfig.Tokens = Path.Join(modelDir, "tokens.txt");
@@ -2092,7 +2132,7 @@ public sealed partial class SherpaOnnxPlugin
         config.ModelConfig.Provider = provider;
         config.ModelConfig.Debug = 0;
         config.DecodingMethod = "greedy_search";
-        return new OfflineRecognizer(config);
+        return config;
     }
 
     private static OfflineRecognizer CreateCanaryRecognizer(
