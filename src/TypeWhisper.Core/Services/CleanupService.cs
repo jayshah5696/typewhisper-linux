@@ -618,8 +618,10 @@ public sealed partial class CleanupService
     )]
     private static partial Regex RepairMarkerReplacementRegex();
 
+    // The correction ends the text. Prefer the last start after whitespace, else the first word start.
+    // The \A anchor keeps the search linear: without it, every word boundary rescans the whole text.
     [GeneratedRegex(
-        @"(?is)\b(?<prefix>(?:.*\s)?)(?:(?<original>[A-Za-z0-9][A-Za-z0-9'-]*)\s+(?<noun>[A-Za-z][A-Za-z'-]*)\s*[,;:-]*\s+(?:actually|i\s+mean)\s*[,;:-]*\s+(?<replacement>[A-Za-z0-9][A-Za-z0-9'-]*\s+\k<noun>)|(?<original>[A-Za-z0-9][A-Za-z0-9'-]*)\s*[,;:-]*\s+(?:actually|i\s+mean)\s*[,;:-]*\s+(?<replacement>[A-Za-z0-9][A-Za-z0-9'-]*))(?<suffix>[.?!]?)$"
+        @"(?is)\A(?<prefix>.*\s|.*?\b)(?:(?<original>[A-Za-z0-9][A-Za-z0-9'-]*)\s+(?<noun>[A-Za-z][A-Za-z'-]*)\s*[,;:-]*\s+(?:actually|i\s+mean)\s*[,;:-]*\s+(?<replacement>[A-Za-z0-9][A-Za-z0-9'-]*\s+\k<noun>)|(?<original>[A-Za-z0-9][A-Za-z0-9'-]*)\s*[,;:-]*\s+(?:actually|i\s+mean)\s*[,;:-]*\s+(?<replacement>[A-Za-z0-9][A-Za-z0-9'-]*))(?<suffix>[.?!]?)$"
     )]
     private static partial Regex OneWordCorrectionRegex();
 

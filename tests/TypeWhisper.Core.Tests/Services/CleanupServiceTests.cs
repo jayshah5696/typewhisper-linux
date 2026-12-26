@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using TypeWhisper.Core.Models;
 using TypeWhisper.Core.Services;
 
@@ -230,6 +231,57 @@ public sealed class CleanupServiceTests
         var result = _sut.Clean(input, CleanupLevel.Light);
 
         Assert.Equal(expected, result);
+    }
+
+    [Theory]
+    // The correction can start after a quote, bracket or dash instead of a space.
+    [InlineData("we need \"two actually three", "We need \"three")]
+    [InlineData("we need (two actually three.", "We need (three.")]
+    [InlineData("we need a—two i mean three", "We need a—three")]
+    [InlineData("(two actually three", "(Three")]
+    // A hyphenated word is replaced whole, and a repeated noun is not doubled.
+    [InlineData("take well-known cats actually two cats", "Take two cats")]
+    [InlineData("take (well-known actually famous", "Take (famous")]
+    [InlineData("four cats actually two cats", "Two cats")]
+    [InlineData("four cats actually two dogs", "Four cats actually two dogs")]
+    [InlineData("four Cats, I MEAN, two cats!", "Two cats!")]
+    [InlineData("red actually blue actually green", "Red actually green")]
+    [InlineData("first line\nred i mean blue", "First line\nblue")]
+    [InlineData("red\nactually\nblue?", "Blue?")]
+    [InlineData("we met Zoé actually Jane", "We met Zoé actually Jane")]
+    // Case-insensitive matching treats the Kelvin sign as k.
+    [InlineData("two \u212Aeys actually three keys", "Three keys")]
+    public void Clean_Light_FindsOneWordCorrectionAtEndOfText(string input, string expected)
+    {
+        Assert.Equal(expected, _sut.Clean(input, CleanupLevel.Light, "en"));
+    }
+
+    // Quadratic work grows about 64 times here and linear work about 8 times. The best of
+    // several runs and the wide limit keep a busy machine from failing the test.
+    [Theory]
+    [InlineData("")]
+    [InlineData(" two actually three")]
+    [InlineData(" (two actually three")]
+    public void Clean_Light_TimeGrowsInProportionToTextLength(string ending)
+    {
+        const string sentence = "we should send the report to the whole team before lunch ";
+        var small = string.Concat(Enumerable.Repeat(sentence, 40)).TrimEnd() + ending;
+        var large = string.Concat(Enumerable.Repeat(sentence, 320)).TrimEnd() + ending;
+        BestCleanTime(small);
+
+        var ratio = BestCleanTime(large) / BestCleanTime(small);
+
+        Assert.True(ratio < 30, $"Eight times the text took {ratio:F0} times as long.");
+    }
+
+    private double BestCleanTime(string text)
+    {
+        return Enumerable.Range(0, 10).Min(_ =>
+        {
+            var started = Stopwatch.GetTimestamp();
+            _sut.Clean(text, CleanupLevel.Light, "en");
+            return Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        });
     }
 
     [Fact]
