@@ -20,7 +20,7 @@ public sealed class SoundFeedbackServiceTests
         await runner.Invoked.Task.WaitAsync(s_testGuard);
 
         Assert.False(playback.IsCompleted);
-        var invocation = Assert.Single(runner.Invocations);
+        var invocation = Assert.Single(runner.CueInvocations);
         Assert.Equal("fake-player", invocation.FileName);
         Assert.Equal([sounds.StartWavPath], invocation.Args);
         Assert.Equal(SoundFeedbackService.s_startCueTimeout, invocation.Timeout);
@@ -45,7 +45,7 @@ public sealed class SoundFeedbackServiceTests
 
         await sut.PlayRecordingStartedAsync().WaitAsync(s_testGuard);
 
-        var invocation = Assert.Single(runner.Invocations);
+        var invocation = Assert.Single(runner.CueInvocations);
         Assert.Equal(SoundFeedbackService.s_startCueTimeout, invocation.Timeout);
     }
 
@@ -60,8 +60,120 @@ public sealed class SoundFeedbackServiceTests
 
         await sut.PlayRecordingStartedAsync().WaitAsync(s_testGuard);
 
-        Assert.Single(runner.Invocations);
+        Assert.Single(runner.CueInvocations);
     }
+
+    [Theory]
+    [InlineData("alsa_output.pci-0000_00_1f.3.analog-stereo")]
+    [InlineData("alsa_output.usb-Generic_Headset-00.analog-stereo")]
+    public async Task Start_cue_adds_no_wait_when_the_output_is_known_to_be_quick(string sink)
+    {
+        Assert.Empty(await PlayStartCueAsync(new ProcessRunResult(true, false, 0, sink + "\n", "")));
+    }
+
+    // Each of these can still be sounding after the player exits, so the microphone waits as
+    // long as it did when the cue file carried the whole silent tail.
+    [Theory]
+    [InlineData(true, 0, "bluez_output.AA_BB_CC_DD_EE_FF.1")]
+    [InlineData(true, 0, "bluez_sink.AA_BB_CC_DD_EE_FF.a2dp_sink")]
+    [InlineData(true, 0, "alsa_output.pci-0000_01_00.1.hdmi-stereo")]
+    [InlineData(true, 0, "alsa_output.pci-0000_00_1f.3-platform.HiFi__HDMI1__sink")]
+    [InlineData(true, 0, "raop_sink.living-room")]
+    [InlineData(true, 0, "easyeffects_sink")]
+    [InlineData(true, 0, "")]
+    [InlineData(true, 1, "alsa_output.pci-0000_00_1f.3.analog-stereo")]
+    [InlineData(false, -1, "")]
+    public async Task Start_cue_waits_out_an_output_that_may_play_late(
+        bool started,
+        int exitCode,
+        string sink
+    )
+    {
+        Assert.Equal(
+            [SoundFeedbackService.s_lateOutputWait],
+            await PlayStartCueAsync(new ProcessRunResult(started, false, exitCode, sink, ""))
+        );
+    }
+
+    [Fact]
+    public async Task Start_cue_does_not_wait_for_a_hung_output_query()
+    {
+        Assert.Equal([SoundFeedbackService.s_lateOutputWait], await PlayStartCueAsync(null));
+    }
+
+    [Theory]
+    [InlineData(false, false, -1)]
+    [InlineData(true, true, -1)]
+    [InlineData(true, false, 1)]
+    public async Task Start_cue_that_did_not_play_adds_no_wait(bool started, bool timedOut, int exitCode)
+    {
+        using var sounds = new TemporarySoundsDirectory();
+        var waits = new List<TimeSpan>();
+        var runner = ControlledProcessRunner.WithImmediateResult(
+            new ProcessRunResult(started, timedOut, exitCode, "", "")
+        );
+        var sut = new SoundFeedbackService(runner, "fake-player", sounds.Path, Record(waits));
+
+        await sut.PlayRecordingStartedAsync().WaitAsync(s_testGuard);
+
+        Assert.Empty(waits);
+    }
+
+    [Fact]
+    public void Start_cue_keeps_its_sound_and_the_silence_that_guards_the_recording()
+    {
+        // 44-byte-plus-metadata header, then 16-bit mono at 44.1 kHz.
+        var wav = File.ReadAllBytes(
+            Path.Join(Path.GetDirectoryName(SoundFeedbackServiceSourcePath()), "..", "Resources", "Sounds", "start.wav")
+        );
+        var stop = File.ReadAllBytes(
+            Path.Join(Path.GetDirectoryName(SoundFeedbackServiceSourcePath()), "..", "Resources", "Sounds", "stop.wav")
+        );
+        var samples = PcmData(wav);
+        var audible = samples.AsSpan().TrimEnd((byte)0).Length;
+        audible += audible % 2;
+
+        // stop.wav holds the same tone, so it pins the audible part byte for byte.
+        Assert.Equal(PcmData(stop)[..audible], samples[..audible]);
+        Assert.Equal(34, audible / 2 * 1000 / 44100);
+        var guard = TimeSpan.FromSeconds((samples.Length - audible) / 2 / 44100.0);
+        Assert.InRange(guard.TotalMilliseconds, 99, 101);
+        // Together they still cover the 266 ms the untrimmed file waited.
+        Assert.InRange((guard + SoundFeedbackService.s_lateOutputWait).TotalMilliseconds, 265, 275);
+    }
+
+    private static byte[] PcmData(byte[] wav)
+    {
+        var data = wav.AsSpan().IndexOf("data"u8);
+        return wav[(data + 8)..];
+    }
+
+    // Plays the start cue against an output query result (null: the query never answers) and
+    // returns the extra waits it asked for.
+    private static async Task<List<TimeSpan>> PlayStartCueAsync(ProcessRunResult? outputQuery)
+    {
+        using var sounds = new TemporarySoundsDirectory();
+        var waits = new List<TimeSpan>();
+        var runner = ControlledProcessRunner.WithImmediateResult(
+            new ProcessRunResult(true, false, 0, "", "")
+        );
+        runner.OutputQuery = outputQuery is null
+            ? new TaskCompletionSource<ProcessRunResult>().Task
+            : Task.FromResult(outputQuery);
+        var sut = new SoundFeedbackService(runner, "fake-player", sounds.Path, Record(waits));
+
+        await sut.PlayRecordingStartedAsync().WaitAsync(s_testGuard);
+
+        Assert.Single(runner.CueInvocations);
+        return waits;
+    }
+
+    private static Func<TimeSpan, Task> Record(List<TimeSpan> waits) =>
+        wait =>
+        {
+            waits.Add(wait);
+            return Task.CompletedTask;
+        };
 
     [Theory]
     [InlineData("stop.wav")]
@@ -219,6 +331,10 @@ public sealed class SoundFeedbackServiceTests
             TaskCreationOptions.RunContinuationsAsynchronously
         );
         public List<Invocation> Invocations { get; } = [];
+        public IEnumerable<Invocation> CueInvocations =>
+            Invocations.Where(invocation => invocation.FileName != "pactl");
+        // Answers the start cue's default-output query; null answers it like any other command.
+        public Task<ProcessRunResult>? OutputQuery { get; set; }
         public Task<ProcessRunResult> Completion => _completion.Task;
 
         public static ControlledProcessRunner WithImmediateResult(ProcessRunResult result)
@@ -246,7 +362,16 @@ public sealed class SoundFeedbackServiceTests
         )
         {
             Invocations.Add(new Invocation(fileName, args.ToArray(), standardInput, timeout));
-            Invoked.TrySetResult();
+            if (fileName == "pactl" && OutputQuery is not null)
+            {
+                return OutputQuery;
+            }
+
+            if (fileName != "pactl")
+            {
+                Invoked.TrySetResult();
+            }
+
             return _completion.Task;
         }
 

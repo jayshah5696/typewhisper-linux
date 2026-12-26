@@ -33,6 +33,13 @@ public interface IDefaultDeviceChangeWatcher : IDisposable
 
     /// <summary>Stop watching and release the event source. Safe to call repeatedly.</summary>
     void Stop();
+
+    /// <summary>
+    ///     Identifies the current set of capture devices and their default: equal values mean
+    ///     no change was reported in between, before any debounce. Null while changes could be
+    ///     missed, so a caller must then assume one happened.
+    /// </summary>
+    long? DeviceListVersion => null;
 }
 
 /// <summary>
@@ -266,6 +273,10 @@ public sealed class PactlDefaultDeviceWatcher : IDefaultDeviceChangeWatcher
     private object? _runToken;
     private int _disposed;
 
+    // DeviceListVersion, or 0 while unknown. Written under _gate, read lock-free.
+    private long _deviceListVersion;
+    private long _lastDeviceListVersion;
+
     // The callback Start() was given, kept so a reconnect after the sound server restarts
     // can re-arm the same pipeline, and the caller's "watching requested" intent. Stop()
     // clears the intent so a subscription ending concurrently is not reconnected.
@@ -358,6 +369,22 @@ public sealed class PactlDefaultDeviceWatcher : IDefaultDeviceChangeWatcher
         _maxDelay = maxDelay;
         _minRunBeforeRestart = minRunBeforeRestart ?? TimeSpan.FromSeconds(5);
         _retryBackoff = retryBackoff ?? TimeSpan.FromSeconds(1);
+    }
+
+    public long? DeviceListVersion =>
+        Interlocked.Read(ref _deviceListVersion) is var version and not 0 ? version : null;
+
+    // A run's first line, whatever it says, proves pactl reached the sound server. Changes made
+    // before it may have been missed, so it starts a new version like a relevant event does.
+    private void NoteEvent(object runToken, bool relevant)
+    {
+        lock (_gate)
+        {
+            if (ReferenceEquals(_runToken, runToken) && (relevant || _deviceListVersion == 0))
+            {
+                Interlocked.Exchange(ref _deviceListVersion, ++_lastDeviceListVersion);
+            }
+        }
     }
 
     // True while a subscription run is active. Test-only: lets a test wait for the read
@@ -582,7 +609,9 @@ public sealed class PactlDefaultDeviceWatcher : IDefaultDeviceChangeWatcher
                     .ConfigureAwait(false)
             )
             {
-                if (_isRelevant(line))
+                var relevant = _isRelevant(line);
+                NoteEvent(runToken, relevant);
+                if (relevant)
                 {
                     dispatcher.Signal();
                 }
@@ -745,6 +774,7 @@ public sealed class PactlDefaultDeviceWatcher : IDefaultDeviceChangeWatcher
             cts = _cts;
             _subscription = null;
             _runToken = null;
+            Interlocked.Exchange(ref _deviceListVersion, 0);
             _cts = null;
             _readerTask = null;
             _dispatcher = null;
@@ -802,6 +832,7 @@ public sealed class PactlDefaultDeviceWatcher : IDefaultDeviceChangeWatcher
             // double-dispose the subscription we are tearing down here.
             _subscription = null;
             _runToken = null;
+            Interlocked.Exchange(ref _deviceListVersion, 0);
             _cts = null;
             _readerTask = null;
             _dispatcher = null;
