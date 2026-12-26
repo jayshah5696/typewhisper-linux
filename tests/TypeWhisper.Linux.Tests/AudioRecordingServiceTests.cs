@@ -1244,6 +1244,176 @@ public sealed class AudioRecordingServiceTests
     }
 
     [Fact]
+    public void FollowDefault_RefreshesTheDeviceTable_OnlyWhenTheWatcherCannotRuleOutAChange()
+    {
+        var watcher = new FakeDefaultDeviceChangeWatcher();
+        var table = new FollowedDeviceTable(watcher);
+
+        // No live watcher: every start refreshes, as before.
+        table.Dictate();
+        table.Dictate();
+        Assert.Equal(2, table.Refreshes);
+
+        // The first start under a live watcher has no table known to match it yet.
+        watcher.DeviceListVersion = 1;
+        table.Dictate();
+        Assert.Equal(3, table.Refreshes);
+        table.Dictate();
+        table.Dictate();
+        Assert.Equal(3, table.Refreshes);
+
+        // Headset plugged in, unplugged, default source moved: one refresh per change.
+        foreach (var version in new[] { 2, 3, 4 })
+        {
+            watcher.DeviceListVersion = version;
+            table.Dictate();
+            table.Dictate();
+            Assert.Equal(version + 2, table.Refreshes);
+        }
+
+        // The watcher died and came back: nothing proves what happened in between.
+        watcher.DeviceListVersion = null;
+        table.Dictate();
+        watcher.DeviceListVersion = 5;
+        table.Dictate();
+        Assert.Equal(8, table.Refreshes);
+        table.Service.Dispose();
+    }
+
+    [Fact]
+    public void FollowDefault_StartsOnTheNewDevice_WhenTheDefaultMovedBeforeTheDebouncedCallback()
+    {
+        var watcher = new FakeDefaultDeviceChangeWatcher { DeviceListVersion = 1 };
+        var table = new FollowedDeviceTable(watcher);
+        table.Dictate();
+        Assert.Equal([0], table.Opened);
+
+        table.SystemDevices = [Device(0, false), Device(1, true)];
+        watcher.DeviceListVersion = 2;
+        table.Dictate();
+
+        Assert.Equal([0, 1], table.Opened);
+        table.Service.Dispose();
+    }
+
+    [Fact]
+    public void FollowDefault_ChangeDuringTheRefresh_IsPickedUpByTheNextStart()
+    {
+        var watcher = new FakeDefaultDeviceChangeWatcher { DeviceListVersion = 1 };
+        var table = new FollowedDeviceTable(watcher)
+        {
+            OnRefresh = () => watcher.DeviceListVersion = 2,
+        };
+        table.Dictate();
+        table.OnRefresh = null;
+        table.Dictate();
+        Assert.Equal(2, table.Refreshes);
+        table.Service.Dispose();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FollowDefault_OpenFailureOnAnUnrefreshedTable_RefreshesAndRetriesOnce(bool recovers)
+    {
+        var watcher = new FakeDefaultDeviceChangeWatcher { DeviceListVersion = 1 };
+        var table = new FollowedDeviceTable(watcher);
+        table.Dictate();
+
+        // The source vanished without an event reaching the watcher.
+        table.SystemDevices = recovers ? [Device(3, true)] : [Device(0, true)];
+        table.FailingIndex = 0;
+        if (recovers)
+        {
+            table.Dictate();
+            Assert.Equal([0, 0, 3], table.Opened);
+        }
+        else
+        {
+            Assert.Throws<InvalidOperationException>(table.Dictate);
+            Assert.Equal([0, 0, 0], table.Opened);
+        }
+
+        Assert.Equal(2, table.Refreshes);
+        table.Service.Dispose();
+    }
+
+    [Fact]
+    public void FollowDefault_FailedRefresh_IsNotTrustedByTheNextStart()
+    {
+        var watcher = new FakeDefaultDeviceChangeWatcher { DeviceListVersion = 1 };
+        var table = new FollowedDeviceTable(watcher) { RefreshSucceeds = false };
+        table.Dictate();
+        table.Dictate();
+        Assert.Equal(2, table.Refreshes);
+        table.Service.Dispose();
+    }
+
+    [Fact]
+    public void PinnedDevice_NeverRefreshesTheDeviceTable()
+    {
+        var table = new FollowedDeviceTable(new FakeDefaultDeviceChangeWatcher(), follow: false);
+        table.Service.SelectedDeviceIndex = 0;
+        table.Dictate();
+        table.Dictate();
+        Assert.Equal(0, table.Refreshes);
+        Assert.Equal([0, 0], table.Opened);
+        table.Service.Dispose();
+    }
+
+    private static AudioInputDevice Device(int index, bool isDefault) =>
+        new(index, $"mic{index}", 1, isDefault, $"mic{index}|1");
+
+    // PortAudio stand-in: capture sees the system's devices only as of the last refresh.
+    private sealed class FollowedDeviceTable
+    {
+        private IReadOnlyList<AudioInputDevice> _table;
+
+        public FollowedDeviceTable(FakeDefaultDeviceChangeWatcher watcher, bool follow = true)
+        {
+            SystemDevices = _table = [Device(0, true)];
+            Service = new AudioRecordingService(
+                () => _table,
+                index =>
+                {
+                    Opened.Add(index);
+                    if (index == FailingIndex)
+                    {
+                        throw new InvalidOperationException("device is gone");
+                    }
+                },
+                () => 0,
+                () => { },
+                postToUiThread: _ => { },
+                deviceWatcher: watcher,
+                refreshDeviceTable: () =>
+                {
+                    Refreshes++;
+                    _table = SystemDevices;
+                    OnRefresh?.Invoke();
+                    return RefreshSucceeds;
+                }
+            )
+            {
+                FollowSystemDefault = follow,
+            };
+        }
+
+        public AudioRecordingService Service { get; }
+        public IReadOnlyList<AudioInputDevice> SystemDevices { get; set; }
+        public List<int> Opened { get; } = [];
+        public int Refreshes { get; private set; }
+        public int? FailingIndex { get; set; }
+        public Action? OnRefresh { get; set; }
+        public bool RefreshSucceeds { get; init; } = true;
+
+        public void Dictate() =>
+            Service.StopRecording(
+                Assert.IsType<AudioRecordingService.AudioCaptureSession>(Service.TryStartRecording(false))
+            );
+    }
+
+    [Fact]
     public void TryStartRecording_WhenBusy_ReturnsNullWithoutAdoptingOrReconfiguringOwner()
     {
         var streamStartCount = 0;

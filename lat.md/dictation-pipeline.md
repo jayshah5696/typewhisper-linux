@@ -10,6 +10,10 @@ Continuous audio streaming relies on platform capture backends paired with voice
 
 The capture layer records 16 kHz mono PCM audio buffers. When voice activity begins, buffers accumulate into speech utterances. Silence detection triggers chunk finalization while avoiding mid-word audio clipping.
 
+Speech before the first captured frame is lost, so only the start cue runs before capture. Volume ducking, media pausing, and the active-window lookup follow it.
+
+[[src/TypeWhisper.Linux/Services/SoundFeedbackService.cs|The start cue]] ends in 100 ms of silence so that a built-in or USB output finishes sounding before capture opens. Bluetooth, HDMI, and unidentified outputs play later and get [[src/TypeWhisper.Linux/Services/SoundFeedbackService.cs|a further wait]]. Shortening either lets the cue into the recording.
+
 [[src/TypeWhisper.Linux/Services/AudioRecordingService.cs|Audio capture]] reports the time to open the stream, the time to receive its first frame, and the length of leading silence. The final WAV uses the same session resampler as the preview.
 
 The audio callback only queues frames. [[src/TypeWhisper.Linux/Services/AudioRecordingService.cs|A session timer]] converts queued frames to 16 kHz PCM on the thread pool and releases them, so stop converts only the last moment, whatever the recording length or preview mode. A conversion failure during recording fails the stop instead of returning audio with a gap.

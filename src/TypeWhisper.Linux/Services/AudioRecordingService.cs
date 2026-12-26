@@ -327,6 +327,13 @@ public sealed class AudioRecordingService : IDisposable
     private readonly IDefaultDeviceChangeWatcher? _deviceWatcher;
     private int _watcherStarted;
 
+    // Rescans PortAudio's device table; false when the old one may still be in use.
+    private readonly Func<bool> _refreshDeviceTable;
+
+    // The watcher's DeviceListVersion the device table was last read at, or null when a
+    // change since then cannot be ruled out. Guarded by _captureLock.
+    private long? _deviceTableVersion;
+
     // The stable id of the device the live/last-opened capture stream is bound to.
     // Migration compares this against the freshly-resolved OS default to decide
     // whether a default change requires a swap. Guarded by _captureLock.
@@ -383,6 +390,7 @@ public sealed class AudioRecordingService : IDisposable
         _deviceWatcher = deviceWatcher;
         _defaultInputDeviceIndexProvider = static () => PortAudio.DefaultInputDevice;
         _ensurePortAudioInitialized = EnsurePortAudioInitialized;
+        _refreshDeviceTable = CyclePortAudioDeviceTable;
         _inputDeviceListProvider =
             deviceEnumerator is null ? GetInputDevices : deviceEnumerator.GetDevices;
         _openInputStream = OpenInputStream;
@@ -432,12 +440,16 @@ public sealed class AudioRecordingService : IDisposable
         IErrorLogService? errorLog = null,
         Action<bool>? wavMaterializationObserver = null,
         TimeProvider? timeProvider = null,
-        Action<Action>? postToUiThread = null
+        Action<Action>? postToUiThread = null,
+        IDefaultDeviceChangeWatcher? deviceWatcher = null,
+        Func<bool>? refreshDeviceTable = null
     )
     {
         _errorLog = errorLog;
         _defaultInputDeviceIndexProvider = defaultInputDeviceIndexProvider;
         _ensurePortAudioInitialized = static () => { };
+        _deviceWatcher = deviceWatcher;
+        _refreshDeviceTable = refreshDeviceTable ?? CyclePortAudioDeviceTable;
         _inputDeviceListProvider = inputDeviceListProvider;
         _openInputStream = openInputStream;
         _postToUiThread =
@@ -1475,9 +1487,36 @@ public sealed class AudioRecordingService : IDisposable
         // refresh no-ops while any stream is open or a recording is live.
         if (_followSystemDefault)
         {
+            // The refresh delays capture, so skip it while the watcher proves nothing changed.
+            if (
+                _openStreamDeviceIndex is null
+                && _deviceTableVersion is not null
+                && _deviceTableVersion == _deviceWatcher?.DeviceListVersion
+            )
+            {
+                try
+                {
+                    if (OpenSelectedInputStream())
+                    {
+                        return true;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Trace.WriteLine(
+                        $"[AudioRecordingService] Open failed, refreshing the device table: {ex.Message}"
+                    );
+                }
+            }
+
             RefreshPortAudioDeviceTable();
         }
 
+        return OpenSelectedInputStream();
+    }
+
+    private bool OpenSelectedInputStream()
+    {
         // Resolve before considering reuse: a preview stream is reusable only
         // when it was opened for this exact requested/default device index.
         var deviceIndex = ResolveSelectedDeviceIndex();
@@ -1791,26 +1830,33 @@ public sealed class AudioRecordingService : IDisposable
             return false;
         }
 
+        // Read first: a change during the refresh must not look like part of it.
+        var version = _deviceWatcher?.DeviceListVersion;
+        _deviceTableVersion = _refreshDeviceTable() ? version : null;
+        return true;
+    }
+
+    // Static so the process-global init counter is only ever written by the static lifetime
+    // methods, matching EnsurePortAudioInitialized.
+    private static bool CyclePortAudioDeviceTable()
+    {
         lock (s_paInitLock)
         {
-            // Delegated to a static helper so the process-global init counter is only ever
-            // written by the static lifetime methods, matching EnsurePortAudioInitialized.
-            CyclePortAudioDeviceTableLocked();
+            return CyclePortAudioDeviceTableLocked();
         }
-
-        return true;
     }
 
     // Terminate()+Initialize() cycle that refreshes PortAudio's device-table snapshot. PortAudio
     // only rescans once its native count hits zero, so AudioPlaybackService holds none while idle.
+    // Returns false when nothing was rescanned, so the table may be stale.
     // CONTRACT: the caller MUST hold s_paInitLock and have verified no stream is live.
-    private static void CyclePortAudioDeviceTableLocked()
+    private static bool CyclePortAudioDeviceTableLocked()
     {
         if (s_paInitCount <= 0)
         {
             // Not initialized yet; the next EnsurePortAudioInitialized reads a fresh table
             // anyway, so there is nothing cached to refresh and the reading is NOT stale.
-            return;
+            return true;
         }
 
         try
@@ -1822,8 +1868,11 @@ public sealed class AudioRecordingService : IDisposable
             // skip the re-init and leave the library terminated-but-"initialized".
             s_paInitCount = 0;
 
+            // Still initialized here means playback holds a reference: nothing is rescanned.
+            var rescanned = PortAudio.DeviceCount < 0;
             PortAudio.Initialize();
             s_paInitCount = 1;
+            return rescanned;
         }
         catch (Exception ex)
         {
@@ -1840,6 +1889,8 @@ public sealed class AudioRecordingService : IDisposable
                 // Leave the count as set above (0 after a successful Terminate) so a later
                 // EnsurePortAudioInitialized retries the init.
             }
+
+            return false;
         }
     }
 

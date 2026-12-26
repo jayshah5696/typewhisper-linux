@@ -400,6 +400,76 @@ public sealed class DefaultDeviceWatcherFallbackTests
     }
 
     [Fact]
+    public void PactlWatcher_DeviceListVersion_IsKnownOnlyWhileEventsProvablyArrive()
+    {
+        var output = new LineFeedReader();
+        var sut = new PactlDefaultDeviceWatcher(
+            isPactlAvailable: () => true,
+            subscriptionFactory: () => PactlSubscription.ForTest(output),
+            minRunBeforeRestart: TimeSpan.FromHours(1),
+            retryBackoff: TimeSpan.FromHours(1));
+        using (sut)
+        {
+            Assert.Null(sut.DeviceListVersion);
+            sut.Start(() => { });
+            // Launched, but nothing shows yet that pactl reached the sound server.
+            Assert.Null(sut.DeviceListVersion);
+
+            output.Feed("Event 'new' on client #7");
+            WaitUntil(() => sut.DeviceListVersion is not null);
+            var first = sut.DeviceListVersion;
+
+            // A stream opening is not a device change.
+            output.Feed("Event 'new' on source-output #9");
+            output.Feed("Event 'change' on source #4");
+            output.WaitUntilDrained();
+            Assert.Equal(first, sut.DeviceListVersion);
+
+            foreach (var line in new[]
+                     {
+                         "Event 'remove' on source #4", "Event 'new' on source #5",
+                         "Event 'change' on server #0",
+                     })
+            {
+                var before = sut.DeviceListVersion;
+                output.Feed(line);
+                WaitUntil(() => sut.DeviceListVersion != before);
+                Assert.NotNull(sut.DeviceListVersion);
+            }
+
+            // The sound server went away: changes can now be missed.
+            output.Feed(null);
+            WaitUntil(() => sut.DeviceListVersion is null);
+        }
+    }
+
+    [Fact]
+    public void PactlWatcher_DeviceListVersion_NeverRepeatsAcrossSubscriptions()
+    {
+        var output = new LineFeedReader();
+        // ReSharper disable once AccessToModifiedClosure -- each Start() must read the current feed.
+        using var sut = new PactlDefaultDeviceWatcher(
+            isPactlAvailable: () => true,
+            subscriptionFactory: () => PactlSubscription.ForTest(output));
+
+        sut.Start(() => { });
+        output.Feed("Event 'new' on client #7");
+        WaitUntil(() => sut.DeviceListVersion is not null);
+        var first = sut.DeviceListVersion;
+
+        output.Feed(null);
+        sut.Stop();
+        Assert.Null(sut.DeviceListVersion);
+
+        output = new LineFeedReader();
+        sut.Start(() => { });
+        output.Feed("Event 'new' on client #8");
+        WaitUntil(() => sut.DeviceListVersion is not null);
+        Assert.NotEqual(first, sut.DeviceListVersion);
+        output.Feed(null);
+    }
+
+    [Fact]
     public void PactlWatcher_Reconnects_WhenASurvivingSubscriptionEnds()
     {
         // Regression: pactl exits when the sound server restarts, and AudioRecordingService
@@ -713,6 +783,7 @@ internal sealed class FakeDefaultDeviceChangeWatcher : IDefaultDeviceChangeWatch
 
     public int StartCount { get; private set; }
     public int StopCount { get; private set; }
+    public long? DeviceListVersion { get; set; }
 
     public void Start(Action onDefaultDeviceChanged)
     {
@@ -923,5 +994,35 @@ internal sealed class BlockingSubscriptionReader : TextReader
     {
         _released.Set();
         base.Dispose(disposing);
+    }
+}
+
+// A pactl stand-in the test feeds one line at a time; a null line ends the stream.
+internal sealed class LineFeedReader : TextReader
+{
+    private readonly System.Collections.Concurrent.BlockingCollection<string?> _lines = [];
+    private int _reads;
+    private int _fed;
+
+    public void Feed(string? line)
+    {
+        _fed++;
+        _lines.Add(line);
+    }
+
+    // The reader is back waiting for the next line, so every fed one was handled.
+    public void WaitUntilDrained() =>
+        Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref _reads) > _fed, TimeSpan.FromSeconds(5)));
+
+    public override string? ReadLine()
+    {
+        Interlocked.Increment(ref _reads);
+        return _lines.Take();
+    }
+
+    public override ValueTask<string?> ReadLineAsync(CancellationToken cancellationToken)
+    {
+        Interlocked.Increment(ref _reads);
+        return new ValueTask<string?>(Task.Run(() => _lines.Take(cancellationToken), cancellationToken));
     }
 }

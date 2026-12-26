@@ -57,6 +57,8 @@ The microphone preview follows changes to the system default input without resta
 
 [[src/TypeWhisper.Linux/Services/AudioRecordingService.cs|AudioRecordingService]] releases a preview stream before refreshing PortAudio's device table and then reopens it on the current default. Changes during recording wait until capture ends. [[src/TypeWhisper.Linux/Services/AudioPlaybackService.cs|AudioPlaybackService]] holds its native audio reference only while a stream exists, so idle playback does not prevent device discovery.
 
+A dictation that follows the default input refreshes the table before opening the microphone only when [[src/TypeWhisper.Linux/Services/DefaultDeviceWatcher.cs|the watcher's device list version]] moved or is unknown, because the refresh delays capture. If opening on an unrefreshed table fails, capture refreshes it and tries once more.
+
 [[src/TypeWhisper.Linux/Services/DefaultDeviceWatcher.cs|Default-device monitoring]] excludes changes caused by opening the app's own preview stream, preventing an Automatic microphone preview from repeatedly reopening itself, and synchronizes teardown on shutdown so `pactl subscribe` is not orphaned.
 
 [[src/TypeWhisper.Linux/Services/SigtermShutdown.cs|SIGTERM shutdown]] routes termination through normal teardown while [[src/TypeWhisper.Linux/Services/AudioDuckingService.cs|AudioDuckingService]] and [[src/TypeWhisper.Linux/Services/MediaPauseService.cs|MediaPauseService]] restore ducked volumes and paused media and refuse late changes, with a forced exit fallback if the UI thread is blocked.
