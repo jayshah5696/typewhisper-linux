@@ -27,15 +27,15 @@ The [[src/TypeWhisper.Linux/Services/Plugins/TranscriptionWorkers/TranscriptionI
 
 [[plugins/Shared/Net/ProviderHttp.cs|The shared connection setup]] keeps a dead or unreachable network path from holding a dictation. Cloud plugins compile it in, so it adds no PluginSDK contract.
 
-TCP keepalive closes an idle connection about nine seconds after its path dies, such as after a Wi-Fi switch, VPN change or resume. The HTTP pool then opens a new one instead of sending the next request into the dead one. Healthy connections stay pooled, so back-to-back dictations pay no extra handshake. Keepalive sends no request, audio or credential.
+TCP keepalive closes an idle connection about nine seconds after its path dies, such as after a Wi-Fi switch, VPN change or resume. The HTTP pool then opens a new one instead of sending the next request into the dead one. Healthy connections stay pooled, so back-to-back dictations pay no extra handshake. Keepalive sends no request, audio or credential. It probes every second, so packet loss or a Wi-Fi gap of a few seconds does not end a request that waits for its reply.
 
-[[plugins/Shared/Net/ProviderHttp.cs|Connecting]] alternates IPv6 and IPv4 addresses and starts the next one after a short delay, so one unreachable address does not block a reachable one. Connecting has its own time limit, separate from each plugin's request limit.
+[[plugins/Shared/Net/ProviderHttp.cs|Connecting]] alternates IPv6 and IPv4 addresses and starts the next one after a short delay, so one unreachable address does not block a reachable one. Connecting has its own time limit, separate from each plugin's request limit. Attempts that lose are closed and their failures observed, because the app reports every unobserved task exception as a diagnostic.
 
 Keepalive also runs while a request waits for its reply. If the path stays silent that long, the request fails with a network error and [[src/TypeWhisper.Linux/Services/TranscriptionRequestRetry.cs|the existing retry policy]] decides whether to send it again.
 
 There is no limit on unacknowledged upload data. `TCP_USER_TIMEOUT` would also cut off a server that is alive but has paused reading, which would fail and resend the audio. A connection that dies during an upload therefore still waits for the plugin's request limit.
 
-[[tests/TypeWhisper.Core.Tests/ProviderHttpTests.cs|Connection tests]] cover silent and refusing addresses, error reporting, keepalive, proxies and redirect policy.
+[[tests/TypeWhisper.Core.Tests/ProviderHttpTests.cs|Connection tests]] cover silent and refusing addresses, error reporting, unobserved failures, keepalive, proxies and redirect policy.
 
 ## LLM and Processing Providers
 

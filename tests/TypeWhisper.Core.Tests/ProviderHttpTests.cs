@@ -1,5 +1,7 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.CompilerServices;
 using System.Text;
 using TypeWhisper.Plugins.Shared.Net;
 
@@ -160,6 +162,120 @@ public sealed class ProviderHttpTests
         using var handler = ProviderHttp.CreateHandler();
 
         Assert.InRange(handler.ConnectTimeout, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(20));
+    }
+
+    // The app writes a diagnostic report for every unobserved task exception, so an address that
+    // merely lost must not leave one behind.
+    [Theory]
+    [InlineData("failure, then success")]
+    [InlineData("several failures, then success")]
+    [InlineData("only failures")]
+    [InlineData("silent loser")]
+    [InlineData("cancellation after a failure")]
+    [InlineData("connect timeout of the handler")]
+    public async Task Connecting_LeavesNoUnobservedException(string scenario)
+    {
+        using var good = Listen(s_second, 0, backlog: 128);
+        var port = ((IPEndPoint)good.LocalEndPoint!).Port;
+        // Nothing listens on the first address unless the scenario needs it to stay silent.
+        var needsSilence = scenario is "silent loser" or "cancellation after a failure" or "connect timeout of the handler";
+        using var silent = needsSilence ? Listen(s_first, port, backlog: 0) : null;
+        using var queued = silent is null ? null : await FillAcceptQueueAsync(silent);
+        IPAddress refused = IPAddress.Parse("127.0.0.4"), refusedToo = IPAddress.Parse("127.0.0.5");
+
+        await AssertNothingUnobservedAsync(() => scenario switch
+        {
+            "failure, then success" => ConnectAndCloseAsync([refused, s_second], port),
+            "several failures, then success" => ConnectAndCloseAsync([refused, refusedToo, s_second], port),
+            "only failures" => ConnectAndCloseAsync([refused, refusedToo], port),
+            "silent loser" => ConnectAndCloseAsync([s_first, s_second], port),
+            "cancellation after a failure" => ConnectAndCloseAsync([refused, s_first], port, TimeSpan.FromMilliseconds(50)),
+            "connect timeout of the handler" => RequestWithShortConnectTimeoutAsync(port),
+            _ => throw new ArgumentOutOfRangeException(nameof(scenario)),
+        });
+    }
+
+    // Whatever a late loser throws, nobody is left to see it.
+    [Fact]
+    public Task CloseWhenConnectedAsync_LeavesNoUnobservedException_WhateverTheLoserThrows() =>
+        AssertNothingUnobservedAsync(async () =>
+        {
+            var loser = new TaskCompletionSource<Socket>();
+            var closing = ProviderHttp.CloseWhenConnectedAsync(loser.Task);
+            loser.SetException(new NotSupportedException(nameof(ProviderHttp)));
+            await Task.WhenAny(closing);
+        });
+
+    [Fact]
+    public async Task CloseWhenConnectedAsync_ClosesALoserThatConnectsLate()
+    {
+        using var good = Listen(s_first, 0, backlog: 8);
+        var loser = new TaskCompletionSource<Socket>();
+        var closing = ProviderHttp.CloseWhenConnectedAsync(loser.Task);
+        var socket = await FillAcceptQueueAsync(good);
+
+        loser.SetResult(socket);
+        await closing;
+
+        Assert.True(socket.SafeHandle.IsClosed);
+    }
+
+    // Faulted tasks report when they are finalized, so nothing here may keep one alive.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static async Task AssertNothingUnobservedAsync(Func<Task> act)
+    {
+        var unobserved = new ConcurrentQueue<string>();
+        void Record(object? sender, UnobservedTaskExceptionEventArgs args)
+        {
+            // Tests of other classes run at the same time.
+            var text = args.Exception.ToString();
+            if (text.Contains(nameof(ProviderHttp), StringComparison.Ordinal))
+                unobserved.Enqueue(text);
+        }
+
+        TaskScheduler.UnobservedTaskException += Record;
+        try
+        {
+            for (var i = 0; i < 5; i++)
+                await act();
+            await Task.Delay(TimeSpan.FromMilliseconds(100));
+            for (var i = 0; i < 5; i++)
+            {
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+            }
+        }
+        finally
+        {
+            TaskScheduler.UnobservedTaskException -= Record;
+        }
+
+        Assert.Empty(unobserved);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static async Task ConnectAndCloseAsync(IPAddress[] addresses, int port, TimeSpan? cancelAfter = null)
+    {
+        using var cts = new CancellationTokenSource(cancelAfter ?? s_generous);
+        try
+        {
+            using var socket = await ProviderHttp.ConnectAsync(addresses, port, cts.Token);
+        }
+        catch (Exception ex) when (ex is SocketException or OperationCanceledException)
+        {
+            // The scenario ends this way; only what is left behind matters.
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static async Task RequestWithShortConnectTimeoutAsync(int port)
+    {
+        using var handler = ProviderHttp.CreateHandler();
+        handler.ConnectTimeout = TimeSpan.FromMilliseconds(50);
+        using var client = new HttpClient(handler);
+        var error = await Assert.ThrowsAsync<TaskCanceledException>(
+            () => client.GetAsync(new Uri($"http://{s_first}:{port}/"), CancellationToken.None));
+        Assert.IsType<TimeoutException>(error.InnerException);
     }
 
     private static Socket Listen(IPAddress address, int port, int backlog)

@@ -69,6 +69,7 @@ internal static class ProviderHttp
                 if (attempt.IsCompletedSuccessfully)
                     return await attempt;
 
+                _ = CloseWhenConnectedAsync(attempt);
                 if (attempts.Count == 0 && started == addresses.Length)
                 {
                     // The handler reports its connect timeout only for its own token.
@@ -92,13 +93,14 @@ internal static class ProviderHttp
         try
         {
             // The kernel closes a dead idle connection after about nine seconds, so the pool drops it
-            // instead of sending the next request into it. Probes stop while an upload is unacknowledged,
+            // instead of sending the next request into it. Six probes one second apart ride out packet
+            // loss and a short Wi-Fi gap while a request waits for its reply. Probes stop while an upload is unacknowledged,
             // so this never cuts off a slow one. TCP_USER_TIMEOUT would: it also fires when a live
             // server pauses reading.
             socket.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
             socket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveTime, 3);
-            socket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveInterval, 2);
-            socket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveRetryCount, 3);
+            socket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveInterval, 1);
+            socket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveRetryCount, 6);
             await socket.ConnectAsync(endpoint, ct);
             return socket;
         }
@@ -109,16 +111,14 @@ internal static class ProviderHttp
         }
     }
 
-    // A losing attempt can still connect before it sees the cancellation.
-    private static async Task CloseWhenConnectedAsync(Task<Socket> attempt)
+    /// <summary>
+    ///     Drops an attempt that lost. It can still connect before it sees the cancellation, and its failure
+    ///     must count as observed: the app reports every unobserved task exception as a diagnostic.
+    /// </summary>
+    internal static async Task CloseWhenConnectedAsync(Task<Socket> attempt)
     {
-        try
-        {
+        await ((Task)attempt).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        if (attempt.IsCompletedSuccessfully)
             (await attempt).Dispose();
-        }
-        catch (Exception ex) when (ex is SocketException or OperationCanceledException)
-        {
-            // It lost anyway.
-        }
     }
 }
