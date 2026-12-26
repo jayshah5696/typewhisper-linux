@@ -88,6 +88,8 @@ When hardware acceleration (e.g. Vulkan, WebGPU, or ROCm/MIGraphX) is requested:
 
 Parakeet Ultra and TDT can leave out speech without an error. [[plugins/TypeWhisper.Plugin.SherpaOnnx/SherpaDecodeCoordinator.MissingSpeech.cs|Missing speech recovery]] finds stretches with sound but no words, decodes them again with different audio around them, and adds only words that fit in the gap. These two models use 20-second chunks; other Sherpa models keep 15 seconds and get no recovery.
 
+[[plugins/TypeWhisper.Plugin.SherpaOnnx/SherpaOnnxPlugin.cs|Sherpa's Parakeet configuration]] names the model type when the encoder's own metadata says it is a NeMo transducer. sherpa-onnx otherwise loads the encoder twice, once only to read its type. It ends the process when a named type does not fit, so other encoders keep its own detection.
+
 ### Optional native device selection
 
 The optional [[src/TypeWhisper.PluginSDK/ITranscriptionHardwareSelection.cs|hardware capability]] separates provider-native discovery from legacy backend settings. Providers without it keep their existing policy.
