@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using TypeWhisper.Core.Models;
 using TypeWhisper.Core.Services;
 
@@ -67,6 +68,69 @@ public sealed class HistoryServiceTests : IDisposable
     {
         Assert.Empty(_sut.Records);
         Assert.True(_sut.RecordsAvailable);
+    }
+
+    [Fact]
+    public async Task Reads_DuringAWrite_DoNotWaitForTheDisk_ButCleanupDoes()
+    {
+        var hangLimit = TimeSpan.FromSeconds(30);
+        _sut.AddRecord(CreateRecord("first", DateTime.UtcNow));
+        using var writing = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        // A second store over the same file shares its write lock and can hold a write open.
+        var slowDisk = new AtomicJsonStore<ImmutableArray<TranscriptionRecord>>(
+            _filePath,
+            static () => [],
+            new AtomicJsonStoreOptions<ImmutableArray<TranscriptionRecord>>(),
+            (path, json) =>
+            {
+                writing.Set();
+                release.Wait(hangLimit);
+                File.WriteAllText(path, json);
+            }
+        );
+        var write = Task.Run(() =>
+            slowDisk.Update(current => current.Insert(0, CreateRecord("second", DateTime.UtcNow))));
+        Assert.True(writing.Wait(hangLimit));
+
+        Task<int> settled;
+        Task purge;
+        try
+        {
+            var read = await Task.Run(() => (_sut.Records, _sut.TotalRecords, Found: _sut.Search("second")))
+                .WaitAsync(hangLimit);
+            Assert.Equal("first", Assert.Single(read.Records).Id);
+            Assert.Equal(1, read.TotalRecords);
+            Assert.Empty(read.Found);
+
+            // Orphaned recordings are deleted from this answer, so it must include the pending write.
+            settled = Task.Run(() => _sut.TryGetRecords(out var records) ? records.Count : -1);
+            // The purge deletes recordings too.
+            purge = Task.Run(() => _sut.PurgeOldRecords(TimeSpan.FromDays(1)));
+            var waited = Task.Delay(TimeSpan.FromMilliseconds(200));
+            Assert.Same(waited, await Task.WhenAny(settled, purge, waited));
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await Task.WhenAll(write, purge);
+        Assert.Equal(2, await settled);
+        Assert.Equal(["second", "first"], _sut.Records.Select(record => record.Id));
+    }
+
+    [Fact]
+    public void WordCount_MatchesSplittingOnWhitespace()
+    {
+        char[] alphabet = ['a', 'é', '.', '-', '\'', ' ', ' ', '\t', '\n', '\r', '\u00A0', '\u2003', '\u3000', '\u200B', '\uD83D', '\uDE00', '\0'];
+        var random = new Random(1);
+        for (var i = 0; i < 20_000; i++)
+        {
+            var text = string.Create(random.Next(0, 24), random, (span, source) => source.GetItems(alphabet, span));
+            var expected = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
+            Assert.Equal(expected, (CreateRecord("r", DateTime.UtcNow) with { FinalText = text }).WordCount);
+        }
     }
 
     [Fact]

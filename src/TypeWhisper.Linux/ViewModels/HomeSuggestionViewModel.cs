@@ -41,7 +41,18 @@ public sealed partial class HomeSuggestionViewModel : ObservableObject
         dictionary.EntriesChanged += () => postToUi(Refresh);
         profiles.ProfilesChanged += () => postToUi(Refresh);
         Loc.Instance.LanguageChanged += (_, _) => postToUi(Refresh);
-        Refresh();
+        // Home is built at startup on the UI thread, which must not parse the history file.
+        var historyLoad = history.EnsureLoadedAsync();
+        if (historyLoad.IsCompleted)
+            Refresh();
+        else
+            _ = RefreshAfterLoadAsync();
+
+        async Task RefreshAfterLoadAsync()
+        {
+            await historyLoad.ConfigureAwait(false);
+            postToUi(Refresh);
+        }
     }
 
     /// <summary>A profile was created from a suggestion; the argument is its id.</summary>

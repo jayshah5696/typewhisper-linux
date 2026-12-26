@@ -81,8 +81,24 @@ public sealed record TranscriptionRecord
     public DateTime CreatedAt { get; init; } = DateTime.UtcNow;
 
     [JsonIgnore]
-    public int WordCount =>
-        FinalText.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
+    public int WordCount
+    {
+        get
+        {
+            // Counted in place: Home and History sum this over every record after each dictation.
+            var words = 0;
+            var inWord = false;
+            foreach (var character in FinalText)
+            {
+                var wasInWord = inWord;
+                inWord = !char.IsWhiteSpace(character);
+                if (inWord && !wasInWord)
+                    words++;
+            }
+
+            return words;
+        }
+    }
 
     [JsonIgnore]
     public string Preview

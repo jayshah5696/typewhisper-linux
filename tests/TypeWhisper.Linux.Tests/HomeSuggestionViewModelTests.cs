@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using TypeWhisper.Core.Models;
 using TypeWhisper.Core.Services;
 using TypeWhisper.Linux.ViewModels;
@@ -41,6 +42,21 @@ public sealed class HomeSuggestionViewModelTests : IDisposable
         Assert.Equal(accept ? 1 : 0, _dictionary.GetCorrections().Count);
         // Other open corrections of the same entries stay.
         Assert.Equal("keep", Assert.Single(_history.Records.SelectMany(record => record.PendingCorrectionSuggestions)).Original);
+    }
+
+    [Fact]
+    public async Task HistoryNotLoadedYet_IsReadOffTheCallingThread()
+    {
+        for (var i = 0; i < 20; i++) AddRecord("slack");
+        var restarted = new HistoryService(Path.Join(_dir, "history.json"));
+        var posted = new BlockingCollection<Action>();
+
+        var sut = new HomeSuggestionViewModel(
+            restarted, _dictionary, _profiles, _settings, TimeProvider.System, posted.Add);
+
+        Assert.False(sut.IsVisible);
+        (await Task.Run(() => posted.TryTake(out var refresh, TimeSpan.FromSeconds(30)) ? refresh : null))!();
+        Assert.True(sut.IsVisible);
     }
 
     [Fact]
