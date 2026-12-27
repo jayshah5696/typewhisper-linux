@@ -4,12 +4,17 @@ using TypeWhisper.Core.Models;
 using TypeWhisper.Linux.Services;
 using TypeWhisper.Linux.Services.ActiveWindow;
 using TypeWhisper.Linux.Services.Insertion;
+using TypeWhisper.PluginSDK.Processes;
 using Xunit;
 
 namespace TypeWhisper.Linux.Tests;
 
 public sealed class TextInsertionServiceTests
 {
+    // How long an unconfirmed paste keeps the dictated text before the old clipboard returns.
+    private static readonly TimeSpan s_restoreDelay = TimeSpan.FromMilliseconds(750);
+    private static readonly TimeSpan s_restoreDelayKde = TimeSpan.FromMilliseconds(850);
+
     [Fact]
     public async Task CopyOnly_ReportsFailureWhenSuccessfulWriteNeverServesText()
     {
@@ -1015,8 +1020,8 @@ public sealed class TextInsertionServiceTests
         Assert.True(confirmation.LastWatch.Disposed);
         Assert.Equal("previous", platform.Clipboard);
         // Positive confirmation must skip the fixed restore floor entirely.
-        Assert.DoesNotContain(TimeSpan.FromMilliseconds(500), platform.Delays);
-        Assert.DoesNotContain(TimeSpan.FromMilliseconds(600), platform.Delays);
+        Assert.DoesNotContain(s_restoreDelay, platform.Delays);
+        Assert.DoesNotContain(s_restoreDelayKde, platform.Delays);
     }
 
     [Fact]
@@ -1074,8 +1079,8 @@ public sealed class TextInsertionServiceTests
 
         Assert.Equal(InsertionResult.Pasted, result);
         Assert.Equal("previous", platform.Clipboard);
-        Assert.DoesNotContain(TimeSpan.FromMilliseconds(500), platform.Delays);
-        Assert.DoesNotContain(TimeSpan.FromMilliseconds(600), platform.Delays);
+        Assert.DoesNotContain(s_restoreDelay, platform.Delays);
+        Assert.DoesNotContain(s_restoreDelayKde, platform.Delays);
         // The disposed watch left no dangling subscription on the client.
         Assert.False(client.HasTextChangedSubscribers);
         // ...and released the text-changed registration lease it held for the paste window.
@@ -1113,7 +1118,7 @@ public sealed class TextInsertionServiceTests
         var result = await sut.InsertTextAsync("new text");
 
         Assert.Equal(InsertionResult.Pasted, result);
-        Assert.Contains(TimeSpan.FromMilliseconds(500), platform.Delays);
+        Assert.Contains(s_restoreDelay, platform.Delays);
         Assert.Equal("previous", platform.Clipboard);
         Assert.Equal(unrelatedElement, Assert.Single(client.TextReadRequests).Element);
     }
@@ -1147,9 +1152,38 @@ public sealed class TextInsertionServiceTests
         var result = await sut.InsertTextAsync("new text");
 
         Assert.Equal(InsertionResult.Pasted, result);
-        Assert.Contains(TimeSpan.FromMilliseconds(500), platform.Delays);
+        Assert.Contains(s_restoreDelay, platform.Delays);
         Assert.Equal("previous", platform.Clipboard);
         Assert.Equal(changedElement, Assert.Single(client.TextReadRequests).Element);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InsertTextAsync_unconfirmed_paste_keeps_the_text_for_the_whole_restore_delay(bool kde)
+    {
+        string? heldText = null;
+        var expected = kde ? s_restoreDelayKde : s_restoreDelay;
+        FakeTextInsertionPlatform? platform = null;
+        platform = new FakeTextInsertionPlatform
+        {
+            Clipboard = "previous",
+            PasteSucceeds = true,
+            IsKdePlasma = kde,
+            OnDelay = delay =>
+            {
+                if (delay == expected)
+                {
+                    heldText = platform!.Clipboard;
+                }
+            },
+        };
+
+        var result = await new TextInsertionService(platform).InsertTextAsync("new text");
+
+        Assert.Equal(InsertionResult.Pasted, result);
+        Assert.Equal("new text", heldText);
+        Assert.Equal("previous", platform.Clipboard);
     }
 
     [Fact]
@@ -1171,7 +1205,7 @@ public sealed class TextInsertionServiceTests
         var result = await sut.InsertTextAsync("new text");
 
         Assert.Equal(InsertionResult.Pasted, result);
-        Assert.Contains(TimeSpan.FromMilliseconds(500), platform.Delays);
+        Assert.Contains(s_restoreDelay, platform.Delays);
         Assert.Equal("previous", platform.Clipboard);
         Assert.Equal(targetElement, Assert.Single(client.TextReadRequests).Element);
     }
@@ -1203,7 +1237,7 @@ public sealed class TextInsertionServiceTests
         var result = await sut.InsertTextAsync("new text");
 
         Assert.Equal(InsertionResult.Pasted, result);
-        Assert.Contains(TimeSpan.FromMilliseconds(500), platform.Delays);
+        Assert.Contains(s_restoreDelay, platform.Delays);
         Assert.Equal("previous", platform.Clipboard);
         Assert.Empty(client.TextReadRequests);
     }
@@ -1243,7 +1277,7 @@ public sealed class TextInsertionServiceTests
         var result = await sut.InsertTextAsync("new text");
 
         Assert.Equal(InsertionResult.Pasted, result);
-        Assert.DoesNotContain(TimeSpan.FromMilliseconds(500), platform.Delays);
+        Assert.DoesNotContain(s_restoreDelay, platform.Delays);
         Assert.Equal("previous", platform.Clipboard);
         Assert.Equal(
             [unrelatedElement, targetElement],
@@ -1281,8 +1315,8 @@ public sealed class TextInsertionServiceTests
         Assert.True(platform.EnterSent);
         Assert.Equal(["paste", "gate", "enter"], order);
         Assert.Equal(1, confirmation.LastWatch!.WaitCallCount);
-        Assert.DoesNotContain(TimeSpan.FromMilliseconds(500), platform.Delays);
-        Assert.DoesNotContain(TimeSpan.FromMilliseconds(600), platform.Delays);
+        Assert.DoesNotContain(s_restoreDelay, platform.Delays);
+        Assert.DoesNotContain(s_restoreDelayKde, platform.Delays);
         Assert.Equal("previous", platform.Clipboard);
     }
 
@@ -1297,7 +1331,7 @@ public sealed class TextInsertionServiceTests
             OnPasteSent = () => order.Add("paste"),
             OnDelay = delay =>
             {
-                if (delay == TimeSpan.FromMilliseconds(500))
+                if (delay == s_restoreDelay)
                 {
                     order.Add("floor");
                 }
@@ -1314,11 +1348,11 @@ public sealed class TextInsertionServiceTests
         Assert.Equal(["paste", "floor", "enter"], order);
         Assert.Equal(
             1,
-            platform.Delays.Count(delay => delay == TimeSpan.FromMilliseconds(500))
+            platform.Delays.Count(delay => delay == s_restoreDelay)
         );
         Assert.NotNull(confirmation.LastWatch);
         Assert.Equal(1, confirmation.LastWatch.WaitCallCount);
-        Assert.Equal(TimeSpan.FromMilliseconds(500), confirmation.LastWatch.LastTimeout);
+        Assert.Equal(s_restoreDelay, confirmation.LastWatch.LastTimeout);
         Assert.True(confirmation.LastWatch.Disposed);
         Assert.Equal("previous", platform.Clipboard);
     }
@@ -1336,7 +1370,7 @@ public sealed class TextInsertionServiceTests
             OnPasteSent = () => order.Add("paste"),
             OnDelay = delay =>
             {
-                if (delay == TimeSpan.FromMilliseconds(500))
+                if (delay == s_restoreDelay)
                 {
                     order.Add("floor");
                 }
@@ -1352,7 +1386,7 @@ public sealed class TextInsertionServiceTests
         Assert.Equal(["paste", "floor", "enter"], order);
         Assert.Equal(
             1,
-            platform.Delays.Count(delay => delay == TimeSpan.FromMilliseconds(500))
+            platform.Delays.Count(delay => delay == s_restoreDelay)
         );
         Assert.Equal("new text", platform.Clipboard);
     }
@@ -1394,7 +1428,7 @@ public sealed class TextInsertionServiceTests
         var result = await sut.InsertTextAsync("new text");
 
         Assert.Equal(InsertionResult.Pasted, result);
-        Assert.Contains(TimeSpan.FromMilliseconds(500), platform.Delays);
+        Assert.Contains(s_restoreDelay, platform.Delays);
         Assert.Equal("previous", platform.Clipboard);
     }
 
@@ -1416,7 +1450,7 @@ public sealed class TextInsertionServiceTests
         Assert.Equal(InsertionResult.Pasted, result);
         Assert.True(confirmation.BeginWatchCalled);
         Assert.Null(confirmation.LastWatch);
-        Assert.Contains(TimeSpan.FromMilliseconds(500), platform.Delays);
+        Assert.Contains(s_restoreDelay, platform.Delays);
         Assert.Equal("previous", platform.Clipboard);
     }
 
@@ -1438,9 +1472,9 @@ public sealed class TextInsertionServiceTests
         Assert.Equal(InsertionResult.Pasted, result);
         Assert.NotNull(confirmation.LastWatch);
         Assert.True(confirmation.LastWatch.WaitCalled);
-        Assert.Equal(TimeSpan.FromMilliseconds(500), confirmation.LastWatch.LastTimeout);
+        Assert.Equal(s_restoreDelay, confirmation.LastWatch.LastTimeout);
         Assert.True(confirmation.LastWatch.Disposed);
-        Assert.Contains(TimeSpan.FromMilliseconds(500), platform.Delays);
+        Assert.Contains(s_restoreDelay, platform.Delays);
         Assert.Equal("previous", platform.Clipboard);
     }
 
@@ -1522,7 +1556,7 @@ public sealed class TextInsertionServiceTests
         Assert.NotNull(confirmation.LastWatch);
         Assert.False(confirmation.LastWatch.WaitCalled);
         Assert.True(confirmation.LastWatch.Disposed);
-        Assert.DoesNotContain(TimeSpan.FromMilliseconds(500), platform.Delays);
+        Assert.DoesNotContain(s_restoreDelay, platform.Delays);
         Assert.Equal("new text", platform.Clipboard);
         Assert.Empty(errorLog.AddedEntries);
     }
@@ -4021,6 +4055,56 @@ public sealed class TextInsertionServiceTests
         Assert.Equal(TimeSpan.FromSeconds(5), call.Timeout);
     }
 
+    [Theory]
+    [InlineData("Wayland", "wl-copy")]
+    [InlineData("X11", "xclip")]
+    public async Task LinuxTextInsertionPlatform_ClipboardWrite_DoesNotWaitForTheServingDaemon(
+        string session,
+        string tool
+    )
+    {
+        var runner = new FakeProcessRunner();
+        var platform = new LinuxTextInsertionPlatform(SnapshotFor(session, false, false), runner);
+
+        Assert.True(await platform.SetClipboardTextAsync("hello"));
+
+        var write = Assert.Single(runner.SupervisorInvocations);
+        Assert.Equal(tool, write.Command.FileName);
+        Assert.Equal(ProcessPostExitPipePolicy.AbandonAfterGrace, write.Options.PostExitPipePolicy);
+        Assert.Equal(TimeSpan.Zero, write.Options.PostExitDrainGrace);
+    }
+
+    [Fact]
+    public async Task LinuxTextInsertionPlatform_ClipboardWrite_ReportsTheErrorOfAFailedTool()
+    {
+        var runner = new FakeProcessRunner();
+        runner.FailWhen((file, _) => file == "wl-copy", "Failed to connect to a Wayland server\n");
+        var platform = new LinuxTextInsertionPlatform(
+            SnapshotFor("Wayland", false, true),
+            runner
+        );
+        await using var traceOutput = new StringWriter();
+        using TraceListener traceListener = new TextWriterTraceListener(traceOutput);
+        Trace.Listeners.Add(traceListener);
+
+        bool result;
+        try
+        {
+            result = await platform.SetClipboardTextAsync("hello");
+        }
+        finally
+        {
+            Trace.Listeners.Remove(traceListener);
+        }
+
+        Assert.False(result);
+        Assert.Contains(
+            "clipboard write failed: wl-copy exited with code 1: Failed to connect to a Wayland server",
+            traceOutput.ToString(),
+            StringComparison.Ordinal
+        );
+    }
+
     [Fact]
     public async Task LinuxTextInsertionPlatform_ClipboardWrite_TimeoutReturnsFalse()
     {
@@ -5577,7 +5661,7 @@ public sealed class TextInsertionServiceTests
         public int SetClipboardCount { get; private set; }
 
         // Every DelayAsync is recorded so tests can assert which waits ran
-        // (e.g. the 500 ms restore floor must be skipped on a confirmed paste).
+        // (e.g. the restore delay must be skipped on a confirmed paste).
         public List<TimeSpan> Delays { get; } = [];
         public Action<TimeSpan>? OnDelay { get; set; }
         public Func<TimeSpan, Task>? DelayOverride { get; init; }
@@ -5588,7 +5672,7 @@ public sealed class TextInsertionServiceTests
 
         public bool IsPasteAvailable => PasteAvailable;
 
-        public bool IsKdePlasma => false;
+        public bool IsKdePlasma { get; init; }
 
         public bool PrefersDirectTypingForUnknownTarget { get; init; }
 

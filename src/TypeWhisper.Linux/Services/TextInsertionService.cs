@@ -89,11 +89,15 @@ public sealed class TextInsertionService
     // 200 ms was marginal for GTK apps and lost the race outright once accessibility is active
     // (AT-SPI makes the app do extra per-event work, delaying its clipboard read) — e.g. the
     // target-app correction-learning feature. 500 ms comfortably covers GTK4's async paste.
-    private static readonly TimeSpan s_clipboardRestoreDelayDefault = TimeSpan.FromMilliseconds(500);
+    // The other 250 ms keeps a busy target's deadline where it was: a clipboard write used to wait
+    // that long for wl-copy/xclip pipes that never close, so our text stayed available that much
+    // longer. Without it, a stalled target reads the restored content measurably more often.
+    // A confirmed delivery skips this delay.
+    private static readonly TimeSpan s_clipboardRestoreDelayDefault = TimeSpan.FromMilliseconds(750);
 
     // KDE Plasma's Klipper races us when restoring the clipboard — the
-    // ~600 ms delay matches what OpenWhispr landed after the same race.
-    private static readonly TimeSpan s_clipboardRestoreDelayKde = TimeSpan.FromMilliseconds(600);
+    // ~600 ms delay matches what OpenWhispr landed after the same race, plus the 250 ms above.
+    private static readonly TimeSpan s_clipboardRestoreDelayKde = TimeSpan.FromMilliseconds(850);
     private static readonly TimeSpan s_pasteRetryDelay = TimeSpan.FromMilliseconds(75);
 
     // Pre-paste readiness: wl-copy forks a child to own the selection, and until that
@@ -2103,16 +2107,19 @@ internal sealed class LinuxTextInsertionPlatform : ITextInsertionPlatform
 
         try
         {
-            var result = await _ioRunner.RunAsync(
-                fileName,
-                args,
-                standardInput: text,
-                timeout: s_clipboardOperationTimeout,
-                // wl-copy/xclip leave a selection-serving daemon holding our stdout pipe; without
-                // this every clipboard write would block the full timeout (~5 s) draining it.
-                detachAfterExit: true
+            var result = await _ioRunner.RunOneShotAsync(
+                new ProcessCommand(fileName, args),
+                new ProcessOneShotOptions(
+                    Timeout: s_clipboardOperationTimeout,
+                    StandardInput: new Utf8ProcessInput(text),
+                    StandardOutput: ProcessCaptureMode.Discard,
+                    // wl-copy/xclip leave a selection-serving daemon holding our pipes, so they
+                    // never reach EOF. The tool's exit is the answer; do not wait past it.
+                    PostExitPipePolicy: ProcessPostExitPipePolicy.AbandonAfterGrace,
+                    PostExitDrainGrace: TimeSpan.Zero
+                )
             ).ConfigureAwait(false);
-            if (result.TimedOut)
+            if (result.Status == ProcessRunStatus.TimedOut)
             {
                 Trace.WriteLine(
                     $"[TextInsertionService] clipboard write timed out after {s_clipboardOperationTimeout.TotalSeconds:0} seconds and was killed."
@@ -2120,13 +2127,11 @@ internal sealed class LinuxTextInsertionPlatform : ITextInsertionPlatform
                 return false;
             }
 
-            // ReSharper disable once InvertIf -- early-return guard clause; inverting would nest the happy path
-            if (!result.Started)
+            if (!result.Succeeded)
             {
                 Trace.WriteLine(
-                    $"[TextInsertionService] clipboard write failed: {result.StandardError}"
+                    $"[TextInsertionService] clipboard write failed: {result.StartError ?? $"{fileName} exited with code {result.ExitCode}: {result.StandardErrorText.Trim()}"}"
                 );
-                return false;
             }
 
             return result.Succeeded;

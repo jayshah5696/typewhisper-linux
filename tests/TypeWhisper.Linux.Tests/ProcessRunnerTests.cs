@@ -906,6 +906,63 @@ public sealed class ProcessRunnerTests
     }
 
     [Fact]
+    public async Task RunOneShotAsync_zero_grace_returns_without_waiting_for_a_daemon()
+    {
+        // The daemon keeps both pipes open, so every run ends by abandoning them. Comparing against
+        // an explicit grace keeps the check independent of how slowly this machine starts a shell.
+        const int Runs = 5;
+        var grace = TimeSpan.FromMilliseconds(400);
+        var command = new ProcessCommand("/bin/bash", ["-c", "sleep 2 & exit 0"]);
+
+        var immediate = await MeasureAsync(TimeSpan.Zero);
+        var waiting = await MeasureAsync(grace);
+
+        Assert.True(
+            waiting - immediate > grace * Runs / 2,
+            $"Zero grace still waited on the daemon: {immediate} against {waiting} with a grace."
+        );
+
+        async Task<TimeSpan> MeasureAsync(TimeSpan drainGrace)
+        {
+            var stopwatch = Stopwatch.StartNew();
+            for (var run = 0; run < Runs; run++)
+            {
+                var result = await new ProcessRunner().RunOneShotAsync(
+                    command,
+                    new ProcessOneShotOptions(
+                        PostExitPipePolicy: ProcessPostExitPipePolicy.AbandonAfterGrace,
+                        PostExitDrainGrace: drainGrace
+                    )
+                );
+                Assert.True(result.Succeeded);
+                Assert.Equal(ProcessOutputStatus.AbandonedAfterExit, result.OutputStatus);
+            }
+
+            return stopwatch.Elapsed;
+        }
+    }
+
+    [Fact]
+    public async Task RunOneShotAsync_zero_grace_keeps_the_whole_error_text_of_a_failed_tool()
+    {
+        // The last line arrives after the tool itself is gone, so losing the wait loses it.
+        var result = await new ProcessRunner().RunOneShotAsync(
+            new ProcessCommand(
+                "/bin/bash",
+                ["-c", "printf '%050000d' 0 >&2; { sleep 0.01; printf ' last line' >&2; } & exit 3"]
+            ),
+            new ProcessOneShotOptions(
+                PostExitPipePolicy: ProcessPostExitPipePolicy.AbandonAfterGrace,
+                PostExitDrainGrace: TimeSpan.Zero
+            )
+        );
+
+        Assert.Equal(3, result.ExitCode);
+        Assert.Equal(new string('0', 50000) + " last line", result.StandardErrorText);
+        Assert.Equal(ProcessOutputStatus.Complete, result.OutputStatus);
+    }
+
+    [Fact]
     public async Task Session_natural_and_terminated_completion_are_single_and_drained()
     {
         var runner = new ProcessRunner();
