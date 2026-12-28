@@ -84,7 +84,7 @@ When hardware acceleration (e.g. Vulkan, WebGPU, or ROCm/MIGraphX) is requested:
 - Legacy providers keep their existing CPU fallback behavior and report its reason. Providers using optional native device selection distinguish Auto from an explicit GPU choice.
 - UI elements distinguish between requested acceleration, preparing state, and the active execution backend.
 
-[[plugins/TypeWhisper.Plugin.SherpaOnnx/SherpaOnnxPlugin.cs|Sherpa's Parakeet Vulkan mode]] uses a pinned GGUF model and downloads its transcribe.cpp runtime on demand. It can run alongside a previously loaded ONNX Runtime. If Vulkan fails, Sherpa uses its CPU recognizer and reports the cause. Qwen3-ASR remains CPU only.
+[[plugins/TypeWhisper.Plugin.SherpaOnnx/SherpaOnnxPlugin.cs|Sherpa's Parakeet Vulkan mode]] uses a pinned GGUF model and downloads its transcribe.cpp runtime on demand. It can run alongside a previously loaded ONNX Runtime. If Vulkan fails, Sherpa uses its CPU recognizer and reports the cause. Qwen3-ASR and Rumble-2-Flash run locally through sherpa-onnx without Vulkan.
 
 Parakeet Ultra and TDT can leave out speech without an error. [[plugins/TypeWhisper.Plugin.SherpaOnnx/SherpaDecodeCoordinator.MissingSpeech.cs|Missing speech recovery]] finds stretches with sound but no words, decodes them again with different audio around them, and adds only words that fit in the gap. These two models use 20-second chunks; other Sherpa models keep 15 seconds and get no recovery.
 
@@ -198,6 +198,6 @@ Only isolated providers can test without mirroring temporary selection into host
 
 ### Optional model metadata
 
-[[src/TypeWhisper.PluginSDK/Models/PluginModelInfo.cs|Model metadata]] can declare languages, streaming, automatic language detection, publisher terms, availability restrictions, and reference benchmark provenance. Missing values remain unknown.
+[[src/TypeWhisper.PluginSDK/Models/PluginModelInfo.cs|Model metadata]] can declare languages, streaming, automatic language detection, publisher terms, availability restrictions, retired `FormerIds`, and reference benchmark provenance. Missing values remain unknown.
 
-[[src/TypeWhisper.PluginSDK/Models/PluginModelBenchmark.cs|Reference benchmarks]] identify the dataset, language, metric, source, and measurement conditions. They do not prove local accuracy or GPU execution. [[tests/TypeWhisper.PluginSystem.Tests/TranscriptionHardwareSelectionTests.cs|Contract tests]] cover legacy defaults, serializable identities, exact device choice, and selection exclusions. [[tests/TypeWhisper.PluginSystem.Tests/ModelManagerServiceTests.cs|Model manager tests]] cover intent preservation, provider filtering, CPU probe avoidance, and discovery cancellation faults.
+[[src/TypeWhisper.PluginSDK/Models/TranscriptionPurpose.cs|TranscriptionRequestContext]] distinguishes dictation requests from verbatim transcription across in-process and isolated worker batch and streaming calls. [[src/TypeWhisper.PluginSDK/Models/PluginModelBenchmark.cs|Reference benchmarks]] identify the dataset, language, metric, source, and measurement conditions. They do not prove local accuracy or GPU execution. [[tests/TypeWhisper.PluginSystem.Tests/TranscriptionHardwareSelectionTests.cs|Contract tests]] cover legacy defaults, serializable identities, exact device choice, and selection exclusions. [[tests/TypeWhisper.PluginSystem.Tests/ModelManagerServiceTests.cs|Model manager tests]] cover intent preservation, provider filtering, CPU probe avoidance, and discovery cancellation faults.

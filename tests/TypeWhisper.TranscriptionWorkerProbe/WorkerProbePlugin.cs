@@ -213,7 +213,8 @@ public sealed partial class WorkerProbePlugin : ITranscriptionEnginePlugin
                 $"setting={setting}",
                 $"backend={_computeBackend}",
                 $"requested={_hardwareRequest?.RequestedPreference}",
-                $"device={_hardwareRequest?.Device.StableId}"
+                $"device={_hardwareRequest?.Device.StableId}",
+                $"purpose={TranscriptionRequestContext.Purpose}"
             ),
             language,
             1.5,

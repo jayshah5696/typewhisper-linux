@@ -70,4 +70,14 @@ public sealed record PluginModelInfo(string Id, string DisplayName)
 
     /// <summary>Upstream measurements with provenance; null means undeclared.</summary>
     public IReadOnlyList<PluginModelBenchmark>? ReferenceBenchmarks { get; init; }
+
+    /// <summary>
+    ///     Identifiers this model had before, such as a model the provider retired in favour of this
+    ///     one. A profile, file-transcription override or HTTP API request that names one of them uses
+    ///     this model, and the profile editor shows and saves this model's <see cref="Id" />. The plugin
+    ///     must still accept these identifiers in <see cref="ITranscriptionEngineRole.SelectModel" />.
+    /// </summary>
+    // ReSharper disable once UnusedAutoPropertyAccessor.Global
+    // ReSharper disable once AutoPropertyCanBeMadeGetOnly.Global
+    public IReadOnlyList<string> FormerIds { get; init; } = [];
 }

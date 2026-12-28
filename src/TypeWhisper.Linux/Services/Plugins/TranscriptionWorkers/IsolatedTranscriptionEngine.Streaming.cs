@@ -1,4 +1,5 @@
 using TypeWhisper.PluginSDK;
+using TypeWhisper.PluginSDK.Models;
 
 namespace TypeWhisper.Linux.Services.Plugins.TranscriptionWorkers;
 
@@ -18,11 +19,15 @@ internal sealed partial class IsolatedTranscriptionEngine
     private async Task<IStreamingSession> StartStreamAsync(TranscriptionWorkerMessage request, CancellationToken ct)
     {
         if (!SupportsStreaming) throw new NotSupportedException("The selected model does not support streaming.");
+        var purpose = TranscriptionRequestContext.Purpose == TranscriptionPurpose.Dictation
+            ? TranscriptionWorkerPurposes.Dictation
+            : null;
         var response = await RunAsync(request with
         {
             Command = TranscriptionWorkerCommands.StreamStart,
             SessionId = Guid.NewGuid().ToString("N"),
             ModelId = SelectedModelId,
+            Purpose = purpose,
         }, default, ct).ConfigureAwait(false);
         return _activeStream is { } active && active.SessionId == response.SessionId
             ? active : throw new InvalidOperationException("The streaming session was stopped while starting.");

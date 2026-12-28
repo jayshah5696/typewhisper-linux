@@ -106,6 +106,14 @@
                 <TextBlock Text="{Binding SelectionSummary}"
                            Foreground="{DynamicResource TwTextSecondaryBrush}" VerticalAlignment="Center" />
             </WrapPanel>
+            <Border Background="{DynamicResource TwWarningSubtleBrush}"
+                    BorderBrush="{DynamicResource TwWarningBorderBrush}"
+                    BorderThickness="1" CornerRadius="10" Padding="12,9"
+                    IsVisible="{Binding HasFileProblem}">
+                <SelectableTextBlock Text="{Binding FileProblemText}" TextWrapping="Wrap" FontSize="{DynamicResource TwFontCaption}"
+                                     Foreground="{DynamicResource TwWarningTextBrush}" />
+            </Border>
+
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                 <TextBlock Text="{Binding Notice}" IsVisible="{Binding HasNotice}"
                            AutomationProperties.LiveSetting="Polite"

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Threading.Channels;
 using TypeWhisper.PluginSDK;
+using TypeWhisper.PluginSDK.Models;
 
 namespace TypeWhisper.Linux.Services;
 
@@ -239,12 +240,17 @@ internal sealed class StreamingTranscriptionCoordinator : IAsyncDisposable
                 await previousClose.WaitAsync(_cts.Token);
             }
 
-            var session = await _plugin.StartStreamingAsync(
-                _languageSelection,
-                _languageHints,
-                _prompt,
-                _cts.Token
-            );
+            // Only dictations stream.
+            IStreamingSession session;
+            using (TranscriptionRequestContext.Begin(TranscriptionPurpose.Dictation))
+            {
+                session = await _plugin.StartStreamingAsync(
+                    _languageSelection,
+                    _languageHints,
+                    _prompt,
+                    _cts.Token
+                );
+            }
 
             var channel = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(ChannelCapacity)
             {

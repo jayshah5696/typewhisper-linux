@@ -69,7 +69,7 @@ The app follows the desktop theme, or you can choose one. You can also change th
 - **Languages**: the interface is available in English, German, Spanish, Russian, Japanese and Simplified Chinese.
 - **Your data**: export everything to one archive without API keys, or delete it all. See [Backup and Restore](https://github.com/csmashe/typewhisper-linux/wiki/Backup-and-Restore).
 
-The current base version is 0.20.0. See its [release notes](docs/releases/v0.20.0.md).
+The current base version is 0.21.0. See its [release notes](docs/releases/v0.21.0.md).
 
 ## Install
 

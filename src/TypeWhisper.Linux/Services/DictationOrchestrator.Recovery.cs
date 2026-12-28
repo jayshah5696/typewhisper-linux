@@ -233,33 +233,80 @@ public sealed partial class DictationOrchestrator
         };
     }
 
-    /// <summary>Returns the id to retry with, or null when there is no entry or no audio to retry.</summary>
-    private string? AddFailedHistoryRecord(
+    /// <summary>
+    ///     Saves a failed recovery entry when history is enabled. <c>SavedToHistory</c> is false only
+    ///     when the entry should have been saved and was not; <c>RetryRecordId</c> is set when the
+    ///     entry was saved with audio that can be retried.
+    /// </summary>
+    private (bool SavedToHistory, string? RetryRecordId) AddFailedHistoryRecord(
         RecordingContext context, string? wavPath, double duration, string rawText,
         TranscriptionRecordStatus status, string message, string engine, string? model,
         string? prompt = null)
     {
         if (!_settings.Current.SaveToHistoryEnabled)
-            return null;
+            return (true, null);
 
         try
         {
             var id = Guid.NewGuid().ToString();
-            _history.AddRecord(BuildHistoryRecord(context, id,
+            var saved = TrySaveHistoryRecord(BuildHistoryRecord(context, id,
                 context.RecordingStart == default ? DateTime.UtcNow : context.RecordingStart,
                 rawText, rawText, duration, null, wavPath, engine, model) with
             {
                 Status = status,
                 FailureMessage = FailureMessageSanitizer.Sanitize(message, rawText, prompt,
                     context.StreamingFinalText, context.RecoveredPartialPreview),
-            });
-            return wavPath is null ? null : id;
+            }, wavPath);
+            return (saved, saved && wavPath is not null ? id : null);
         }
         catch (Exception ex)
         {
             Trace.WriteLine($"[Dictation] Failed to save recovery record: {ex.GetType().Name}");
-            return null;
+            return (false, null);
         }
+    }
+
+    /// <summary>Saves an entry, or logs the failure and keeps the recording for the user.</summary>
+    private bool TrySaveHistoryRecord(TranscriptionRecord record, string? wavPath)
+    {
+        try
+        {
+            _history.AddRecord(record);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Trace.WriteLine($"[Dictation] Failed to save history record: {ex.GetType().Name}: {FailureMessageSanitizer.Sanitize(ex.Message)}");
+            // The write can land and still report a failure.
+            if (_history.Records.Any(existing => existing.Id == record.Id))
+            {
+                return true;
+            }
+
+            var recording = wavPath is null ? ""
+                : SessionAudioFileService.KeepUnsavedCapture(wavPath) ? $" Its recording was kept as '{wavPath}'."
+                : $" Its recording '{wavPath}' could not be protected and may be deleted when TypeWhisper closes or starts.";
+            _errorLog.AddEntry(
+                $"A dictation could not be saved to History ({ex.GetType().Name}).{recording}",
+                ErrorCategory.Recording
+            );
+            return false;
+        }
+    }
+
+    // Added to the result already on screen, which can tell the user where the text went.
+    private void ShowHistorySaveFailure(RecordingContext context)
+    {
+        if (!IsContextStillOwningOverlay(context))
+            return;
+
+        var message = Loc.Instance["Overlay.HistorySaveFailed"];
+        SetOverlayState(
+            context,
+            state => state is { ShowFeedback: true, FeedbackText.Length: > 0 }
+                ? state with { FeedbackText = $"{state.FeedbackText} {message}", FeedbackIsError = true }
+                : FeedbackState(state, message, isError: true)
+        );
     }
 
     private static readonly TimeSpan s_recoveryDrainBudget = TimeSpan.FromSeconds(5);
@@ -389,14 +436,19 @@ public sealed partial class DictationOrchestrator
         await using var lease = await _models.AcquireTranscriptionAsync(modelId, cancellationToken: ct);
         var plugin = lease.Plugin;
         (selection, languageHints) = plugin.ResolveEffectiveLanguage(selection, languageHints);
-        var result = await plugin.TranscribeAsync(
-            wav,
-            selection,
-            languageHints,
-            translate,
-            TranscriptionPromptComposer.ForDictation(plugin, _dictionary.GetEnabledTerms()),
-            ct
-        );
+        // The saved audio of a dictation is transcribed as the dictation it was.
+        PluginTranscriptionResult result;
+        using (TranscriptionRequestContext.Begin(TranscriptionPurpose.Dictation))
+        {
+            result = await plugin.TranscribeAsync(
+                wav,
+                selection,
+                languageHints,
+                translate,
+                TranscriptionPromptComposer.ForDictation(plugin, _dictionary.GetEnabledTerms()),
+                ct
+            );
+        }
         return new CaptureTranscription(result, selection, languageHints, translate, plugin.SupportsTranslation,
             plugin.ProviderId, plugin.SelectedModelId);
     }

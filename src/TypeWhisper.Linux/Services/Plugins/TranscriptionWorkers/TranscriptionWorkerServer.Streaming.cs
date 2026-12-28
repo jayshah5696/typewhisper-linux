@@ -1,4 +1,5 @@
 using TypeWhisper.PluginSDK;
+using TypeWhisper.PluginSDK.Models;
 
 namespace TypeWhisper.Linux.Services.Plugins.TranscriptionWorkers;
 
@@ -26,6 +27,11 @@ internal static partial class TranscriptionWorkerServer
                 await EnsureModelAsync(message.ModelId, ct).ConfigureAwait(false);
                 if (!engine.SupportsStreaming)
                     throw new NotSupportedException("The selected model does not support streaming.");
+                using var purpose = TranscriptionRequestContext.Begin(
+                    message.Purpose == TranscriptionWorkerPurposes.Dictation
+                        ? TranscriptionPurpose.Dictation
+                        : TranscriptionPurpose.Verbatim
+                );
                 _stream = message.LanguageHints is { } hints
                     ? await engine.StartStreamingWithLanguageHintsAndPromptAsync(hints, message.Prompt, ct).ConfigureAwait(false)
                     : await engine.StartStreamingAsync(message.Language, ct).ConfigureAwait(false);

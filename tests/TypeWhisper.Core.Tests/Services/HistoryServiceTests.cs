@@ -97,7 +97,7 @@ public sealed class HistoryServiceTests : IDisposable
         Task purge;
         try
         {
-            var read = await Task.Run(() => (_sut.Records, _sut.TotalRecords, Found: _sut.Search("second")))
+            var read = await Task.Run(() => (_sut.Records, _sut.TotalRecords, Found: _sut.SearchWithStatus("second").Records))
                 .WaitAsync(hangLimit);
             Assert.Equal("first", Assert.Single(read.Records).Id);
             Assert.Equal(1, read.TotalRecords);

@@ -367,7 +367,7 @@ public sealed class AtomicJsonStore<T>
                     )
                 );
 
-                return TryRecoverBackupLocked(out var recovered, out _)
+                return TryRecoverBackupLocked(out var recovered, out _, (primaryBytes, ex))
                     ? recovered
                     : HandleCorruptPrimaryLocked(primaryBytes, ex);
             }
@@ -395,7 +395,8 @@ public sealed class AtomicJsonStore<T>
 
     private bool TryRecoverBackupLocked(
         out LoadedSnapshot recovered,
-        out JsonException? corruption
+        out JsonException? corruption,
+        (byte[] Bytes, JsonException Error)? corruptPrimary = null
     )
     {
         recovered = default;
@@ -434,7 +435,7 @@ public sealed class AtomicJsonStore<T>
             return false;
         }
 
-        var restored = TryRestorePrimaryLocked(backupJson);
+        var restored = TryRestorePrimaryLocked(backupJson, corruptPrimary);
         Diagnose(
             new AtomicJsonStoreDiagnostic(
                 AtomicJsonStoreDiagnosticKind.RecoveredFromBackup,
@@ -452,10 +453,22 @@ public sealed class AtomicJsonStore<T>
     ///     not turn a recoverable file into a failed load. When it does not stick the snapshot is
     ///     still returned, just not as a committed primary, so a later update republishes it.
     /// </summary>
-    private bool TryRestorePrimaryLocked(string backupJson)
+    private bool TryRestorePrimaryLocked(
+        string backupJson,
+        (byte[] Bytes, JsonException Error)? corruptPrimary
+    )
     {
         try
         {
+            // The backup may be older than what the damaged file still holds.
+            if (
+                corruptPrimary is { } corrupt
+                && _options.CorruptFilePolicy == AtomicJsonCorruptFilePolicy.PreserveAndReset
+            )
+            {
+                PreserveCorruptFileLocked(FilePath, corrupt.Bytes, corrupt.Error);
+            }
+
             EnsureParentDirectory();
             _atomicWrite(FilePath, backupJson);
             _coordinator.Revision++;
@@ -538,11 +551,13 @@ public sealed class AtomicJsonStore<T>
             {
                 try
                 {
+                    // ReSharper disable once InvertIf -- inverting would need a continue inside the try.
                     if (
                         new FileInfo(candidate).Length == corruptBytes.Length
                         && File.ReadAllBytes(candidate).AsSpan().SequenceEqual(corruptBytes)
                     )
                     {
+                        MarkPreservedNow(candidate);
                         return candidate;
                     }
                 }
@@ -558,6 +573,19 @@ public sealed class AtomicJsonStore<T>
         }
 
         return null;
+    }
+
+    // A reused copy stands for the latest damage, so its time must not stay that of the first.
+    private static void MarkPreservedNow(string copy)
+    {
+        try
+        {
+            File.SetLastWriteTimeUtc(copy, DateTime.UtcNow);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Best effort.
+        }
     }
 
     /// <summary>
@@ -615,6 +643,11 @@ public sealed class AtomicJsonStore<T>
             bytes = [];
             return false;
         }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            UnreadableDataFile.SetPath(ex, path);
+            throw;
+        }
     }
 
     private T Deserialize(string json)
@@ -633,7 +666,8 @@ public sealed class AtomicJsonStore<T>
         {
             throw;
         }
-        catch (Exception ex) when (ex is FormatException or InvalidOperationException)
+        // JsonObject reports a repeated key with an ArgumentException, on first use rather than in Parse.
+        catch (Exception ex) when (ex is FormatException or InvalidOperationException or ArgumentException)
         {
             throw new JsonException($"JSON in '{FilePath}' is invalid.", ex);
         }

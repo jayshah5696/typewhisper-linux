@@ -46,6 +46,7 @@ public sealed class AssemblyAiPlugin
         {
             LanguageCount = model.Languages.Count,
             IsRecommended = model.Id == AssemblyAiModels.DefaultId,
+            FormerIds = model.Id == AssemblyAiModels.DefaultId ? AssemblyAiModels.LegacyDefaultIds : [],
         }),
     ];
 

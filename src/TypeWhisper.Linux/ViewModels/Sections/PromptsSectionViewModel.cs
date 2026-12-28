@@ -229,12 +229,14 @@ public partial class PromptsSectionViewModel : ObservableObject
             ?? AvailableProviders.FirstOrDefault();
         set
         {
-            if (_isRefreshingProviders)
+            // No selected item is a transient picker state; "Use default provider" is an option
+            // with a null Value.
+            if (_isRefreshingProviders || value is null)
             {
                 return;
             }
 
-            if (string.Equals(ResolveSelection(EditProviderOverride), value?.Value, StringComparison.Ordinal))
+            if (string.Equals(ResolveSelection(EditProviderOverride), value.Value, StringComparison.Ordinal))
             {
                 return;
             }
@@ -242,7 +244,7 @@ public partial class PromptsSectionViewModel : ObservableObject
             _isSelectingProvider = true;
             try
             {
-                EditProviderOverride = value?.Value;
+                EditProviderOverride = value.Value;
             }
             finally
             {

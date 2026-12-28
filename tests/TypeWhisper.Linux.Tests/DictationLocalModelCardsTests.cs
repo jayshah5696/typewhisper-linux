@@ -792,13 +792,79 @@ public sealed class DictationLocalModelCardsTests
         public void ConfigureHardware(TranscriptionHardwareRequest request) { }
     }
 
+    [Fact]
+    public async Task DefaultSavedUnderAFormerId_ShowsTheCurrentModelActiveWithoutSavingOrLoadingIt()
+    {
+        var local = new DownloadableEngine();
+        local.Downloaded.Add("small");
+        using var context = new CardsTestContext(FormerSmall, local);
+        var small = context.Card("small");
+
+        Assert.Equal(small.ModelId, context.Sut.SelectedModel?.ModelId);
+        Assert.Equal("Local engine", context.Sut.EngineName);
+        Assert.Equal(Loc.Instance["Dictation.StatusReady"], context.Sut.ModelStatusText);
+        Assert.True(small.IsActive);
+        Assert.Equal(Loc.Instance["Dictation.ModelCardActive"], small.BadgeText);
+        Assert.False(small.CanUse);
+
+        await Task.Delay(TimeSpan.FromMilliseconds(50));
+        Assert.Equal(FormerSmall, context.Settings.Object.Current.SelectedModelId);
+        Assert.Equal(0, local.LoadCount);
+    }
+
+    [Fact]
+    public async Task ModelRenamedWhileShown_StaysSelectedAfterTheListRefresh()
+    {
+        var local = new DownloadableEngine { TranscriptionModels = [new PluginModelInfo("small-v1", "Small")] };
+        local.Downloaded.UnionWith(["small-v1", "small"]);
+        using var context = new CardsTestContext(FormerSmall, local);
+        Assert.Equal(FormerSmall, context.Sut.SelectedModel?.ModelId);
+
+        local.TranscriptionModels = [new PluginModelInfo("small", "Small") { FormerIds = ["small-v1"] }];
+        var language = Loc.Instance.CurrentLanguage;
+        try
+        {
+            Loc.Instance.CurrentLanguage = language == "de" ? "en" : "de";
+        }
+        finally
+        {
+            Loc.Instance.CurrentLanguage = language;
+        }
+
+        await context.WaitUntilAsync(() =>
+            context.Sut.LocalModelCards.Any(card => card.ModelId.EndsWith(":small", StringComparison.Ordinal)));
+
+        Assert.Equal(context.Card("small").ModelId, context.Sut.SelectedModel?.ModelId);
+        Assert.True(context.Card("small").IsActive);
+    }
+
+    [Fact]
+    public async Task Remove_OfADefaultSavedUnderAFormerId_ClearsTheSelection()
+    {
+        var local = new DownloadableEngine();
+        local.Downloaded.Add("small");
+        using var context = new CardsTestContext(FormerSmall, local);
+
+        await context.Sut.DeleteLocalModelAsync(context.Card("small"));
+
+        Assert.DoesNotContain("small", local.Downloaded);
+        Assert.Null(context.Settings.Object.Current.SelectedModelId);
+        Assert.Null(context.Sut.SelectedModel);
+    }
+
+    private const string FormerSmall = "plugin:com.test.local:small-v1";
+
     private sealed class CardsTestContext : IDisposable
     {
         private readonly ConcurrentQueue<Action> _pending = new();
         private readonly AudioRecordingService _audio;
         private readonly PluginManager _pluginManager;
 
-        public CardsTestContext(params ITranscriptionEngineRole[] engines) : this(AppSettings.Default with { SelectedModelId = null }, engines) { }
+        public CardsTestContext(params ITranscriptionEngineRole[] engines)
+            : this(AppSettings.Default with { SelectedModelId = null }, engines) { }
+
+        public CardsTestContext(string? savedModelId, params ITranscriptionEngineRole[] engines)
+            : this(AppSettings.Default with { SelectedModelId = savedModelId }, engines) { }
 
         public CardsTestContext(AppSettings settings, params ITranscriptionEngineRole[] engines)
         {
@@ -925,9 +991,9 @@ public sealed class DictationLocalModelCardsTests
         }
         public string? SelectedModelId { get; private set; }
 
-        public IReadOnlyList<PluginModelInfo> TranscriptionModels { get; init; } =
+        public IReadOnlyList<PluginModelInfo> TranscriptionModels { get; set; } =
         [
-            new("small", "Small") { SizeDescription = "~200 MB", Languages = ["en"], SupportsStreaming = false },
+            new("small", "Small") { SizeDescription = "~200 MB", Languages = ["en"], SupportsStreaming = false, FormerIds = ["small-v1"] },
             new("large", "Large") { IsRecommended = true, Languages = ["en", "de"], SupportsStreaming = true },
             new("medium", "Medium"),
         ];
