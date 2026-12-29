@@ -55,7 +55,7 @@ The tray icon and its menu show whether a recording runs, and the app follows de
 
 The microphone preview follows changes to the system default input without restarting the app or interrupting a recording.
 
-[[src/TypeWhisper.Linux/Services/AudioRecordingService.cs|AudioRecordingService]] releases a preview stream before refreshing PortAudio's device table and then reopens it on the current default. Changes during recording wait until capture ends. [[src/TypeWhisper.Linux/Services/AudioPlaybackService.cs|AudioPlaybackService]] holds its native audio reference only while a stream exists, so idle playback does not prevent device discovery.
+[[src/TypeWhisper.Linux/Services/AudioRecordingService.cs|AudioRecordingService]] releases a preview stream before refreshing PortAudio's device table and then reopens it on the current default. Changes during recording wait until capture ends. [[src/TypeWhisper.Linux/Services/AudioPlaybackService.cs|AudioPlaybackService]] holds its native audio reference only while a stream exists, so idle playback does not prevent device discovery. [[src/TypeWhisper.Linux/Services/PortAudioLifetime.cs|PortAudioLifetime]] shares PortAudio between both services, bounds native calls that can hang, and reports whether a refresh actually rescanned the devices.
 
 A dictation that follows the default input refreshes the table before opening the microphone only when [[src/TypeWhisper.Linux/Services/DefaultDeviceWatcher.cs|the watcher's device list version]] moved or is unknown, because the refresh delays capture. If opening on an unrefreshed table fails, capture refreshes it and tries once more.
 

@@ -31,6 +31,8 @@ public sealed partial class AudioRecordingService : IDisposable
         private readonly ITimer _conversionTimer;
         private List<float[]> _pendingFrames = [];
         private bool _sealed;
+        private bool _finished;
+        private long _capturedSampleCount;
         private StreamingSampleRateConverter? _resampler;
         private Exception? _conversionFault;
         private bool _disposed;
@@ -80,6 +82,9 @@ public sealed partial class AudioRecordingService : IDisposable
 
         internal int CaptureSampleRate { get; }
 
+        /// <summary>Samples received so far, converted or not. Read without waiting for a conversion.</summary>
+        internal long CapturedSampleCount => Volatile.Read(ref _capturedSampleCount);
+
         internal long ConvertedSampleCount { get; private set; }
 
         internal long LeadingSilentSampleCount { get; private set; }
@@ -106,6 +111,7 @@ public sealed partial class AudioRecordingService : IDisposable
                 }
 
                 _pendingFrames.Add(frame);
+                Volatile.Write(ref _capturedSampleCount, _capturedSampleCount + frame.Length);
                 return true;
             }
         }
@@ -146,22 +152,7 @@ public sealed partial class AudioRecordingService : IDisposable
                     return [];
                 }
 
-                if (_conversionFault is not null)
-                {
-                    throw new InvalidOperationException(
-                        $"The recorded audio could not be converted: {_conversionFault.Message}",
-                        _conversionFault
-                    );
-                }
-
-                var frames = TakePendingFrames(isFinal);
-                _wavMaterializationObserver?.Invoke(_pendingLock.IsHeldByCurrentThread);
-                Convert(frames);
-                if (isFinal && _resampler is not null)
-                {
-                    AppendPcm16Samples(_resampler.Complete());
-                }
-
+                ConvertRestLocked(isFinal);
                 return _resampledPcmStream.Length == 0
                     ? []
                     : Pcm16ToWav(
@@ -169,6 +160,65 @@ public sealed partial class AudioRecordingService : IDisposable
                         SampleRate
                     );
             }
+        }
+
+        /// <summary>Ends the recording but keeps its audio until <see cref="Dispose" />.</summary>
+        internal void Finish()
+        {
+            lock (_resampleLock)
+            {
+                if (!_disposed)
+                {
+                    ConvertRestLocked(isFinal: true);
+                }
+            }
+        }
+
+        /// <summary>The 16 kHz PCM16 audio from <paramref name="firstByte" /> on, up to now.</summary>
+        internal byte[] ReadPcm(int firstByte)
+        {
+            lock (_resampleLock)
+            {
+                if (_disposed)
+                {
+                    return [];
+                }
+
+                ConvertRestLocked(isFinal: false);
+                return _resampledPcmStream.GetBuffer().AsSpan(firstByte, (int)_resampledPcmStream.Length - firstByte).ToArray();
+            }
+        }
+
+        private void ConvertRestLocked(bool isFinal)
+        {
+            if (_conversionFault is not null)
+            {
+                throw new InvalidOperationException(
+                    $"The recorded audio could not be converted: {_conversionFault.Message}",
+                    _conversionFault
+                );
+            }
+
+            if (_finished)
+            {
+                return;
+            }
+
+            var frames = TakePendingFrames(isFinal);
+            _wavMaterializationObserver?.Invoke(_pendingLock.IsHeldByCurrentThread);
+            Convert(frames);
+            if (!isFinal)
+            {
+                return;
+            }
+
+            if (_resampler is not null)
+            {
+                AppendPcm16Samples(_resampler.Complete());
+            }
+
+            _finished = true;
+            _conversionTimer.Dispose();
         }
 
         private List<float[]> TakePendingFrames(bool isFinal)
@@ -308,22 +358,10 @@ public sealed partial class AudioRecordingService : IDisposable
     private static readonly TimeSpan s_stopDrainDuration = TimeSpan.FromMilliseconds(120);
     private static readonly TimeSpan s_conversionInterval = TimeSpan.FromMilliseconds(250);
 
-    private static int s_paInitCount;
-    private static readonly Lock s_paInitLock = new();
     private static string? s_nativeAudioUnavailable;
-
-    /// <summary>
-    ///     Serializes every Pa_Initialize/Pa_Terminate in the process. PortAudio counts those
-    ///     calls natively and is not thread-safe across them, so AudioPlaybackService takes this
-    ///     same lock rather than its own.
-    /// </summary>
-    // ReSharper disable once ConvertToAutoPropertyWhenPossible -- s_paInitLock is the storage every
-    // static PortAudio lifetime helper here locks directly; this only exposes it to playback.
-    internal static Lock PortAudioLifetimeLock => s_paInitLock;
 
     private readonly Lock _captureLock = new();
     private readonly Func<int> _defaultInputDeviceIndexProvider;
-    private readonly Action _ensurePortAudioInitialized;
     private readonly IErrorLogService? _errorLog;
     private readonly Func<IReadOnlyList<AudioInputDevice>> _inputDeviceListProvider;
 
@@ -355,7 +393,8 @@ public sealed partial class AudioRecordingService : IDisposable
     private readonly Action<int> _openInputStream;
     private readonly Action<Action> _postToUiThread;
     private readonly Action _stopAndDisposeInputStreamCore;
-    private readonly bool _terminatePortAudioOnDispose;
+    // Null in tests that replace the PortAudio streams and never load the native library.
+    private readonly PortAudioLifetime? _portAudio;
     private readonly TimeProvider _timeProvider;
     private readonly Action<bool>? _wavMaterializationObserver;
     private AudioCaptureSession? _activeCaptureSession;
@@ -379,7 +418,7 @@ public sealed partial class AudioRecordingService : IDisposable
     private int _whisperModeEnabled;
     internal int CaptureSampleRate { get; set; } = SampleRate;
 
-    // PortAudio is initialized lazily via EnsurePortAudioInitialized, so
+    // PortAudio is initialized lazily via PortAudioLifetime, so
     // constructing this service doesn't load the native library and the
     // buffer-processing path can be unit-tested without portaudio.
 
@@ -397,14 +436,14 @@ public sealed partial class AudioRecordingService : IDisposable
         _errorLog = errorLog;
         _deviceWatcher = deviceWatcher;
         _defaultInputDeviceIndexProvider = static () => PortAudio.DefaultInputDevice;
-        _ensurePortAudioInitialized = EnsurePortAudioInitialized;
-        _refreshDeviceTable = CyclePortAudioDeviceTable;
+        _refreshDeviceTable = PortAudioLifetime.Shared.RefreshForCapture;
         _inputDeviceListProvider =
             deviceEnumerator is null ? GetInputDevices : deviceEnumerator.GetDevices;
         _openInputStream = OpenInputStream;
         _postToUiThread = static action => Dispatcher.UIThread.Post(action);
         _stopAndDisposeInputStreamCore = StopAndDisposeInputStreamCore;
-        _terminatePortAudioOnDispose = true;
+        _portAudio = PortAudioLifetime.Shared;
+        _portAudio.Recovered += OnPortAudioRecovered;
         _timeProvider = TimeProvider.System;
         _wavMaterializationObserver = null;
         _levelDeliveryGeneration = new LevelDeliveryGeneration(
@@ -450,20 +489,21 @@ public sealed partial class AudioRecordingService : IDisposable
         TimeProvider? timeProvider = null,
         Action<Action>? postToUiThread = null,
         IDefaultDeviceChangeWatcher? deviceWatcher = null,
-        Func<bool>? refreshDeviceTable = null
+        Func<bool>? refreshDeviceTable = null,
+        PortAudioLifetime? portAudio = null
     )
     {
         _errorLog = errorLog;
         _defaultInputDeviceIndexProvider = defaultInputDeviceIndexProvider;
-        _ensurePortAudioInitialized = static () => { };
         _deviceWatcher = deviceWatcher;
-        _refreshDeviceTable = refreshDeviceTable ?? CyclePortAudioDeviceTable;
+        _refreshDeviceTable = refreshDeviceTable ?? (() => portAudio?.RefreshForCapture() ?? true);
         _inputDeviceListProvider = inputDeviceListProvider;
         _openInputStream = openInputStream;
         _postToUiThread =
             postToUiThread ?? (static action => Dispatcher.UIThread.Post(action));
         _stopAndDisposeInputStreamCore = stopAndDisposeInputStream;
-        _terminatePortAudioOnDispose = false;
+        _portAudio = portAudio;
+        _portAudio?.Recovered += OnPortAudioRecovered;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _wavMaterializationObserver = wavMaterializationObserver;
         _levelDeliveryGeneration = new LevelDeliveryGeneration(
@@ -473,8 +513,12 @@ public sealed partial class AudioRecordingService : IDisposable
         );
     }
 
+    internal ICaptureSourceProbe? SourceProbe { get; init; }
+    internal TimeSpan MicrophoneCheckInterval { get; init; } = TimeSpan.FromSeconds(1);
+    private MicrophoneWatch? _microphoneWatch;
+
     public bool IsRecording => Volatile.Read(ref _isRecording) == 1;
-    private bool IsPreviewing => Volatile.Read(ref _isPreviewing) == 1;
+    internal bool IsPreviewing => Volatile.Read(ref _isPreviewing) == 1;
     public float CurrentRmsLevel
     {
         get
@@ -538,6 +582,8 @@ public sealed partial class AudioRecordingService : IDisposable
     {
         LevelDeliveryGeneration disposedLevelGeneration;
 
+        _portAudio?.Recovered -= OnPortAudioRecovered;
+
         // Stop the reactive watcher before taking the capture lock so no debounced
         // callback can be mid-CheckForDefaultDeviceChange against a disposing service.
         try
@@ -551,6 +597,8 @@ public sealed partial class AudioRecordingService : IDisposable
             );
         }
 
+        Interlocked.Exchange(ref _microphoneWatch, null)?.Dispose();
+
         lock (_captureLock)
         {
             if (Volatile.Read(ref _disposed) == 1)
@@ -562,7 +610,7 @@ public sealed partial class AudioRecordingService : IDisposable
             var activeSession = Volatile.Read(ref _activeCaptureSession);
             EndMicrophoneTestLocked(MicrophoneTestEnd.PreviewStopped);
             Volatile.Write(ref _activeCaptureSession, null);
-            activeSession?.Dispose();
+            FinishAbandonedSession(activeSession);
             Volatile.Write(ref _liveFrameSink, null);
             Volatile.Write(ref _isPreviewing, 0);
             Volatile.Write(ref _isRecording, 0);
@@ -575,9 +623,20 @@ public sealed partial class AudioRecordingService : IDisposable
 
         UpdateLevel(disposedLevelGeneration, 0f, allowClosingGeneration: true);
 
-        if (_terminatePortAudioOnDispose)
+        _portAudio?.ReleaseCapture();
+    }
+
+    // Its owner can outlive this service and still save what was recorded.
+    private static void FinishAbandonedSession(AudioCaptureSession? session)
+    {
+        try
         {
-            TerminatePortAudioIfInitialized();
+            session?.Finish();
+        }
+        catch (Exception ex)
+        {
+            Trace.WriteLine($"[AudioRecordingService] Last audio could not be converted on dispose: {ex.Message}");
+            session?.Dispose();
         }
     }
 
@@ -587,7 +646,26 @@ public sealed partial class AudioRecordingService : IDisposable
     /// </summary>
     public static string? NativeAudioUnavailableReason => Volatile.Read(ref s_nativeAudioUnavailable);
 
-    public static IReadOnlyList<AudioInputDevice> GetInputDevices()
+    /// <summary>True while the system's audio stack is stuck, so an empty device list means nothing.</summary>
+    internal bool IsSoundServiceNotResponding => _portAudio?.IsNotResponding == true;
+
+    /// <summary>
+    ///     The audio stack answered after all, once callers had been told it did not respond:
+    ///     devices can be listed again. Raised on a background thread.
+    /// </summary>
+    internal event Action? InputDevicesRecovered;
+
+    private void OnPortAudioRecovered() => InputDevicesRecovered?.Invoke();
+
+    public IReadOnlyList<AudioInputDevice> ListInputDevices() => _inputDeviceListProvider();
+
+    public static IReadOnlyList<AudioInputDevice> GetInputDevices() =>
+        GetInputDevices(PortAudioLifetime.Shared, ReadDeviceTable);
+
+    internal static IReadOnlyList<AudioInputDevice> GetInputDevices(
+        PortAudioLifetime portAudio,
+        Func<IReadOnlyList<AudioInputDevice>> readDeviceTable
+    )
     {
         // PortAudio is a native library resolved on first use, so this throws when the
         // audio stack is missing — no libportaudio, or its libjack/libasound dependencies
@@ -596,9 +674,12 @@ public sealed partial class AudioRecordingService : IDisposable
         // an empty table instead. Capture still fails loudly through the recording paths.
         try
         {
-            EnsurePortAudioInitialized();
+            portAudio.InitializeForCapture();
         }
-        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+        catch (Exception ex) when (
+            ex is DllNotFoundException or EntryPointNotFoundException or PortAudioException
+                or SoundServiceNotRespondingException
+        )
         {
             Volatile.Write(ref s_nativeAudioUnavailable, ex.Message);
             Trace.WriteLine($"[AudioRecordingService] PortAudio unavailable: {ex.Message}");
@@ -608,7 +689,11 @@ public sealed partial class AudioRecordingService : IDisposable
         // Any reason recorded by an earlier failure is now stale; leaving it set would make
         // the UI report audio as unavailable for the rest of the session.
         Volatile.Write(ref s_nativeAudioUnavailable, null);
+        return readDeviceTable();
+    }
 
+    private static List<AudioInputDevice> ReadDeviceTable()
+    {
         var result = new List<AudioInputDevice>();
         for (var i = 0; i < PortAudio.DeviceCount; i++)
         {
@@ -769,6 +854,32 @@ public sealed partial class AudioRecordingService : IDisposable
         }
     }
 
+    /// <summary>
+    ///     Reports on a background thread when the capture's microphone is lost, and null once it is
+    ///     back, until the capture ends. <paramref name="resumedFrom" /> is the loss that paused the
+    ///     recording this capture continues.
+    /// </summary>
+    internal void WatchMicrophone(
+        AudioCaptureSession session,
+        Action<MicrophoneLoss?> onChanged,
+        MicrophoneLoss? resumedFrom = null
+    )
+    {
+        var watch = new MicrophoneWatch(
+            () => CapturedSamples(session),
+            SourceProbe,
+            resumedFrom,
+            onChanged,
+            MicrophoneCheckInterval
+        );
+        Interlocked.Exchange(ref _microphoneWatch, watch)?.Dispose();
+    }
+
+    private long? CapturedSamples(AudioCaptureSession session) =>
+        ReferenceEquals(Volatile.Read(ref _activeCaptureSession), session)
+            ? session.CapturedSampleCount
+            : null;
+
     internal bool TrySetWhisperMode(AudioCaptureSession session, bool enabled)
     {
         lock (_captureLock)
@@ -800,9 +911,15 @@ public sealed partial class AudioRecordingService : IDisposable
         }
     }
 
-    internal byte[] StopRecording(AudioCaptureSession session)
+    /// <param name="session">The capture to stop.</param>
+    /// <param name="buildWav">
+    ///     False returns an empty array instead of copying a long capture into a WAV. The session
+    ///     then keeps its audio for <see cref="ReadCapturedPcm" /> and <see cref="BuildCapturedWav" />
+    ///     until <see cref="ReleaseCapturedAudio" />.
+    /// </param>
+    internal byte[] StopRecording(AudioCaptureSession session, bool buildWav = true)
     {
-        byte[] wav;
+        byte[] wav = [];
         bool migrationPending;
         lock (_captureLock)
         {
@@ -815,7 +932,7 @@ public sealed partial class AudioRecordingService : IDisposable
             Volatile.Write(ref _liveFrameSink, null);
             Volatile.Write(ref _isRecording, 0);
 
-            // Nothing else can reach the session now, so every exit must dispose it: its timer
+            // Nothing else can reach the session now, so every exit must dispose or finish it: its timer
             // would otherwise keep the recording in memory for the life of the app.
             try
             {
@@ -829,14 +946,26 @@ public sealed partial class AudioRecordingService : IDisposable
                     StopAndDisposeInputStream();
                 }
 
-                wav = session.GetWav(isFinal: true);
-                TraceStartLatency(session);
-                TraceFinalizedWav(session, wav);
+                if (buildWav)
+                {
+                    wav = session.GetWav(isFinal: true);
+                }
             }
             finally
             {
-                session.Dispose();
+                if (buildWav)
+                {
+                    session.Dispose();
+                }
+                else
+                {
+                    // Also when stopping the stream failed: the caller can still save what was heard.
+                    session.Finish();
+                }
             }
+
+            TraceStartLatency(session);
+            TraceFinalizedWav(session, wav);
 
             migrationPending = _preferredDeviceMigrationPending;
         }
@@ -854,6 +983,7 @@ public sealed partial class AudioRecordingService : IDisposable
 
     internal async Task<byte[]> StopRecordingAsync(
         AudioCaptureSession session,
+        bool buildWav = true,
         CancellationToken cancellationToken = default
     )
     {
@@ -880,8 +1010,20 @@ public sealed partial class AudioRecordingService : IDisposable
 
         // StopRecording validates again so a stale delayed stop cannot affect a
         // newer capture that started while this method was draining.
-        return StopRecording(session);
+        return StopRecording(session, buildWav);
     }
+
+    /// <summary>
+    ///     The 16 kHz PCM16 audio a running or just stopped capture has collected from
+    ///     <paramref name="firstByte" /> on. The audio callback never waits for it.
+    /// </summary>
+    internal static byte[] ReadCapturedPcm(AudioCaptureSession session, int firstByte) => session.ReadPcm(firstByte);
+
+    /// <summary>The WAV of a capture that was stopped without building one.</summary>
+    internal static byte[] BuildCapturedWav(AudioCaptureSession session) => session.GetWav(isFinal: true);
+
+    /// <summary>Frees the audio of a capture that was stopped without building a WAV.</summary>
+    internal static void ReleaseCapturedAudio(AudioCaptureSession session) => session.Dispose();
 
     internal byte[]? GetCurrentBuffer(AudioCaptureSession session)
     {
@@ -896,11 +1038,15 @@ public sealed partial class AudioRecordingService : IDisposable
         return wav.Length == 0 ? null : wav;
     }
 
-    public bool StartPreview()
+    /// <param name="deviceTableIsFresh">
+    ///     Skips the device-table refresh that follow-default mode does first, when PortAudio has just
+    ///     been initialized.
+    /// </param>
+    public bool StartPreview(bool deviceTableIsFresh = false)
     {
         lock (_captureLock)
         {
-            return StartPreviewLocked() == PreviewStartResult.Started;
+            return StartPreviewLocked(deviceTableIsFresh) == PreviewStartResult.Started;
         }
     }
 
@@ -912,7 +1058,7 @@ public sealed partial class AudioRecordingService : IDisposable
         Failed,
     }
 
-    private PreviewStartResult StartPreviewLocked()
+    private PreviewStartResult StartPreviewLocked(bool deviceTableIsFresh = false)
     {
         if (
             Volatile.Read(ref _disposed) == 1
@@ -925,7 +1071,7 @@ public sealed partial class AudioRecordingService : IDisposable
 
         try
         {
-            if (!EnsureInputStreamStarted())
+            if (!EnsureInputStreamStarted(deviceTableIsFresh))
             {
                 return PreviewStartResult.NoDevice;
             }
@@ -1483,9 +1629,9 @@ public sealed partial class AudioRecordingService : IDisposable
         return null;
     }
 
-    private bool EnsureInputStreamStarted()
+    private bool EnsureInputStreamStarted(bool deviceTableIsFresh = false)
     {
-        _ensurePortAudioInitialized();
+        deviceTableIsFresh |= _portAudio?.InitializeForCapture() == true;
 
         // In follow-default mode, cycle PortAudio's cached device table BEFORE resolving
         // so recording starts on the CURRENT OS default rather than whatever default was
@@ -1493,7 +1639,7 @@ public sealed partial class AudioRecordingService : IDisposable
         // while the app was idle (no watcher event, or pactl unavailable) would leave a new
         // recording bound to the STALE default. Safe here: _captureLock is held and the
         // refresh no-ops while any stream is open or a recording is live.
-        if (_followSystemDefault)
+        if (_followSystemDefault && !deviceTableIsFresh)
         {
             // The refresh delays capture, so skip it while the watcher proves nothing changed.
             if (
@@ -1680,7 +1826,16 @@ public sealed partial class AudioRecordingService : IDisposable
         // Refresh PortAudio's cached table so the provider reports the NEW default.
         // Returns false while a stream is live / recording — the reading is then STALE
         // and must not be treated as authoritative when clearing a pending migration.
-        var deviceTableFresh = RefreshPortAudioDeviceTable();
+        bool deviceTableFresh;
+        try
+        {
+            deviceTableFresh = RefreshPortAudioDeviceTable();
+        }
+        catch (SoundServiceNotRespondingException ex)
+        {
+            Trace.WriteLine($"[AudioRecordingService] Default-device check skipped: {ex.Message}");
+            return;
+        }
 
         AudioInputDevice? preferred;
         try
@@ -1840,66 +1995,13 @@ public sealed partial class AudioRecordingService : IDisposable
 
         // Read first: a change during the refresh must not look like part of it.
         var version = _deviceWatcher?.DeviceListVersion;
-        _deviceTableVersion = _refreshDeviceTable() ? version : null;
+        _deviceTableVersion = null;
+        if (_refreshDeviceTable())
+        {
+            _deviceTableVersion = version;
+        }
+
         return true;
-    }
-
-    // Static so the process-global init counter is only ever written by the static lifetime
-    // methods, matching EnsurePortAudioInitialized.
-    private static bool CyclePortAudioDeviceTable()
-    {
-        lock (s_paInitLock)
-        {
-            return CyclePortAudioDeviceTableLocked();
-        }
-    }
-
-    // Terminate()+Initialize() cycle that refreshes PortAudio's device-table snapshot. PortAudio
-    // only rescans once its native count hits zero, so AudioPlaybackService holds none while idle.
-    // Returns false when nothing was rescanned, so the table may be stale.
-    // CONTRACT: the caller MUST hold s_paInitLock and have verified no stream is live.
-    private static bool CyclePortAudioDeviceTableLocked()
-    {
-        if (s_paInitCount <= 0)
-        {
-            // Not initialized yet; the next EnsurePortAudioInitialized reads a fresh table
-            // anyway, so there is nothing cached to refresh and the reading is NOT stale.
-            return true;
-        }
-
-        try
-        {
-            PortAudio.Terminate();
-
-            // From here PortAudio is terminated: the count must not stay positive unless a
-            // matching Initialize() succeeds, or the next EnsurePortAudioInitialized would
-            // skip the re-init and leave the library terminated-but-"initialized".
-            s_paInitCount = 0;
-
-            // Still initialized here means playback holds a reference: nothing is rescanned.
-            var rescanned = PortAudio.DeviceCount < 0;
-            PortAudio.Initialize();
-            s_paInitCount = 1;
-            return rescanned;
-        }
-        catch (Exception ex)
-        {
-            Trace.WriteLine(
-                $"[AudioRecordingService] PortAudio device-table refresh failed: {ex.Message}"
-            );
-            try
-            {
-                PortAudio.Initialize();
-                s_paInitCount = 1;
-            }
-            catch
-            {
-                // Leave the count as set above (0 after a successful Terminate) so a later
-                // EnsurePortAudioInitialized retries the init.
-            }
-
-            return false;
-        }
     }
 
     // Start/stop is idempotent via _watcherStarted so repeated FollowSystemDefault
@@ -2197,47 +2299,6 @@ public sealed partial class AudioRecordingService : IDisposable
         w.Write(pcmBytes);
 
         return wav;
-    }
-
-    // Idempotent: initializes on first call only. GetInputDevices also calls
-    // this; without idempotence the count would leak and Dispose would never
-    // terminate PortAudio.
-    private static void EnsurePortAudioInitialized()
-    {
-        lock (s_paInitLock)
-        {
-            if (s_paInitCount != 0)
-            {
-                return;
-            }
-
-            PortAudio.Initialize();
-            s_paInitCount = 1;
-        }
-    }
-
-    // Teardown counterpart to EnsurePortAudioInitialized. Kept static so the
-    // process-global init counter is only ever mutated by the static lifetime
-    // helpers, never written directly from an instance's Dispose.
-    private static void TerminatePortAudioIfInitialized()
-    {
-        lock (s_paInitLock)
-        {
-            if (s_paInitCount <= 0)
-            {
-                return;
-            }
-
-            s_paInitCount = 0;
-            try
-            {
-                PortAudio.Terminate();
-            }
-            catch
-            {
-                // PortAudio teardown is best-effort; ignore if it was never fully initialized.
-            }
-        }
     }
 }
 

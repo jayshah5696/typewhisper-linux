@@ -1310,7 +1310,6 @@ public sealed class TranscriptionWorkerTests : IAsyncLifetime
         Assert.Equal("very very good", await coordinator.FinalizeAsync(CancellationToken.None));
         Assert.Equal(["very bad", "very very good", "very very good"], previews);
         Assert.False(coordinator.Faulted);
-        Assert.False(coordinator.HasDroppedAudio);
     }
 
     [Fact]

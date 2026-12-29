@@ -32,7 +32,9 @@ public sealed partial class ModelManagerService : INotifyPropertyChanged, IDispo
     private string? _activeModelId;
     // The active engine's own selection right after the load. Plugin settings can change it
     // behind the active model, so a reuse checks it is unchanged.
-    private string? _activeModelEngineSelection;
+    // Replaced as a whole, so a reader without the lock never pairs a model with another one's selection.
+    private volatile LoadedEngineModel? _loadedEngineModel;
+    private readonly ConcurrentDictionary<string, int> _engineSelectionChanges = new();
     // Guards _autoUnloadTimer, _autoUnloadGeneration and _disposed. Load/unload/acquire paths
     // already hold _modelLock, but Dispose() runs on an arbitrary thread and must not block on
     // that async lock — without its own gate it can race a lease's re-arm and leave a zombie timer.
@@ -160,7 +162,26 @@ public sealed partial class ModelManagerService : INotifyPropertyChanged, IDispo
     ///     next acquire restores it.
     /// </summary>
     public bool ActiveEngineSelectionIsCurrent =>
-        ActiveTranscriptionPlugin?.SelectedModelId == _activeModelEngineSelection;
+        ActiveModelId is { } modelId && IsActiveAndSelected(modelId, out _);
+
+    /// <summary>Counts the loads that switched this model's engine to another model, back and forth included.</summary>
+    public int GetEngineSelectionChanges(string modelId) =>
+        _engineSelectionChanges.GetValueOrDefault(ParsePluginModelId(modelId).PluginId);
+
+    /// <summary>
+    ///     Whether <paramref name="modelId" /> is loaded and its engine still has it selected, as
+    ///     <paramref name="engineModelId" />. Without the lock, but never true for a model that another
+    ///     load is just replacing.
+    /// </summary>
+    public bool IsActiveAndSelected(string modelId, out string? engineModelId)
+    {
+        var loaded = _loadedEngineModel;
+        engineModelId = loaded?.EngineModelId;
+        return loaded?.ModelId == modelId
+            && ActiveModelId == modelId
+            && GetTranscriptionPlugin(modelId) is { } plugin
+            && plugin.SelectedModelId == engineModelId;
+    }
 
     /// <summary>
     ///     Resolves the transcription plugin that owns <paramref name="modelId" /> (a
@@ -1101,7 +1122,7 @@ public sealed partial class ModelManagerService : INotifyPropertyChanged, IDispo
                 !string.IsNullOrWhiteSpace(targetModelId)
                 && ActiveModelId == targetModelId
                 && ActiveTranscriptionPlugin is { } plugin
-                && plugin.SelectedModelId == _activeModelEngineSelection
+                && ActiveEngineSelectionIsCurrent
             )
             {
                 CancelAutoUnload();
@@ -1515,6 +1536,11 @@ public sealed partial class ModelManagerService : INotifyPropertyChanged, IDispo
                 cancellationToken.ThrowIfCancellationRequested();
             }
 
+            if (plugin.SelectedModelId != pluginModelId)
+            {
+                _engineSelectionChanges.AddOrUpdate(pluginId, 1, static (_, changes) => changes + 1);
+            }
+
             plugin.SelectModel(pluginModelId);
             var engineSelection = plugin.SelectedModelId;
             // A settings save on another thread can change the selection between the two lines
@@ -1525,7 +1551,7 @@ public sealed partial class ModelManagerService : INotifyPropertyChanged, IDispo
                 engineSelection = plugin.SelectedModelId;
             }
 
-            _activeModelEngineSelection = engineSelection;
+            _loadedEngineModel = new LoadedEngineModel(modelId, engineSelection);
             SetStatus(modelId, ModelStatus.Ready);
             ActiveModelId = modelId;
             _activeModelAccelerationPreference = requestedPreference;
@@ -1801,6 +1827,8 @@ public sealed partial class ModelManagerService : INotifyPropertyChanged, IDispo
     {
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
     }
+
+    private sealed record LoadedEngineModel(string ModelId, string? EngineModelId);
 
     /// <summary>
     ///     Exclusive lease over the transcription engine. While held, no other acquire or

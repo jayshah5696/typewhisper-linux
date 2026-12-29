@@ -24,6 +24,12 @@ Supported transcription plugins include:
 
 The [[src/TypeWhisper.Linux/Services/Plugins/TranscriptionWorkers/TranscriptionIsolation.cs|native worker policy]] isolates engines such as transcribe.cpp and GigaAM from the app process.
 
+### Local Cohere transcription
+
+The local Cohere plugin runs Cohere Transcribe 03-2026, 2 and 2 Nano offline through a separate CrispASR process on the CPU, CUDA or Vulkan.
+
+[[plugins/TypeWhisper.Plugin.CohereTranscribe/CohereLocalCatalog.cs|The catalog]] pins each model and runtime download to a size and SHA-256. [[plugins/TypeWhisper.Plugin.CohereTranscribe/CrispAsrServer.cs|The server wrapper]] starts CrispASR on a random loopback port with a key for that start and keeps the model loaded between dictations. It takes the active backend from CrispASR's own load line, because CrispASR uses the CPU when it finds no requested GPU. [[plugins/TypeWhisper.Plugin.CohereTranscribe/CohereTranscribePlugin.cs|The plugin]] is separate from the cloud Cohere provider.
+
 ### Cloud connections
 
 [[plugins/Shared/Net/ProviderHttp.cs|The shared connection setup]] keeps a dead or unreachable network path from holding a dictation. Cloud plugins compile it in, so it adds no PluginSDK contract.

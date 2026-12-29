@@ -37,6 +37,8 @@ public sealed partial class DictationOrchestrator
             {
                 _recordingProfile = profile;
                 _recordingProfileChosen = true;
+                // Live audio follows the choice: it stops when the new profile uses another model.
+                _liveTarget?.WebsiteMatched(profile);
                 sessionId = _recordingSession;
                 appProcess = _recordingAppProcess;
                 appTitle = _recordingAppTitle;
