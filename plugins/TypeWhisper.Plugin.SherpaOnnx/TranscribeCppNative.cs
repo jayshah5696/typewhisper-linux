@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using TypeWhisper.PluginSDK.Models;
 
 namespace TypeWhisper.Plugin.SherpaOnnx;
 
@@ -425,6 +426,9 @@ internal interface IParakeetGpuSession : IDisposable
     /// <summary>The graphics card the model runs on, as the acceleration status names it.</summary>
     string DeviceName { get; }
 
+    /// <summary>The same graphics card for the host's status, or null when the runtime does not describe it.</summary>
+    TranscriptionDevice? Device => null;
+
     TranscribeCppResult Transcribe(float[] samples, CancellationToken cancellationToken);
 }
 
@@ -444,15 +448,21 @@ internal sealed class TranscribeCppSession : IParakeetGpuSession
     {
         _model = model;
         _session = session;
-        Device = device;
+        NativeDevice = device;
         _abort = _ => _abortRequested;
         TranscribeCppNative.transcribe_set_abort_callback(_session, _abort, IntPtr.Zero);
     }
 
     /// <summary>The device that owns the model's weights.</summary>
-    private TranscribeCppDevice? Device { get; }
+    private TranscribeCppDevice? NativeDevice { get; }
 
-    public string DeviceName => Device?.Description is { Length: > 0 } description ? description : "graphics card";
+    public string DeviceName => NativeDevice?.Description is { Length: > 0 } description ? description : "graphics card";
+
+    // transcribe.cpp reports no PCI address here, so the name identifies the card.
+    public TranscriptionDevice? Device => NativeDevice is { Description.Length: > 0 } device
+        ? new TranscriptionDevice(TranscriptionAccelerationBackend.Vulkan, device.Description, device.Description,
+            device.IsIntegrated ? TranscriptionDeviceKind.IntegratedGpu : TranscriptionDeviceKind.DiscreteGpu)
+        : null;
 
     internal static TranscribeCppSession Open(string modelPath, TranscribeCppDevice device, int threads)
     {

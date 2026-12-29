@@ -89,15 +89,18 @@ public sealed class CohereTranscribePlugin
                 IsRecommended = model.IsRecommended,
                 LanguageCount = CohereModelCatalog.Languages.Count,
                 SupportsTranslation = false,
+                SupportedAccelerationBackends = s_accelerationBackends,
             })
             .ToArray();
 
-    public IReadOnlyList<TranscriptionAccelerationBackend> SupportedAccelerationBackends { get; } =
+    private static readonly IReadOnlyList<TranscriptionAccelerationBackend> s_accelerationBackends =
     [
         TranscriptionAccelerationBackend.Cpu,
         TranscriptionAccelerationBackend.NvidiaCuda,
         TranscriptionAccelerationBackend.Vulkan,
     ];
+
+    public IReadOnlyList<TranscriptionAccelerationBackend> SupportedAccelerationBackends => s_accelerationBackends;
 
     /// <summary>The CUDA build of CrispASR and the CUDA 12 libraries it links download on the first CUDA load.</summary>
     public bool ProvisionsCudaRuntimeOnDemand => true;
@@ -116,15 +119,22 @@ public sealed class CohereTranscribePlugin
             var preferred = ToBackend(AccelerationPreference);
             if (_server is not { IsRunning: true, ActiveBackend: { } active })
                 return new TranscriptionAccelerationStatus(ToPublic(preferred), "Not loaded",
-                    $"{DisplayName(preferred)} will be used when the model loads.");
+                    $"{DisplayName(preferred)} will be used when the model loads.") { IsModelLoaded = false };
 
-            var detail = _fallbackDetail
-                         ?? (active != _loadedRequest
-                             ? $"{DisplayName(_loadedRequest)} was requested, but CrispASR found no usable device for it."
-                             : preferred != _loadedRequest
+            var fallback = _fallbackDetail
+                           ?? (active != _loadedRequest
+                               ? $"{DisplayName(_loadedRequest)} was requested, but CrispASR found no usable device for it."
+                               : null);
+            var detail = fallback
+                         ?? (preferred != _loadedRequest
                                  ? $"{DisplayName(preferred)} will be used when the model loads again."
                                  : $"CrispASR {CrispAsrRuntimeCatalog.Version}, local process.");
-            return new TranscriptionAccelerationStatus(ToPublic(active), $"Using {DisplayName(active)}", detail);
+            return new TranscriptionAccelerationStatus(ToPublic(active), $"Using {DisplayName(active)}", detail)
+            {
+                IsModelLoaded = true,
+                FallbackReason = fallback,
+                ActiveDevice = active == CrispAsrBackend.Vulkan ? _server.VulkanDevice : null,
+            };
         }
     }
 

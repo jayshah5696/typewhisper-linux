@@ -183,6 +183,8 @@ public sealed partial class SystemCommandAvailabilityService
 
     public bool HasVulkanGpu => _snapshot.HasVulkanGpu;
 
+    internal void SetVulkanGpuForTest(bool present) => _snapshot = _snapshot with { HasVulkanGpu = present };
+
     public bool HasCudaRuntimeLibraries
     {
         get

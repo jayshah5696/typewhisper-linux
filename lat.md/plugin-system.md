@@ -188,6 +188,8 @@ Search matches model names, provider labels, and provider-qualified identities a
 
 [[src/TypeWhisper.Linux/ViewModels/Sections/LocalModelCard.cs|Model cards]] distinguish download size from memory requirements. They display known capabilities, publisher license terms, and reference results with their dataset, language, metric, conditions, and source. Unknown metadata remains unknown. Availability restrictions disable download and use, but downloaded files can still be removed. GPU compatibility is not inferred from catalog presence.
 
+"Can use your GPU" needs both a backend that the model itself declares and a Vulkan or CUDA graphics card in this computer. It never states that the card is in use. The model status row does: [[src/TypeWhisper.Linux/ViewModels/Sections/DictationSectionViewModel.cs|the dictation view model]] names the backend and device only after the engine confirms a loaded model, and warns with the reason when that model runs on the CPU although a GPU backend was chosen.
+
 [[tests/TypeWhisper.Linux.Tests/DictationLocalModelCardsTests.cs|Browser tests]] cover intersections, unknown metadata, hidden search matches, selected and downloading cards, restrictions, and progress preservation across six interface languages. [[tests/TypeWhisper.UiTests/LocalModelCardListTests.cs|Rendered tests]] exercise search bindings and visibility without binding errors.
 
 ### Raw local model tests
@@ -198,12 +200,16 @@ Only isolated providers can test without mirroring temporary selection into host
 
 [[src/TypeWhisper.Linux/Services/Plugins/TranscriptionWorkers/IsolatedTranscriptionEngine.Testing.cs|The worker test operation]] names its target directly and never calls the host selection or load-mirroring methods. Worker setting writes remain memory-only. Results report the device confirmed for that test, separately from ongoing execution. Missing on-demand CUDA runtimes require explicit preparation rather than test-triggered provisioning. Vulkan tests do not require optional CUDA files.
 
+An engine that runs its own process, such as Cohere, has no worker to test in. [[src/TypeWhisper.Linux/Services/ModelManagerService.Testing.cs|The model manager]] then tests only the model that is in use, because loading another one would replace it.
+
+A test runs the clip twice and times the second run, so model loading and shader compilation do not count. [[src/TypeWhisper.Linux/Services/LocalModelTestStore.cs|The test store]] keeps the last time per model in its own file, because tests must not change settings and a settings backup must not carry the numbers to another computer. The card shows that time in place of the published speed.
+
 [[src/TypeWhisper.Linux/ViewModels/Sections/DictationSectionViewModel.ModelTesting.cs|Test controls]] show raw text or an error, pin the busy card through filters, and disable conflicting file operations. Recording cancels the test. A private deadline is a failure, not caller cancellation or partial success. Interface-language changes refresh labels without replacing the operation result. [[tests/fixtures/README.md|Fixture attribution]] ships with the app.
 
 [[tests/TypeWhisper.Linux.Tests/TranscriptionWorkerTests.cs|Real-worker tests]] cover temporary selection isolation, settings preservation, same-model reuse, Auto fallback, faults, and cancellation. [[tests/TypeWhisper.Linux.Tests/DictationLocalModelCardsTests.cs|Control tests]] cover lease conflicts, recording cancellation, raw results, and no default changes. [[tests/TypeWhisper.UiTests/LocalModelCardListTests.cs|Rendered controls]] bind both cancellation actions to the generic cancel label rather than the download action.
 
 ### Optional model metadata
 
-[[src/TypeWhisper.PluginSDK/Models/PluginModelInfo.cs|Model metadata]] can declare languages, streaming, automatic language detection, publisher terms, availability restrictions, retired `FormerIds`, and reference benchmark provenance. Missing values remain unknown.
+[[src/TypeWhisper.PluginSDK/Models/PluginModelInfo.cs|Model metadata]] can declare languages, acceleration backends, streaming, automatic language detection, publisher terms, availability restrictions, retired `FormerIds`, and reference benchmark provenance. Missing values remain unknown.
 
 [[src/TypeWhisper.PluginSDK/Models/TranscriptionPurpose.cs|TranscriptionRequestContext]] distinguishes dictation requests from verbatim transcription across in-process and isolated worker batch and streaming calls. [[src/TypeWhisper.PluginSDK/Models/PluginModelBenchmark.cs|Reference benchmarks]] identify the dataset, language, metric, source, and measurement conditions. They do not prove local accuracy or GPU execution. [[tests/TypeWhisper.PluginSystem.Tests/TranscriptionHardwareSelectionTests.cs|Contract tests]] cover legacy defaults, serializable identities, exact device choice, and selection exclusions. [[tests/TypeWhisper.PluginSystem.Tests/ModelManagerServiceTests.cs|Model manager tests]] cover intent preservation, provider filtering, CPU probe avoidance, and discovery cancellation faults.

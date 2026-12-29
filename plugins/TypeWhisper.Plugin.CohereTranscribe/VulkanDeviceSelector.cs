@@ -40,7 +40,7 @@ internal sealed partial class VulkanDeviceSelector
     private readonly Func<string, int?, CancellationToken, Task<string>> _runDiagnostics;
     private readonly Action<PluginLogLevel, string> _log;
     private readonly Func<string?> _visibleDevicesOverride;
-    private readonly Dictionary<string, int?> _cache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, (int? Index, CrispAsrVulkanDevice? Device)> _cache = new(StringComparer.OrdinalIgnoreCase);
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     /// <summary>
@@ -58,6 +58,9 @@ internal sealed partial class VulkanDeviceSelector
             ?? (() => Environment.GetEnvironmentVariable(VisibleDevicesVariable));
     }
 
+    /// <summary>The device the last selection runs on; null when the device list was not read.</summary>
+    internal CrispAsrVulkanDevice? Selected { get; private set; }
+
     /// <summary>
     /// Returns the <c>--device</c> value for the runtime, or <see langword="null"/> to keep CrispASR's default device.
     /// </summary>
@@ -66,6 +69,7 @@ internal sealed partial class VulkanDeviceSelector
         if (!string.IsNullOrWhiteSpace(_visibleDevicesOverride()))
         {
             // The runtime honors the variable and ignores --device then; keep the user's choice.
+            Selected = null;
             return null;
         }
 
@@ -74,9 +78,12 @@ internal sealed partial class VulkanDeviceSelector
         try
         {
             if (_cache.TryGetValue(key, out var cached))
-                return cached;
+            {
+                Selected = cached.Device;
+                return cached.Index;
+            }
 
-            int? device;
+            (int? Index, CrispAsrVulkanDevice? Device) device;
             try
             {
                 device = await ResolveAsync(executablePath, cancellationToken);
@@ -85,11 +92,12 @@ internal sealed partial class VulkanDeviceSelector
                 || !cancellationToken.IsCancellationRequested)
             {
                 _log(PluginLogLevel.Warning, $"Could not read the Vulkan devices; CrispASR keeps its default device. {exception.Message}");
-                device = null;
+                device = (null, null);
             }
 
             _cache[key] = device;
-            return device;
+            Selected = device.Device;
+            return device.Index;
         }
         finally
         {
@@ -97,13 +105,15 @@ internal sealed partial class VulkanDeviceSelector
         }
     }
 
-    private async Task<int?> ResolveAsync(string executablePath, CancellationToken cancellationToken)
+    private async Task<(int? Index, CrispAsrVulkanDevice? Device)> ResolveAsync(string executablePath, CancellationToken cancellationToken)
     {
         var devices = ParseVulkanDevices(await _runDiagnostics(executablePath, null, cancellationToken));
-        if (ChooseDiscreteDevice(devices) is not { } target)
-            return null;
-
+        if (devices.Count == 0)
+            return (null, null);
         var first = devices.MinBy(device => device.Index)!;
+        if (ChooseDiscreteDevice(devices) is not { } target)
+            return (null, first);
+
         foreach (var candidate in PhysicalIndexCandidates(target.Index))
         {
             var output = await _runDiagnostics(executablePath, candidate, cancellationToken);
@@ -119,13 +129,13 @@ internal sealed partial class VulkanDeviceSelector
             _log(
                 PluginLogLevel.Info,
                 $"Vulkan0 is the integrated {first.Description}; CrispASR uses the discrete {target.Description} (--device {candidate.ToString(CultureInfo.InvariantCulture)}).");
-            return candidate;
+            return (candidate, target);
         }
 
         _log(
             PluginLogLevel.Warning,
             $"Could not find the Vulkan device index of {target.Description}; CrispASR keeps {first.Description}.");
-        return null;
+        return (null, first);
     }
 
     /// <summary>Reads the Vulkan devices from the "registered devices" list of <c>crispasr --diagnostics</c>.</summary>

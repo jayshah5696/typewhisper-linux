@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using TypeWhisper.PluginSDK.Models;
 
 namespace TypeWhisper.Linux.Services.Plugins.TranscriptionWorkers;
@@ -36,9 +37,7 @@ internal sealed partial class IsolatedTranscriptionEngine
                 || configured?.Device.Backend != hardware?.Device.Backend
                 || configured?.Device.StableId != hardware?.Device.StableId)
                 throw new InvalidOperationException("Reload or unload this model before testing different hardware.");
-            var current = await RunAsync(request, audio, ct).ConfigureAwait(false);
-            return new(TranscriptionWorkerProtocol.FromResult(current.Result
-                ?? throw new InvalidDataException("The model test returned no transcription.")), AccelerationStatus);
+            return await RunTimedTestAsync(request, audio, ct).ConfigureAwait(false);
         }
         await using var test = new IsolatedTranscriptionEngine(_inner, _start, _log,
             time: _time, settings: _settings, executionPreference: preference)
@@ -47,14 +46,35 @@ internal sealed partial class IsolatedTranscriptionEngine
         };
         // RunAsync names the test model directly. Calling LoadModelAsync or SelectModel here
         // would mirror its selection into the host and could persist provider settings.
-        var response = await test.RunAsync(request, audio, ct).ConfigureAwait(false);
+        return await test.RunTimedTestAsync(request, audio, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    ///     Runs the clip twice and times the second run. The first one can load the model and build GPU shaders,
+    ///     which a dictation with a loaded model does not wait for.
+    /// </summary>
+    private async Task<RawModelTestResult> RunTimedTestAsync(
+        TranscriptionWorkerMessage request,
+        byte[] audio,
+        CancellationToken ct)
+    {
+        await RunAsync(request, audio, ct).ConfigureAwait(false);
+        var started = Stopwatch.GetTimestamp();
+        var response = await RunAsync(request, audio, ct).ConfigureAwait(false);
         return new RawModelTestResult(
             TranscriptionWorkerProtocol.FromResult(response.Result
                 ?? throw new InvalidDataException("The model test returned no transcription.")),
-            test.AccelerationStatus);
+            AccelerationStatus,
+            Stopwatch.GetElapsedTime(started));
     }
 }
 
+/// <param name="Elapsed">Time for the clip with the model already loaded.</param>
 public sealed record RawModelTestResult(
     PluginTranscriptionResult Transcription,
-    TranscriptionAccelerationStatus Acceleration);
+    TranscriptionAccelerationStatus Acceleration,
+    TimeSpan Elapsed)
+{
+    /// <summary>Length of the bundled public clip. Most of it is silence, so it is not a length of speech.</summary>
+    public static TimeSpan AudioDuration { get; } = TimeSpan.FromSeconds(7.5);
+}

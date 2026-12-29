@@ -59,6 +59,12 @@ public sealed record PluginModelInfo(string Id, string DisplayName)
     /// <summary>Per-model automatic language detection; null means unknown.</summary>
     public bool? SupportsLanguageDetection { get; init; }
 
+    /// <summary>
+    ///     Backends this model can run on, which can be fewer than the engine's; null means undeclared. This is a
+    ///     capability, not proof that a graphics card is in use.
+    /// </summary>
+    public IReadOnlyList<TranscriptionAccelerationBackend>? SupportedAccelerationBackends { get; init; }
+
     /// <summary>Original publisher license identifier or description, when reviewed.</summary>
     public string? License { get; init; }
 

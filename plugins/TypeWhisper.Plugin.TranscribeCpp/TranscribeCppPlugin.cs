@@ -47,8 +47,7 @@ public sealed partial class TranscribeCppPlugin : ITranscriptionEnginePlugin, IT
     public LanguageSelectionSupport ExplicitSelectionSupport => LanguageSelectionSupport.Supported;
     public ITranscriptionHardwareSelection HardwareSelection => this;
     public ITranscriptionModelLinking ModelLinking => this;
-    public IReadOnlyList<TranscriptionAccelerationBackend> SupportedAccelerationBackends { get; } =
-        [TranscriptionAccelerationBackend.Cpu, TranscriptionAccelerationBackend.Vulkan, TranscriptionAccelerationBackend.NvidiaCuda];
+    public IReadOnlyList<TranscriptionAccelerationBackend> SupportedAccelerationBackends => TranscribeModelCatalog.AccelerationBackends;
     public TranscriptionAccelerationPreference AccelerationPreference { get; private set; } = TranscriptionAccelerationPreference.Cpu;
     public TranscriptionAccelerationStatus AccelerationStatus { get; private set; } = UnloadedStatus();
     public IReadOnlyList<PluginModelInfo> TranscriptionModels => _catalog.Models.Select(value => value.ToModelInfo()).ToArray();

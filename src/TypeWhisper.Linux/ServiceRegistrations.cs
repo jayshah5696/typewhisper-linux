@@ -302,6 +302,7 @@ internal static class ServiceRegistrations
         services.AddSingleton<PromptsSectionViewModel>();
         services.AddSingleton<HomeSuggestionViewModel>();
         services.AddSingleton<DashboardSectionViewModel>();
+        services.AddSingleton(_ => new LocalModelTestStore(Path.Join(TypeWhisperEnvironment.DataPath, "model-tests.json")));
         services.AddSingleton<DictationSectionViewModel>();
         services.AddSingleton<AboutSectionViewModel>();
         services.AddTransient<WelcomeWizardViewModel>();

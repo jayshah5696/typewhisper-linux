@@ -23,6 +23,12 @@
         <Style Selector="TextBlock.model-status-text.ready">
             <Setter Property="Foreground" Value="{DynamicResource TwSuccessTextBrush}" />
         </Style>
+        <Style Selector="Border.model-status-badge.warning">
+            <Setter Property="Background" Value="{DynamicResource TwWarningSubtleBrush}" />
+        </Style>
+        <Style Selector="TextBlock.model-status-text.warning">
+            <Setter Property="Foreground" Value="{DynamicResource TwWarningTextBrush}" />
+        </Style>
         <Style Selector="Border.model-card">
             <Setter Property="Background" Value="{DynamicResource TwSurfaceBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource TwBorderSubtleBrush}" />
@@ -97,7 +103,7 @@
                     </Border>
                     <Border Classes="row model-status"
                             Classes.ready="{Binding ModelReady}">
-                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                        <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="10">
                             <TextBlock Text="{loc:Str Dictation.ModelStatus}"
                                        Classes="row-label" />
                             <!-- Live progress bar while downloading; static status badge otherwise. -->
@@ -124,12 +130,22 @@
                                     Padding="12,6"
                                     IsVisible="{Binding !IsModelDownloading}"
                                     Classes="model-status-badge"
-                                    Classes.ready="{Binding ModelReady}">
+                                    Classes.ready="{Binding ModelReady}"
+                                    Classes.warning="{Binding HasModelCpuWarning}">
                                 <TextBlock Text="{Binding ModelStatusText}"
                                            Classes="row-value model-status-text"
                                            Classes.ready="{Binding ModelReady}"
+                                           Classes.warning="{Binding HasModelCpuWarning}"
                                            TextWrapping="Wrap" />
                             </Border>
+                            <TextBlock Grid.Row="1"
+                                       Grid.ColumnSpan="3"
+                                       Text="{Binding ModelCpuWarning}"
+                                       FontSize="{DynamicResource TwFontCaption}"
+                                       Foreground="{DynamicResource TwWarningTextBrush}"
+                                       TextWrapping="Wrap"
+                                       Margin="0,8,0,0"
+                                       IsVisible="{Binding HasModelCpuWarning}" />
                         </Grid>
                     </Border>
                 </StackPanel>
@@ -401,6 +417,9 @@
                                             </Grid>
                                             <TextBlock Text="{Binding CapabilityText}" FontSize="{DynamicResource TwFontCaption}" TextWrapping="Wrap"
                                                        IsVisible="{Binding CapabilityText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                            <TextBlock Text="{Binding MeasuredSpeedText}" FontSize="{DynamicResource TwFontCaption}" TextWrapping="Wrap"
+                                                       FontWeight="SemiBold"
+                                                       IsVisible="{Binding HasMeasuredSpeed}" />
                                             <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="12" RowSpacing="6"
                                                   IsVisible="{Binding HasComparison}"
                                                   ToolTip.Tip="{loc:Str Dictation.ModelReferenceHelp}">
@@ -479,6 +498,7 @@
                                                         CommandParameter="{Binding}"
                                                         IsVisible="{Binding ShowUse}"
                                                         IsEnabled="{Binding CanTest}"
+                                                        ToolTip.ShowOnDisabled="True"
                                                         ToolTip.Tip="{loc:Str Dictation.ModelTestHelp}" />
                                                 <Button Content="{loc:Str Common.Cancel}"
                                                         Command="{Binding $parent[ItemsControl].((vm:DictationSectionViewModel)DataContext).CancelLocalModelTestCommand}"

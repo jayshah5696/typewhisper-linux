@@ -598,6 +598,26 @@ public sealed class CohereTranscribePluginTests : IDisposable
         Assert.Equal(CrispAsrBackend.Vulkan, Assert.Single(server.Launches).Backend);
         Assert.Equal(TranscriptionAccelerationBackend.Cpu, plugin.AccelerationStatus.ActiveBackend);
         Assert.Equal("Vulkan was requested, but CrispASR found no usable device for it.", plugin.AccelerationStatus.Detail);
+        Assert.Equal(plugin.AccelerationStatus.Detail, plugin.AccelerationStatus.FallbackReason);
+    }
+
+    [Fact]
+    public async Task SaysTheModelIsLoadedOnlyWhileCrispAsrHoldsIt()
+    {
+        var server = new FakeServer();
+        using var plugin = await ActivatedPluginAsync(server);
+        await InstallRuntimeAsync(CrispAsrRuntimeCatalog.For(CrispAsrBackend.Cpu));
+        await InstallRuntimeAsync(CrispAsrRuntimeCatalog.Vulkan);
+        InstallModel(CohereModelCatalog.Transcribe2NanoQ8ModelId);
+        plugin.SetAccelerationPreference(TranscriptionAccelerationPreference.Vulkan);
+        Assert.False(plugin.AccelerationStatus.IsModelLoaded);
+
+        await plugin.LoadModelAsync(CohereModelCatalog.Transcribe2NanoQ8ModelId, CancellationToken.None);
+        Assert.True(plugin.AccelerationStatus.IsModelLoaded);
+        Assert.Null(plugin.AccelerationStatus.FallbackReason);
+
+        await plugin.UnloadModelAsync();
+        Assert.False(plugin.AccelerationStatus.IsModelLoaded);
     }
 
     [Fact]
@@ -648,9 +668,13 @@ public sealed class CohereTranscribePluginTests : IDisposable
         Assert.Equal(("hello world", "hello world"), (first.Text, second.Text));
         // The second one goes straight to the CPU.
         Assert.Equal(["vulkan", "cpu"], crisp.Backends);
+        const string lost = "Vulkan failed during a transcription, so the CPU is used until the model loads again: CrispASR ran out of memory.";
         Assert.Equal(
-            new TranscriptionAccelerationStatus(TranscriptionAccelerationBackend.Cpu, "Using CPU",
-                "Vulkan failed during a transcription, so the CPU is used until the model loads again: CrispASR ran out of memory."),
+            new TranscriptionAccelerationStatus(TranscriptionAccelerationBackend.Cpu, "Using CPU", lost)
+            {
+                IsModelLoaded = true,
+                FallbackReason = lost,
+            },
             plugin.AccelerationStatus);
     }
 

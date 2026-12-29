@@ -148,12 +148,22 @@ internal sealed partial class IsolatedTranscriptionEngine
             ? new TranscriptionAccelerationStatus(
                 TranscriptionAccelerationBackend.Cpu,
                 "Using CPU",
-                "The engine stopped unexpectedly on the graphics card, so TypeWhisper switched it to the CPU. "
-                + "Change the acceleration setting to try the graphics card again."
+                CrashFallbackReason
             )
+            {
+                IsModelLoaded = WorkerHoldsModel,
+                FallbackReason = CrashFallbackReason,
+            }
             : _state?.Status is { } status && _stateAcceleration == EffectivePreference()
-                ? status with { RequiresRestart = false }
+                ? status with { RequiresRestart = false, IsModelLoaded = status.IsModelLoaded ?? WorkerHoldsModel }
                 : _inner.AccelerationStatus;
+
+    private const string CrashFallbackReason =
+        "The engine stopped unexpectedly on the graphics card, so TypeWhisper switched it to the CPU. "
+        + "Change the acceleration setting to try the graphics card again.";
+
+    // Older engines do not report this, but the worker knows which model it loaded.
+    private bool WorkerHoldsModel => _worker is { IsAlive: true } && _state?.LoadedModelId is not null;
 
     public void SelectModel(string modelId)
     {

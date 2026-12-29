@@ -490,8 +490,17 @@ public sealed partial class SherpaOnnxPlugin
                 LanguageCount = m.LanguageCount,
                 // The host then refuses a translate task before loading the model.
                 SupportsTranslation = m.Family == SherpaModelFamily.Qwen3Asr ? false : null,
+                SupportedAccelerationBackends = BackendsFor(m),
             })
             .ToList();
+
+    // The same rules the load path applies: Vulkan needs a GGUF, WebGPU runs only the Parakeet transducers.
+    private static List<TranscriptionAccelerationBackend> BackendsFor(ModelDefinition model) =>
+        model.Family == SherpaModelFamily.Qwen3Asr
+            ? [TranscriptionAccelerationBackend.Cpu]
+            : s_supportedAccelerationBackends.Where(backend =>
+                (backend != TranscriptionAccelerationBackend.Vulkan || model.GpuFile is not null)
+                && (backend != TranscriptionAccelerationBackend.WebGpu || !model.SupportsTranslation)).ToList();
 
     private static List<TranscriptionAccelerationBackend> CreateSupportedAccelerationBackends()
     {
@@ -2525,6 +2534,9 @@ public sealed partial class SherpaOnnxPlugin
                 // Vulkan loads no ONNX Runtime, so a CPU-only pin still blocks a later CUDA choice.
                 CreateLoadedAccelerationStatus("cpu", preference).RequiresRestart
             )
+            {
+                ActiveDevice = _gpuSession.Device,
+            }
         : model?.Family == SherpaModelFamily.Qwen3Asr
             ? new TranscriptionAccelerationStatus(
                 TranscriptionAccelerationBackend.Cpu,

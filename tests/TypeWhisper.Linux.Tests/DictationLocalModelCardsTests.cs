@@ -576,6 +576,154 @@ public sealed class DictationLocalModelCardsTests
     }
 
     [Fact]
+    public async Task ModelStatus_NamesTheConfirmedBackendAndWarnsWhenItIsNotTheChosenOne()
+    {
+        var local = new DownloadableEngine();
+        local.Downloaded.Add("small");
+        var id = ModelManagerService.GetPluginModelId(local.PluginId, "small");
+        using var context = new CardsTestContext(new AppSettings { SelectedModelId = id, LocalModelAcceleration = "vulkan" }, local);
+        var ready = Loc.Instance["Dictation.StatusReady"];
+        await context.Models.EnsureModelLoadedAsync(id);
+
+        // A capability or a preference is not proof, so an unconfirmed device is not named.
+        local.AccelerationStatus = new(TranscriptionAccelerationBackend.Vulkan, "Vulkan");
+        context.Refresh();
+        Assert.Equal(ready, context.Sut.ModelStatusText);
+
+        local.AccelerationStatus = new(TranscriptionAccelerationBackend.Vulkan, "Vulkan")
+        {
+            IsModelLoaded = true,
+            ActiveDevice = new(TranscriptionAccelerationBackend.Vulkan, "pci:gpu", "Radeon 780M (RADV PHOENIX)", TranscriptionDeviceKind.IntegratedGpu),
+        };
+        context.Refresh();
+        Assert.Equal($"{ready} · Vulkan · Radeon 780M", context.Sut.ModelStatusText);
+        Assert.False(context.Sut.HasModelCpuWarning);
+
+        local.AccelerationStatus = new(TranscriptionAccelerationBackend.Cpu, "CPU", "the driver failed") { IsModelLoaded = true };
+        context.Refresh();
+        Assert.Equal($"{ready} · CPU", context.Sut.ModelStatusText);
+        Assert.True(context.Sut.HasModelCpuWarning);
+        Assert.Contains("the driver failed", context.Sut.ModelCpuWarning, StringComparison.Ordinal);
+        Assert.Contains("Vulkan", context.Sut.ModelCpuWarning, StringComparison.Ordinal);
+
+        await context.Models.UnloadModelAsync();
+        context.Refresh();
+        Assert.False(context.Sut.HasModelCpuWarning);
+    }
+
+    [Fact]
+    public async Task ModelStatus_DoesNotWarnWhenTheUserChoseTheCpu()
+    {
+        var local = new DownloadableEngine();
+        local.Downloaded.Add("small");
+        var id = ModelManagerService.GetPluginModelId(local.PluginId, "small");
+        using var context = new CardsTestContext(new AppSettings { SelectedModelId = id, LocalModelAcceleration = "cpu" }, local);
+        await context.Models.EnsureModelLoadedAsync(id);
+        local.AccelerationStatus = new(TranscriptionAccelerationBackend.Cpu, "CPU") { IsModelLoaded = true };
+        context.Refresh();
+        Assert.Equal($"{Loc.Instance["Dictation.StatusReady"]} · CPU", context.Sut.ModelStatusText);
+        Assert.False(context.Sut.HasModelCpuWarning);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void Card_SaysItCanUseTheGpuOnlyForModelsThatDeclareItOnAPcThatHasOne(bool pcHasVulkan, bool expected)
+    {
+        IReadOnlyList<TranscriptionAccelerationBackend> cpuOnly = [TranscriptionAccelerationBackend.Cpu];
+        IReadOnlyList<TranscriptionAccelerationBackend> vulkan = [TranscriptionAccelerationBackend.Cpu, TranscriptionAccelerationBackend.Vulkan];
+        // The engine itself lists Vulkan; that alone must not label a model.
+        var local = new DownloadableEngine
+        {
+            TranscriptionModels =
+            [
+                new("gpu", "GPU") { SupportedAccelerationBackends = vulkan },
+                new("cpu", "CPU") { SupportedAccelerationBackends = cpuOnly },
+                new("unknown", "Unknown"),
+            ],
+        };
+        using var context = new CardsTestContext(AppSettings.Default, pcHasVulkan, null, local);
+        var label = Loc.Instance["Dictation.ModelCanUseGpu"];
+        Assert.Equal(expected, context.Card("gpu").CapabilityText.Contains(label, StringComparison.Ordinal));
+        Assert.DoesNotContain(label, context.Card("cpu").CapabilityText, StringComparison.Ordinal);
+        Assert.DoesNotContain(label, context.Card("unknown").CapabilityText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task RawTest_KeepsItsMeasuredSpeedOnTheCardAfterARestart()
+    {
+        var directory = TestPaths.CreateTempDirectory("model-tests");
+        try
+        {
+            var path = Path.Join(directory, "model-tests.json");
+            var published = new PluginModelBenchmark("30-second dictation reference", "en", "Seconds", 9, "https://example.test", "CPU");
+            var local = new DownloadableEngine { TranscriptionModels = [new("small", "Small") { ReferenceBenchmarks = [published] }] };
+            local.Downloaded.Add("small");
+            await using var isolated = new IsolatedTranscriptionEngine(local,
+                (_, _, _) => Task.FromResult<ITranscriptionWorkerConnection>(new TestWorker()), (_, _) => { });
+            using (var context = new CardsTestContext(AppSettings.Default, false, new LocalModelTestStore(path), isolated))
+            {
+                var card = context.Card("small");
+                Assert.False(card.HasMeasuredSpeed);
+                Assert.True(card.HasSpeed);
+                context.Settings.Invocations.Clear();
+                await context.Sut.TestLocalModelCommand.ExecuteAsync(card);
+                Assert.True(card.HasMeasuredSpeed);
+                Assert.False(card.HasSpeed);
+                Assert.Contains("CPU", card.MeasuredSpeedText, StringComparison.Ordinal);
+                context.Settings.Verify(s => s.Update(It.IsAny<Func<AppSettings, AppSettings>>()), Times.Never);
+            }
+
+            using var restarted = new CardsTestContext(AppSettings.Default, false, new LocalModelTestStore(path), isolated);
+            Assert.True(restarted.Card("small").HasMeasuredSpeed);
+        }
+        finally { TestPaths.DeleteDirectory(directory); }
+    }
+
+    [Fact]
+    public async Task RawTest_OfAnEngineWithoutAWorkerNeedsItsModelInUse()
+    {
+        var local = new DownloadableEngine();
+        local.Downloaded.Add("small");
+        local.Downloaded.Add("large");
+        var id = ModelManagerService.GetPluginModelId(local.PluginId, "small");
+        using var context = new CardsTestContext(new AppSettings { SelectedModelId = id }, local);
+        Assert.False(context.Card("small").CanTest);
+
+        await context.Models.EnsureModelLoadedAsync(id);
+        local.AccelerationStatus = new(TranscriptionAccelerationBackend.Vulkan, "Vulkan") { IsModelLoaded = true };
+        context.Refresh();
+        // Testing the other model would replace the one in use.
+        Assert.False(context.Card("large").CanTest);
+        var card = context.Card("small");
+        Assert.True(card.CanTest);
+        context.Settings.Invocations.Clear();
+        await context.Sut.TestLocalModelCommand.ExecuteAsync(card);
+
+        Assert.Null(card.TestError);
+        Assert.True(card.HasMeasuredSpeed);
+        Assert.Equal(("small", 1), (local.SelectedModelId, local.LoadCount));
+        context.Settings.Verify(s => s.Update(It.IsAny<Func<AppSettings, AppSettings>>()), Times.Never);
+    }
+
+    [Fact]
+    public void TestStore_IgnoresADamagedFileAndCanSaveAgain()
+    {
+        var directory = TestPaths.CreateTempDirectory("model-tests");
+        try
+        {
+            var path = Path.Join(directory, "model-tests.json");
+            File.WriteAllText(path, "{ not json");
+            var store = new LocalModelTestStore(path);
+            Assert.Null(store.Get("small"));
+            var measured = new LocalModelTestMeasurement(7.5, 0.2, TranscriptionAccelerationBackend.Vulkan, "Radeon");
+            store.Save("small", measured);
+            Assert.Equal(measured, new LocalModelTestStore(path).Get("small"));
+        }
+        finally { TestPaths.DeleteDirectory(directory); }
+    }
+
+    [Fact]
     public async Task RawVulkanTestDoesNotRequireOptionalCudaFiles()
     {
         var local = new DownloadableEngine { ProvisionsCudaRuntimeOnDemand = true, HardwareSelection = new HardwareProbe() };
@@ -867,11 +1015,15 @@ public sealed class DictationLocalModelCardsTests
             : this(AppSettings.Default with { SelectedModelId = savedModelId }, engines) { }
 
         public CardsTestContext(AppSettings settings, params ITranscriptionEngineRole[] engines)
+            : this(settings, null, null, engines) { }
+
+        public CardsTestContext(AppSettings settings, bool? hasVulkanGpu, LocalModelTestStore? tests, params ITranscriptionEngineRole[] engines)
         {
             Settings = TestPluginManagerFactory.CreateSettings(settings);
             _pluginManager = TestPluginManagerFactory.Create();
             PluginManagerTestAccess.SetTranscriptionEngines(_pluginManager, engines);
             var commands = new SystemCommandAvailabilityService(new FakeProcessRunner());
+            if (hasVulkanGpu is { } vulkan) commands.SetVulkanGpuForTest(vulkan);
             Models = new ModelManagerService(_pluginManager, Settings.Object, commands)
             {
                 CudaRuntimePreflight = () => (false, "CUDA not available in test"),
@@ -893,7 +1045,15 @@ public sealed class DictationLocalModelCardsTests
                 new CudaLibraryPathSetupService(),
                 a11yBus.Object,
                 devices.GetDevices,
-                dispatchNotification: _pending.Enqueue);
+                dispatchNotification: _pending.Enqueue,
+                modelTests: tests);
+        }
+
+        /// <summary>Delivers the change notice the app sends when a model's status moves.</summary>
+        public void Refresh()
+        {
+            NotifyPluginStateChanged();
+            while (_pending.TryDequeue(out var job)) job();
         }
 
         public DictationSectionViewModel Sut { get; }
@@ -1058,7 +1218,7 @@ public sealed class DictationLocalModelCardsTests
 
         public Task<PluginTranscriptionResult> TranscribeAsync(
             byte[] wavAudio, string? language, bool translate, string? prompt, CancellationToken ct) =>
-            throw new NotSupportedException();
+            Task.FromResult(new PluginTranscriptionResult("raw", language, 7.5));
     }
 
     private sealed class CloudEngine : ITranscriptionEngineRole

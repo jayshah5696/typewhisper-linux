@@ -40,6 +40,9 @@ internal interface ICrispAsrServer : IDisposable
     /// <summary>The device CrispASR reported it runs on, which is the CPU when it found no requested GPU.</summary>
     CrispAsrBackend? ActiveBackend { get; }
 
+    /// <summary>The Vulkan device CrispASR was started on; null when it is unknown.</summary>
+    TranscriptionDevice? VulkanDevice => null;
+
     string? ModelId { get; }
 
     Task StartAsync(CrispAsrLaunch launch, CancellationToken ct);
@@ -111,6 +114,11 @@ internal sealed partial class CrispAsrServer : ICrispAsrServer
         ModelId is null ? null
         : Volatile.Read(ref _reportedBackend) is >= 0 and var reported ? (CrispAsrBackend)reported
         : _requestedBackend;
+
+    public TranscriptionDevice? VulkanDevice => _vulkanDevices.Selected is { } device
+        ? new TranscriptionDevice(TranscriptionAccelerationBackend.Vulkan, device.PciId ?? device.Description,
+            device.Description, device.IsDiscrete ? TranscriptionDeviceKind.DiscreteGpu : TranscriptionDeviceKind.IntegratedGpu)
+        : null;
 
     public string? ModelId { get; private set; }
 

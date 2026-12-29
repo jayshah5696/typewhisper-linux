@@ -1,5 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using System.Globalization;
 using TypeWhisper.Core.Models;
+using TypeWhisper.Linux.Services;
 using TypeWhisper.Linux.Services.Localization;
 using TypeWhisper.Linux.Services.Plugins.TranscriptionWorkers;
 using TypeWhisper.PluginSDK.Models;
@@ -139,11 +141,49 @@ public sealed partial class LocalModelCard(
     /// <summary>Only what the model is known to do; a missing or unknown ability says nothing.</summary>
     public string CapabilityText => string.Join(" · ", new[]
     {
+        CanUseGpu ? Loc.Instance["Dictation.ModelCanUseGpu"] : null,
         LanguageCount > 1 ? Loc.Instance.GetString("Dictation.ModelLanguageCount", LanguageCount) : null,
         Metadata.SupportsStreaming == true ? Loc.Instance["Dictation.ModelStreaming"] : null,
         Metadata.SupportsLanguageDetection == true ? Loc.Instance["Dictation.ModelLanguageDetection"] : null,
         Metadata.SupportsTranslation == true ? Loc.Instance["Dictation.ModelTranslation"] : null,
     }.OfType<string>());
+
+    /// <summary>The model supports this computer's graphics card. It does not say the card is in use.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CapabilityText))]
+    private bool _canUseGpu;
+
+    /// <summary>The last test on this computer. It replaces the published speed, which other hardware produced.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasMeasuredSpeed), nameof(MeasuredSpeedText), nameof(HasSpeed), nameof(HasComparison))]
+    private LocalModelTestMeasurement? _measuredSpeed;
+
+    public bool HasMeasuredSpeed => MeasuredSpeed is not null;
+    public string MeasuredSpeedText => MeasuredSpeed is { } measured
+        ? Loc.Instance.GetString("Dictation.ModelMeasuredSpeed",
+            measured.AudioSeconds.ToString("0.#", CultureInfo.CurrentCulture),
+            measured.Seconds.ToString(measured.Seconds < 1 ? "0.00" : "0.0", CultureInfo.CurrentCulture),
+            DescribeExecution(measured.Backend, measured.Device))
+        : "";
+
+    /// <summary>"Vulkan · AMD Radeon 780M Graphics": the driver note some names end with is left out.</summary>
+    internal static string DescribeExecution(TranscriptionAccelerationBackend backend, string? device)
+    {
+        var name = BackendName(backend);
+        if (backend == TranscriptionAccelerationBackend.Cpu || string.IsNullOrWhiteSpace(device)) return name;
+        var note = device.IndexOf(" (", StringComparison.Ordinal);
+        return $"{name} · {(note > 0 ? device[..note] : device)}";
+    }
+
+    internal static string BackendName(TranscriptionAccelerationBackend backend) => backend switch
+    {
+        TranscriptionAccelerationBackend.Cpu => "CPU",
+        TranscriptionAccelerationBackend.NvidiaCuda => "NVIDIA CUDA",
+        TranscriptionAccelerationBackend.Vulkan => "Vulkan",
+        TranscriptionAccelerationBackend.AmdMigraphx => "AMD MIGraphX",
+        TranscriptionAccelerationBackend.WebGpu => "WebGPU",
+        _ => throw new ArgumentOutOfRangeException(nameof(backend)),
+    };
 
     private int LanguageCount => Metadata.Languages?.Count ?? Metadata.LanguageCount;
 
@@ -174,7 +214,7 @@ public sealed partial class LocalModelCard(
         : "";
     public string AccuracyValueText => $"{Accuracy:0}%";
 
-    public bool HasSpeed => SpeedSeconds is not null;
+    public bool HasSpeed => SpeedSeconds is not null && !HasMeasuredSpeed;
     public double Speed => Math.Clamp(100 * (1 - (SpeedSeconds ?? SlowestSpeedSeconds) / SlowestSpeedSeconds), 2, 100);
     public string SpeedValueText => Loc.Instance.GetString("Dictation.ModelSpeedValue", $"{SpeedSeconds:0.0}");
     public bool HasComparison => HasAccuracy || HasSpeed;
@@ -195,7 +235,7 @@ public sealed partial class LocalModelCard(
     public string? LicenseUrl => Metadata.LicenseUrl;
     public bool HasReferenceBenchmarks => Metadata.ReferenceBenchmarks is { Count: > 0 };
     public string ReferenceBenchmarkText => string.Join("\n\n", (Metadata.ReferenceBenchmarks ?? []).Select(result =>
-        $"{result.Dataset} · {result.Language} · {result.Metric}: {result.Value.ToString("G", System.Globalization.CultureInfo.CurrentCulture)}\n{result.Conditions}\n{result.SourceUrl}"));
+        $"{result.Dataset} · {result.Language} · {result.Metric}: {result.Value.ToString("G", CultureInfo.CurrentCulture)}\n{result.Conditions}\n{result.SourceUrl}"));
 
     internal void RefreshLocalizedMetadata()
     {
@@ -206,6 +246,7 @@ public sealed partial class LocalModelCard(
         OnPropertyChanged(nameof(AccuracyText));
         OnPropertyChanged(nameof(AccuracyValueText));
         OnPropertyChanged(nameof(SpeedValueText));
+        OnPropertyChanged(nameof(MeasuredSpeedText));
         OnPropertyChanged(nameof(LicenseText));
         OnPropertyChanged(nameof(ReferenceBenchmarkText));
         RefreshTestStatus();

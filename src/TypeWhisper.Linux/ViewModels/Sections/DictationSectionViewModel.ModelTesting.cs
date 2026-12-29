@@ -1,4 +1,6 @@
 using CommunityToolkit.Mvvm.Input;
+using TypeWhisper.Linux.Services;
+using TypeWhisper.Linux.Services.Plugins.TranscriptionWorkers;
 
 namespace TypeWhisper.Linux.ViewModels.Sections;
 
@@ -40,6 +42,13 @@ public partial class DictationSectionViewModel
             running.Token.ThrowIfCancellationRequested();
             card.TestResult = result;
             card.TestTranscript = result.Transcription.Text;
+            if (result.Acceleration.IsModelLoaded == true)
+            {
+                var measured = new LocalModelTestMeasurement(RawModelTestResult.AudioDuration.TotalSeconds,
+                    result.Elapsed.TotalSeconds, result.Acceleration.ActiveBackend, result.Acceleration.ActiveDevice?.DisplayName);
+                card.MeasuredSpeed = measured;
+                _modelTests?.Save(card.ModelId, measured);
+            }
         }
         catch (OperationCanceledException) when (caller.IsCancellationRequested)
         {

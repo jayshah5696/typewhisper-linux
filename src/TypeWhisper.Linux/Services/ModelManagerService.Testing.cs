@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using TypeWhisper.PluginSDK;
 using TypeWhisper.PluginSDK.Models;
 using TypeWhisper.Linux.Services.Plugins.TranscriptionWorkers;
@@ -6,16 +7,22 @@ namespace TypeWhisper.Linux.Services;
 
 public sealed partial class ModelManagerService
 {
-    /// <summary>Only isolated local providers can guarantee no host-side selection writes.</summary>
-    public bool SupportsRawModelTest(string modelId) => GetTranscriptionPlugin(modelId) is IsolatedTranscriptionEngine
+    /// <summary>
+    ///     An engine with a worker can test any downloaded model without touching the selection. Another engine can
+    ///     only test the model it already holds, because loading a different one would replace it.
+    /// </summary>
+    public bool SupportsRawModelTest(string modelId) => GetTranscriptionPlugin(modelId) is { } engine
+        && (engine is IsolatedTranscriptionEngine || HoldsActiveModel(engine, modelId))
         && GetTranscriptionModelInfo(modelId) is { UnavailableReason: null } info
         && (info.Languages is null || info.Languages.Count == 0
             || info.Languages.Contains("en", StringComparer.OrdinalIgnoreCase));
 
+    private bool HoldsActiveModel(ITranscriptionEngineRole engine, string modelId) =>
+        engine.SupportsModelDownload && ActiveModelId == modelId && engine.AccelerationStatus.IsModelLoaded == true;
+
     public async Task<RawModelTestResult> TestModelAsync(string modelId, CancellationToken ct)
     {
-        if (!SupportsRawModelTest(modelId)
-            || GetTranscriptionPlugin(modelId) is not IsolatedTranscriptionEngine engine)
+        if (!SupportsRawModelTest(modelId) || GetTranscriptionPlugin(modelId) is not { } plugin)
             throw new NotSupportedException("This model cannot run the isolated English audio test.");
         if (!await _modelLock.WaitAsync(TimeSpan.Zero, ct))
             throw new InvalidOperationException("Transcription or another model operation is active. Try again when it finishes.");
@@ -28,6 +35,13 @@ public sealed partial class ModelManagerService
             slot = claimed;
             CancelAutoUnload();
             var (selectionId, target) = ParsePluginModelId(modelId);
+            if (plugin is not IsolatedTranscriptionEngine engine)
+            {
+                // The model can have been unloaded while this waited for the lock.
+                if (!HoldsActiveModel(plugin, modelId))
+                    throw new InvalidOperationException("This model must be in use before testing it.");
+                return await TestLoadedModelAsync(plugin, await ReadTestAudioAsync(ct), ct);
+            }
             if (engine.SupportsModelDownload && !engine.IsModelDownloaded(target))
                 throw new FileNotFoundException("Download or link this model before testing it.");
             var settings = _settings.Current;
@@ -46,11 +60,7 @@ public sealed partial class ModelManagerService
             if (resolved == TranscriptionAccelerationPreference.NvidiaCuda && engine.ProvisionsCudaRuntimeOnDemand
                 && !engine.IsCudaRuntimeProvisioned)
                 throw new InvalidOperationException("Prepare the CUDA runtime explicitly before testing, or choose CPU or Vulkan.");
-            await using var fixture = typeof(ModelManagerService).Assembly.GetManifestResourceStream("TypeWhisper.ModelTest.wav")
-                ?? throw new FileNotFoundException("The public model test fixture is missing.");
-            using var audio = new MemoryStream();
-            await fixture.CopyToAsync(audio, ct);
-            return await engine.TestModelAsync(target, audio.ToArray(), "en", resolved, hardware, ct);
+            return await engine.TestModelAsync(target, await ReadTestAudioAsync(ct), "en", resolved, hardware, ct);
         }
         finally
         {
@@ -58,6 +68,25 @@ public sealed partial class ModelManagerService
             try { ScheduleAutoUnload(); }
             finally { _modelLock.Release(); }
         }
+    }
+
+    private static async Task<byte[]> ReadTestAudioAsync(CancellationToken ct)
+    {
+        await using var fixture = typeof(ModelManagerService).Assembly.GetManifestResourceStream("TypeWhisper.ModelTest.wav")
+            ?? throw new FileNotFoundException("The public model test fixture is missing.");
+        using var audio = new MemoryStream();
+        await fixture.CopyToAsync(audio, ct);
+        return audio.ToArray();
+    }
+
+    /// <summary>Times the second run, as the worker test does: the first one can still build GPU shaders.</summary>
+    private static async Task<RawModelTestResult> TestLoadedModelAsync(
+        ITranscriptionEngineRole engine, byte[] audio, CancellationToken ct)
+    {
+        await engine.TranscribeAsync(audio, "en", false, null, ct);
+        var started = Stopwatch.GetTimestamp();
+        var result = await engine.TranscribeAsync(audio, "en", false, null, ct);
+        return new RawModelTestResult(result, engine.AccelerationStatus, Stopwatch.GetElapsedTime(started));
     }
 
     private static async Task<TranscriptionHardwareRequest> ResolveHardwareRequestAsync(

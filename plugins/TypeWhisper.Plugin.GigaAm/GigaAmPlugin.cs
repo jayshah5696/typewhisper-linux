@@ -92,8 +92,12 @@ public sealed class GigaAmPlugin
             IsRecommended = true,
             LanguageCount = 1,
             SupportsTranslation = false,
+            SupportedAccelerationBackends = s_cpuOnly,
         },
     ];
+
+    // One shared list, so an unchanged model stays equal to itself.
+    private static readonly IReadOnlyList<TranscriptionAccelerationBackend> s_cpuOnly = [TranscriptionAccelerationBackend.Cpu];
 
     public void SetLocalization(IPluginLocalization localization) =>
         _injectedLocalization = localization;

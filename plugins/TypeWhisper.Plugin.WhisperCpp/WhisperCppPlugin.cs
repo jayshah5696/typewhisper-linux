@@ -322,9 +322,11 @@ public sealed partial class WhisperCppPlugin
     public bool SupportsStructuredDictionaryTerms => true;
     public DictionaryTermsBudget DictionaryTermsBudget { get; } = new(MaxTotalChars: WhisperPrompt.MaxBytes);
 
-    public IReadOnlyList<TranscriptionAccelerationBackend> SupportedAccelerationBackends { get; } =
+    private static readonly IReadOnlyList<TranscriptionAccelerationBackend> s_accelerationBackends =
         [TranscriptionAccelerationBackend.Cpu, TranscriptionAccelerationBackend.NvidiaCuda,
             TranscriptionAccelerationBackend.Vulkan];
+
+    public IReadOnlyList<TranscriptionAccelerationBackend> SupportedAccelerationBackends => s_accelerationBackends;
 
     // LoadModelAsync downloads + preloads the CUDA runtime on demand and falls back to
     // CPU itself, so the host need not require a system CUDA install for explicit CUDA.
@@ -350,6 +352,7 @@ public sealed partial class WhisperCppPlugin
                 IsRecommended = model.IsRecommended,
                 LanguageCount = model.LanguageCount,
                 SupportsTranslation = SupportsTranslationFor(model.Id),
+                SupportedAccelerationBackends = s_accelerationBackends,
             })
             .ToList();
 

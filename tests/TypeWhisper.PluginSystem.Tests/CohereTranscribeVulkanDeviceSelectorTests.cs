@@ -117,6 +117,7 @@ public sealed class CohereTranscribeVulkanDeviceSelectorTests
 
         Assert.Equal(1, await sut.SelectAsync("/runtime/crispasr", CancellationToken.None));
         Assert.Equal([null, 1], runner.Calls);
+        Assert.Equal("NVIDIA GeForce RTX 4060 Ti", sut.Selected?.Description);
         Assert.Contains(logs, message => message.Contains("discrete NVIDIA GeForce RTX 4060 Ti (--device 1)", StringComparison.Ordinal));
     }
 
@@ -128,6 +129,19 @@ public sealed class CohereTranscribeVulkanDeviceSelectorTests
 
         Assert.Null(await sut.SelectAsync("/runtime/crispasr", CancellationToken.None));
         Assert.Equal([null], runner.Calls);
+    }
+
+    [Fact]
+    public async Task SelectAsync_NamesTheIntegratedGpuWhenItIsTheOnlyOneAndNothingWhenTheListIsUnreadable()
+    {
+        var only = new VulkanDeviceSelector(new FakeDiagnostics(_ => OnlyIgpu).RunAsync, (_, _) => { }, () => null);
+        Assert.Null(await only.SelectAsync("/runtime/crispasr", CancellationToken.None));
+        Assert.False(only.Selected?.IsDiscrete);
+        Assert.NotEmpty(only.Selected!.Description);
+
+        var unreadable = new VulkanDeviceSelector(new FakeDiagnostics(_ => "").RunAsync, (_, _) => { }, () => null);
+        Assert.Null(await unreadable.SelectAsync("/runtime/crispasr", CancellationToken.None));
+        Assert.Null(unreadable.Selected);
     }
 
     [Fact]

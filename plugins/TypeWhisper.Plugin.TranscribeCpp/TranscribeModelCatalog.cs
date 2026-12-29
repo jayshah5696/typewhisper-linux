@@ -8,6 +8,10 @@ namespace TypeWhisper.Plugin.TranscribeCpp;
 
 internal sealed partial record TranscribeModelCatalog
 {
+    /// <summary>transcribe.cpp runs every catalog model on each of these.</summary>
+    internal static IReadOnlyList<TranscriptionAccelerationBackend> AccelerationBackends { get; } =
+        [TranscriptionAccelerationBackend.Cpu, TranscriptionAccelerationBackend.Vulkan, TranscriptionAccelerationBackend.NvidiaCuda];
+
     internal const string SupportedEngineVersion = "0.4.1";
     private static readonly JsonSerializerOptions s_json = new(JsonSerializerDefaults.Web);
     private static readonly HashSet<string> s_architectures = new(StringComparer.Ordinal)
@@ -149,5 +153,6 @@ internal sealed record TranscribeModel
         LicenseUrl = LicenseUrl,
         UnavailableReason = UnavailableReason,
         ReferenceBenchmarks = ReferenceBenchmarks,
+        SupportedAccelerationBackends = TranscribeModelCatalog.AccelerationBackends,
     };
 }

@@ -5,6 +5,7 @@ using TypeWhisper.Core.Models;
 using TypeWhisper.Linux.Services;
 using TypeWhisper.Linux.Services.Localization;
 using TypeWhisper.PluginSDK;
+using TypeWhisper.PluginSDK.Models;
 
 namespace TypeWhisper.Linux.ViewModels.Sections;
 
@@ -154,6 +155,8 @@ public partial class DictationSectionViewModel
         foreach (var card in LocalModelCards)
         {
             card.IsBestForUser = card == best;
+            card.CanUseGpu = CanUseGpu(card);
+            card.MeasuredSpeed = _modelTests?.Get(card.ModelId) ?? card.MeasuredSpeed;
             var status = statuses[card];
             var busy = IsBusy(status);
             if (!busy && (checkDisk || card.LastStatusType != status?.Type))
@@ -178,6 +181,12 @@ public partial class DictationSectionViewModel
         OnPropertyChanged(nameof(HasLocalModelFilters));
         OnPropertyChanged(nameof(LocalModelResultsText));
     }
+
+    // Only what the model itself declares counts: an engine can list a backend that some of its models lack.
+    private bool CanUseGpu(LocalModelCard card) =>
+        card.Metadata.SupportedAccelerationBackends is { } backends && string.IsNullOrWhiteSpace(card.Metadata.UnavailableReason)
+        && ((_commands.HasVulkanGpu && backends.Contains(TranscriptionAccelerationBackend.Vulkan))
+            || (_commands.HasCudaGpu && backends.Contains(TranscriptionAccelerationBackend.NvidiaCuda)));
 
     // The same choice the first-run guide makes, limited to models that run here.
     private static LocalModelCard? FindBestLocalModel(IEnumerable<LocalModelCard> cards)

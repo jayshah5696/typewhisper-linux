@@ -33,6 +33,7 @@ public partial class DictationSectionViewModel : ObservableObject
     private readonly DictationOrchestrator _dictation;
     private readonly IErrorLogService? _errorLog;
     private readonly ModelManagerService _models;
+    private readonly LocalModelTestStore? _modelTests;
     private readonly PluginManager _pluginManager;
     private readonly ISettingsService _settings;
     private readonly SpokenFormattingRulesLoader _spokenFormattingRules = new();
@@ -314,7 +315,8 @@ public partial class DictationSectionViewModel : ObservableObject
         // ReSharper disable once InconsistentNaming -- "a11y" is the standard accessibility numeronym mirroring org.a11y.Bus; ReSharper's camelCase splitter mis-reads "11y".
         IAccessibilityBusActivation a11yBus,
         IErrorLogService? errorLog = null,
-        IAtSpiEventClient? atSpiClient = null
+        IAtSpiEventClient? atSpiClient = null,
+        LocalModelTestStore? modelTests = null
     )
         : this(
             dictation,
@@ -327,7 +329,8 @@ public partial class DictationSectionViewModel : ObservableObject
             a11yBus,
             audio.ListInputDevices,
             errorLog,
-            atSpiClient
+            atSpiClient,
+            modelTests: modelTests
         )
     {
     }
@@ -346,9 +349,11 @@ public partial class DictationSectionViewModel : ObservableObject
         IErrorLogService? errorLog = null,
         IAtSpiEventClient? atSpiClient = null,
         Action<Action>? dispatchNotification = null,
-        TimeProvider? timeProvider = null
+        TimeProvider? timeProvider = null,
+        LocalModelTestStore? modelTests = null
     )
     {
+        _modelTests = modelTests;
         dispatchNotification ??= action => Dispatcher.UIThread.Post(action);
         _postToUi = dispatchNotification;
         _timeProvider = timeProvider ?? TimeProvider.System;
@@ -403,6 +408,8 @@ public partial class DictationSectionViewModel : ObservableObject
             {
                 LastTranscription = text;
                 OnPropertyChanged(nameof(AccelerationStatusText));
+                // A transcription can move the model from the graphics card to the CPU.
+                OnModelStatusChanged();
             });
 
         _dictation.StatusMessage += (_, msg) => Dispatcher.UIThread.Post(() => StatusText = msg);
@@ -1739,6 +1746,7 @@ public partial class DictationSectionViewModel : ObservableObject
         ModelStatusType? SelectedType,
         string? SelectedError,
         string? ActiveModelId,
+        TranscriptionAccelerationStatus? Execution,
         string BusyCards);
 
     private ModelStateSnapshot CaptureModelStateSnapshot()
@@ -1749,7 +1757,49 @@ public partial class DictationSectionViewModel : ObservableObject
             selected?.Type,
             selected?.ErrorMessage,
             _models.ActiveModelId,
+            ConfirmedExecution(),
             string.Join('\n', LocalModelCards.Where(card => card.WasBusy).Select(card => card.ModelId)));
+    }
+
+    /// <summary>Why the selected model runs on the CPU although a graphics card was chosen; empty otherwise.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasModelCpuWarning))]
+    private string _modelCpuWarning = "";
+
+    public bool HasModelCpuWarning => ModelCpuWarning.Length > 0;
+
+    /// <summary>What the loaded selected model runs on; null unless its engine confirmed it.</summary>
+    private TranscriptionAccelerationStatus? ConfirmedExecution() =>
+        SelectedModel is { } selected && _models.ActiveModelId == selected.ModelId
+        && _models.ActiveTranscriptionPlugin?.AccelerationStatus is { IsModelLoaded: true } status ? status : null;
+
+    private static string DescribeReady(TranscriptionAccelerationStatus? execution) => execution is null
+        ? Loc.Instance["Dictation.StatusReady"]
+        : $"{Loc.Instance["Dictation.StatusReady"]} · {LocalModelCard.DescribeExecution(execution.ActiveBackend, execution.ActiveDevice?.DisplayName)}";
+
+    private string DescribeCpuFallback(TranscriptionAccelerationStatus? execution)
+    {
+        TranscriptionAccelerationBackend? chosen = LocalModelAcceleration switch
+        {
+            AppSettings.LocalModelAccelerationNvidiaCuda => TranscriptionAccelerationBackend.NvidiaCuda,
+            AppSettings.LocalModelAccelerationVulkan => TranscriptionAccelerationBackend.Vulkan,
+            AppSettings.LocalModelAccelerationAmdMigraphx => TranscriptionAccelerationBackend.AmdMigraphx,
+            AppSettings.LocalModelAccelerationWebGpu => TranscriptionAccelerationBackend.WebGpu,
+            _ => null,
+        };
+        if (execution is not { ActiveBackend: TranscriptionAccelerationBackend.Cpu }
+            || (chosen is null && execution.FallbackReason is null))
+        {
+            return "";
+        }
+
+        var backend = chosen is { } value ? LocalModelCard.BackendName(value) : "GPU";
+        var declared = LocalModelCards.FirstOrDefault(card => card.ModelId == SelectedModel?.ModelId)
+            ?.Metadata.SupportedAccelerationBackends;
+        var reason = chosen is { } wanted && declared?.Contains(wanted) == false
+            ? Loc.Instance.GetString("Dictation.ModelCannotUseBackend", backend)
+            : execution.FallbackReason ?? execution.Detail;
+        return $"{Loc.Instance.GetString("Dictation.ModelRunsOnCpu", backend)} {reason}".TrimEnd();
     }
 
     private void UpdateDownloadProgress()
@@ -1791,6 +1841,7 @@ public partial class DictationSectionViewModel : ObservableObject
             EngineName = Loc.Instance["Dictation.NoEngineSelected"];
             ModelStatusText = Loc.Instance["Dictation.StatusNotSelected"];
             ModelReady = false;
+            ModelCpuWarning = "";
             RefreshLanguageChoices();
             OnPropertyChanged(nameof(CanDeleteSelectedModel));
             return;
@@ -1802,7 +1853,7 @@ public partial class DictationSectionViewModel : ObservableObject
         ModelStatusText = status.Type switch
         {
             ModelStatusType.Ready when selected.IsUnlisted => Loc.Instance["Dictation.StatusNotListed"],
-            ModelStatusType.Ready => Loc.Instance["Dictation.StatusReady"],
+            ModelStatusType.Ready => DescribeReady(ConfirmedExecution()),
             ModelStatusType.Loading => Loc.Instance["Dictation.StatusLoading"],
             ModelStatusType.Downloading => Loc.Instance.GetString(
                 "Dictation.StatusDownloading",
@@ -1811,6 +1862,7 @@ public partial class DictationSectionViewModel : ObservableObject
             ModelStatusType.Error => FormatModelStatusError(status.ErrorMessage),
             ModelStatusType.NotDownloaded or _ => Loc.Instance["Dictation.StatusNotReady"],
         };
+        ModelCpuWarning = ModelReady ? DescribeCpuFallback(ConfirmedExecution()) : "";
         RefreshLanguageChoices();
         OnPropertyChanged(nameof(CanDeleteSelectedModel));
         OnPropertyChanged(nameof(CanUseCuda));

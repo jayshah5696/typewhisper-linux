@@ -36,6 +36,18 @@ public sealed class SherpaOnnxVulkanTests : IDisposable
     }
 
     [Fact]
+    public void Models_DeclareVulkanOnlyWhenTheyHaveAGpuFile()
+    {
+        using var plugin = new SherpaOnnxPlugin();
+        var vulkan = plugin.TranscriptionModels
+            .Where(model => model.SupportedAccelerationBackends!.Contains(TranscriptionAccelerationBackend.Vulkan))
+            .Select(model => model.Id);
+        Assert.Equal(["parakeet-tdt-0.6b", "parakeet-ultra-0.6b"], vulkan.Order(StringComparer.Ordinal));
+        Assert.All(plugin.TranscriptionModels.Where(model => model.Id.StartsWith("qwen", StringComparison.OrdinalIgnoreCase)),
+            model => Assert.Equal([TranscriptionAccelerationBackend.Cpu], model.SupportedAccelerationBackends));
+    }
+
+    [Fact]
     public void Catalog_GivesOnlyTheParakeetModelsAPinnedGguf()
     {
         var catalog = SherpaOnnxPlugin.DefaultModelsForTests;

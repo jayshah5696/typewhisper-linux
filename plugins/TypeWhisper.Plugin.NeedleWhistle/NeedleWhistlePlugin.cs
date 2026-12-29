@@ -75,6 +75,7 @@ public sealed class NeedleWhistlePlugin
             IsRecommended = true,
             LanguageCount = 7,
             SupportsTranslation = false,
+            SupportedAccelerationBackends = [TranscriptionAccelerationBackend.Cpu],
         },
     ];
     public string? SelectedModelId => _selectedModelId;
