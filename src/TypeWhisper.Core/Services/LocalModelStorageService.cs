@@ -25,6 +25,7 @@ public sealed class LocalModelStorageService
             ["com.typewhisper.parakeet-ctc"] = ["model"],
             ["com.typewhisper.supertonic-tts"] = ["Models"],
             ["com.typewhisper.nemotron-diarization"] = ["Models"],
+            ["com.typewhisper.needle-whistle"] = ["NeedleWhistle"],
             ["com.typewhisper.granite-speech"] =
             [
                 "python",

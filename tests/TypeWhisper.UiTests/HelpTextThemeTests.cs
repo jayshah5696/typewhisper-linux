@@ -31,8 +31,8 @@ public sealed class HelpTextThemeTests(UiSession ui)
                     MainWindowRenderTests.Settle();
                     var label = window.GetVisualDescendants().OfType<TextBlock>()
                         .Single(block => block.Text == "Already present");
-                    Assert.True(window.TryFindResource("TwTextMutedBrush", theme, out var muted));
-                    Assert.Same(muted, label.Foreground);
+                    Assert.True(window.TryFindResource("TwTextSecondaryBrush", theme, out var secondary));
+                    Assert.Same(secondary, label.Foreground);
                 }
             }
             finally

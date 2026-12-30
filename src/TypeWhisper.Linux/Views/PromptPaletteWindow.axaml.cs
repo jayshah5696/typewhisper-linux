@@ -54,13 +54,13 @@ public partial class PromptPaletteWindow : Window
     }
 
     /// <summary>Swaps the list for the result area, where streamed text appears.</summary>
-    private void BeginRunning()
+    private void BeginRunning(string actionName)
     {
         _running = true;
         SearchBox.IsEnabled = false;
         ActionListBox.IsVisible = false;
         ResultScrollViewer.IsVisible = true;
-        StatusText.Text = Loc.Instance["PromptPalette.Running"];
+        StatusText.Text = Loc.Instance.GetString("PromptPalette.Running", actionName);
     }
 
     /// <summary>Shows the finished result and waits until the user replaces, copies or discards it.</summary>
@@ -256,6 +256,6 @@ public partial class PromptPaletteWindow : Window
 
         // Keep the window open and locked so the host can stream the result;
         // the service calls ClosePalette once the run finishes.
-        BeginRunning();
+        BeginRunning(action.Name);
     }
 }
