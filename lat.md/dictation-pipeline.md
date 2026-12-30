@@ -30,6 +30,8 @@ Providers defined in [[plugin-system#ASR and Transcription Providers]] process t
 
 [[src/TypeWhisper.Core/Services/VocabularyBoostingService.cs|Dictionary matching]] indexes candidates by token count and other properties before scoring. Spoken aliases for code and filenames can support the same replacement. Ambiguity is measured against the next distinct output.
 
+[[src/TypeWhisper.Linux/Services/TargetAppCorrectionLearningService.cs|Correction learning]] checks focus and edits in the target field before learning a replacement. [[src/TypeWhisper.Core/Services/DictionaryService.Csv.cs|Dictionary CSV import]] reports skipped rows by reason and rejects invalid file headers before writing entries.
+
 ## Streaming preview snapshots
 
 Streaming previews replace the previous hypothesis. Polling previews retain their separate stabilization policy.
@@ -85,6 +87,8 @@ History and recovery retain completed transcripts when delivery fails, subject t
 History shows the list beside a reading pane. [[src/TypeWhisper.Linux/Views/Sections/HistorySection.axaml.cs|The search box]] filters after a short pause in typing, and never while the user edits an entry. An entry can be cleaned up again, or processed again with another profile; [[src/TypeWhisper.Linux/Services/DictationOrchestrator.Recovery.cs|both previews]] leave the saved entry, statistics, and learning data unchanged until the user copies the result.
 
 If delivery fails, the recovery overlay opens the History entry where the user can copy the original or run cleanup again. History also summarizes transcription time and the provider, model, and time of recorded LLM calls. Detailed prompts and replies follow the separate provenance setting. See [[verification#Virtual Audio and Needle Smoke]].
+
+When a transcription retry fails after producing new raw text, its transcription time follows that text. If the previous final text is kept, its model and processing summary stay attached to it, and Inspect adds the retry calls when provenance capture is enabled.
 
 [[src/TypeWhisper.Linux/Services/SessionAudioFileService.cs|Capture retention]] uses zero to keep all captures forever, including unreferenced files. Positive day counts remove expired audio on startup and shutdown, even when History retains the transcript, and remove unreferenced captures when History is readable. Minus one deletes captures at shutdown. [[src/TypeWhisper.Core/Services/SettingsService.cs|Settings normalization]] and [[src/TypeWhisper.Linux/ViewModels/Sections/DictationSectionViewModel.cs|Dictation settings]] preserve these sentinel values.
 

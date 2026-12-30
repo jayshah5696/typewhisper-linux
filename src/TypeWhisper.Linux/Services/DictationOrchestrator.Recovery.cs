@@ -637,9 +637,7 @@ public sealed partial class DictationOrchestrator
             };
             // The transcription time follows the new raw text; the LLM details follow the final text.
             if (hasNewRawText)
-                record = keepsFinalText
-                    ? record with { TranscriptionSeconds = transcriptionSeconds }
-                    : WithRetryTimings(record, context, transcriptionSeconds);
+                record = WithRetryTimings(record, context, transcriptionSeconds, keepsFinalText);
             if (!_history.TryReplaceRecord(record))
                 throw new InvalidOperationException(Loc.Instance["History.RetryRecordMissing"]);
             throw new InvalidOperationException(message);

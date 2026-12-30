@@ -561,7 +561,10 @@ public sealed class CliInstallService
                     => LauncherEntryClassification.Relocated,
                 ManagedFileClassification.CurrentOwned or ManagedFileClassification.StaleOwned
                     => LauncherEntryClassification.Owned,
-                _ => LauncherEntryClassification.Foreign,
+                ManagedFileClassification.CustomizedOwned or ManagedFileClassification.EquivalentForeign
+                    or ManagedFileClassification.Foreign or ManagedFileClassification.UnsupportedEntry
+                    => LauncherEntryClassification.Foreign,
+                _ => throw new ArgumentOutOfRangeException(nameof(classification), classification, null),
             };
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

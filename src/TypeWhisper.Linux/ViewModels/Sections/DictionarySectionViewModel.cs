@@ -340,8 +340,10 @@ public partial class DictionarySectionViewModel : ObservableObject
         {
             case DictionaryCsvError.InvalidHeader:
                 return Loc.Instance.GetString("Dictionary.CsvInvalidHeader", result.ColumnNumber, result.ExpectedColumn);
-            case { } error:
-                return Loc.Instance[$"Dictionary.Csv{error}"];
+            case DictionaryCsvError.InvalidQuotes:
+                return Loc.Instance["Dictionary.CsvInvalidQuotes"];
+            case DictionaryCsvError.NotDictionary:
+                return Loc.Instance["Dictionary.CsvNotDictionary"];
         }
 
         var summary = Loc.Instance.GetString("Dictionary.CsvSummary", result.Imported, result.Skipped);

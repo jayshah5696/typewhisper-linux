@@ -71,6 +71,14 @@ The watch folder transcribes audio files that appear in one folder. Subfolders a
 
 [[src/TypeWhisper.Linux/Services/WatchFolderService.cs|The watch folder service]] queues only the file that a create, change, or rename event names, so the cost of an event does not grow with the folder. Files are processed in the order they arrive.
 
+The watcher clears a denied path when the file is deleted or renamed, so a replacement can be considered on a subsequent event. It rescans the folder if the watcher loses events.
+
+## Desktop startup
+
+A GUI instance holds an advisory lock for its profile through shutdown. Other launchers forward their requests over the control socket.
+
+[[src/TypeWhisper.Linux/Services/Ipc/GuiInstance.cs|The instance guard]] coordinates socket startup with the lock. [[src/TypeWhisper.Linux/Services/MisplacedProfile.cs|Profile migration]] checks for a legacy data folder and coordinates with the instance using it before moving it.
+
 A full scan in name order runs at start, after a watcher error such as an event overflow, and every 5 seconds. The periodic scan also finds files that changed while they were being transcribed, and files in a folder that was removed and created again.
 
 ## Interface language changes

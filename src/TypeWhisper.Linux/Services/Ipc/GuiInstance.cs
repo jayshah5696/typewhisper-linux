@@ -77,7 +77,7 @@ internal sealed class GuiInstance : IDisposable
                     break;
             }
 
-            Thread.Sleep(50);
+            Thread.Sleep(TimeSpan.FromMilliseconds(50));
         }
 
         return Start();
