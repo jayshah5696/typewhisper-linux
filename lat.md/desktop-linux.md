@@ -91,6 +91,8 @@ Changing the interface language refreshes displayed labels and status messages w
 
 [[src/TypeWhisper.Linux/ViewModels/Sections/ProfilesSectionViewModel.cs|The profile editor]] preserves drafts while built-in names change language and clears selection when the selected profile no longer exists. [[tests/TypeWhisper.UiTests/ProfilesSmallWindowTests.cs|Profile layout tests]] exercise setup controls across all six languages after shared profile changes.
 
+[[tests/TypeWhisper.UiTests/SettingsLayoutTests.cs|Settings layout checks]] expand the acceleration section and exercise the model picker, dictionary fields, diagnostics, and snippets at narrow window widths. Shortcut feedback appears beside the affected shortcut field. Messages for the whole page appear below the scroll area.
+
 ## Native Dependencies and Packaging
 
 The Linux application packages required platform runtimes and desktop utilities for standard distributions.

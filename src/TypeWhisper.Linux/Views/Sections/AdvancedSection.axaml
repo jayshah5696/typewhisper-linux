@@ -187,6 +187,7 @@
                             Padding="18,12">
                         <TextBlock Text="{Binding SpokenFeedbackHint}"
                                    FontSize="{DynamicResource TwFontCaption}"
+                                   TextWrapping="Wrap"
                                    Foreground="{DynamicResource TwTextSecondaryBrush}" />
                     </Border>
                 </Grid>

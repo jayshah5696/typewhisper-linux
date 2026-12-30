@@ -71,18 +71,11 @@
             <Border Classes="section-panel">
                 <StackPanel>
                     <Border Classes="row">
-                        <!-- The model list shrinks before the label in narrow windows and with long
-                             translations of the delete button; it never grows past 320. -->
-                        <Grid ColumnSpacing="10">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" MinWidth="150" />
-                                <ColumnDefinition Width="2*" MaxWidth="320" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="8">
                             <TextBlock Text="{loc:Str Dictation.DefaultModel}"
                                        Classes="row-label"
                                        TextWrapping="Wrap" />
-                            <controls:SearchableComboBox Grid.Column="1" AutomationProperties.Name="{loc:Str Dictation.DefaultModel}"
+                            <controls:SearchableComboBox AutomationProperties.Name="{loc:Str Dictation.DefaultModel}"
                                                          ItemsSource="{Binding ModelOptions}"
                                                          SelectedItem="{Binding SelectedModel}"
                                                          DropDownOpened="OnModelDropDownOpened"
@@ -94,11 +87,11 @@
                                     </DataTemplate>
                                 </controls:SearchableComboBox.ItemTemplate>
                             </controls:SearchableComboBox>
-                            <Button Grid.Column="2"
+                            <Button HorizontalAlignment="Left"
                                     Content="{Binding SelectedModelRemoveText}"
                                     IsEnabled="{Binding CanDeleteSelectedModel}"
                                     Click="OnDeleteSelectedModel" />
-                        </Grid>
+                        </StackPanel>
                     </Border>
                     <Border Classes="row model-status"
                             Classes.ready="{Binding ModelReady}">

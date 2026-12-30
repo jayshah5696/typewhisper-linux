@@ -294,8 +294,8 @@
                     Margin="0,0,0,12"
                     IsVisible="{Binding ShowAddBar}">
                 <StackPanel Spacing="6">
-                    <Grid ColumnDefinitions="*,Auto,*,120"
-                          ColumnSpacing="10">
+                    <Grid ColumnDefinitions="*,Auto,*" RowDefinitions="Auto,Auto"
+                          ColumnSpacing="10" RowSpacing="6">
                         <TextBox Grid.Column="0"
                                  AutomationProperties.Name="{loc:Str History.Original}"
                                  Text="{Binding NewOriginal}"
@@ -308,7 +308,7 @@
                                  AutomationProperties.Name="{loc:Str Dictionary.ReplacementPlaceholder}"
                                  Text="{Binding NewReplacement}"
                                  PlaceholderText="{loc:Str Dictionary.ReplacementPlaceholder}" />
-                        <NumericUpDown Grid.Column="3"
+                        <NumericUpDown Grid.Row="1" Grid.Column="2" Width="120" HorizontalAlignment="Right"
                                        AutomationProperties.Name="{loc:Str Dictionary.PriorityPlaceholder}"
                                        Minimum="0"
                                        Maximum="999"
