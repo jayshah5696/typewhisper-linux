@@ -2719,7 +2719,8 @@ public sealed partial class SherpaOnnxPlugin
             return;
 
         var localAppData = Environment.GetFolderPath(
-            Environment.SpecialFolder.LocalApplicationData
+            Environment.SpecialFolder.LocalApplicationData,
+            Environment.SpecialFolderOption.DoNotVerify
         );
         var oldModelsDir = Path.Join(localAppData, "TypeWhisper", "Models");
 

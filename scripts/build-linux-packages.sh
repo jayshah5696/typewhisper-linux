@@ -243,6 +243,11 @@ echo "==> Building independent transcribe.cpp plugin ZIP"
 python3 "$ROOT/scripts/package-transcribe-plugin.py" \
   "$PUBLISH_DIR/Plugins/com.typewhisper.transcribe-cpp" \
   "$OUTPUT_DIR/transcribe-cpp-linux-x64-${VERSION}.zip"
+# All four package formats copy this directory.
+install -m0644 "$ROOT/LICENSE" "$ROOT/NOTICE" "$ROOT/THIRD-PARTY-NOTICES.md" "$PUBLISH_DIR/"
+install -d -m0755 "$PUBLISH_DIR/Licenses"
+install -m0644 "$ROOT"/scripts/licenses/* "$PUBLISH_DIR/Licenses/"
+python3 "$ROOT/scripts/stage-nuget-notices.py" "$PUBLISH_DIR/Licenses"
 
 # ---------- tar.gz (the JustWorks fallback) ----------
 echo "==> Building tar.gz"
@@ -346,6 +351,9 @@ if command -v dpkg-deb >/dev/null 2>&1; then
     "$DEB_STAGE/usr/share/icons/hicolor/128x128/apps"
 
   cp -R "$PUBLISH_DIR/." "$DEB_STAGE/opt/typewhisper/"
+  install -d -m0755 "$DEB_STAGE/usr/share/doc/typewhisper"
+  cat "$ROOT/NOTICE" "$ROOT/THIRD-PARTY-NOTICES.md" "$ROOT/LICENSE" > "$DEB_STAGE/usr/share/doc/typewhisper/copyright"
+  chmod 0644 "$DEB_STAGE/usr/share/doc/typewhisper/copyright"
   chmod +x "$DEB_STAGE/opt/typewhisper/typewhisper"
   cp "$ICON_SRC" "$DEB_STAGE/usr/share/icons/hicolor/128x128/apps/typewhisper.png"
 
@@ -538,6 +546,7 @@ cp -a opt %{buildroot}/
 cp -a usr %{buildroot}/
 
 %files
+%license opt/typewhisper/LICENSE opt/typewhisper/NOTICE opt/typewhisper/THIRD-PARTY-NOTICES.md
 /opt/typewhisper
 /usr/bin/typewhisper
 /usr/bin/typewhisper-cli
