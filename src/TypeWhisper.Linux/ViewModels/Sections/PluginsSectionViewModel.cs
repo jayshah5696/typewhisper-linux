@@ -600,7 +600,9 @@ public partial class PluginsSectionViewModel : ObservableObject
             PluginToggleResult.Timeout => "Plugins.EnableTimedOut",
             PluginToggleResult.Network => "Plugins.EnableNetworkFailed",
             PluginToggleResult.FileAccess => "Plugins.EnableFileFailed",
-            _ => "Plugins.EnableFailed",
+            PluginToggleResult.Failed or PluginToggleResult.NotSaved or PluginToggleResult.Success =>
+                "Plugins.EnableFailed",
+            _ => throw new ArgumentOutOfRangeException(nameof(result), result, null),
         };
     }
 

@@ -156,11 +156,13 @@ The ZIP contains the entry point, dependency metadata, pinned CPU/Vulkan librari
 
 ### Model storage coordination
 
-[[src/TypeWhisper.Linux/Services/ModelManagerService.Storage.cs|Storage changes]] hold the execution lock through unloading, copying, settings commit, and cleanup. Active leases or file operations refuse the move before settings change.
+[[src/TypeWhisper.Linux/Services/ModelManagerService.cs|Model storage moves]] hold the execution lock through unloading, copying, settings commit, and cleanup. In-progress file operations refuse the move before settings change.
+
+Each engine can keep a resident model when another engine becomes active. The manager tracks each resident model's idle time and unloads all resident models and remaining isolated workers before moving storage.
 
 [[src/TypeWhisper.Linux/Services/ModelManagerService.Cuda.cs|Explicit runtime preparation]] also reserves a file-operation slot. Model storage moves and runtime clearing cannot race that preparation. Failed unload stops deletion or migration rather than treating a still-loaded model as released.
 
-[[src/TypeWhisper.Core/Services/LocalModelStorageService.cs|Asset migration]] includes GGUF models and per-plugin runtimes but excludes provider settings. Existing source and destination sentinel locks remain held through commit and cleanup. Sentinel inodes are never copied over or unlinked. A foreign lease refuses migration without a settings change. External link receipts move without copying or changing their source weights.
+[[src/TypeWhisper.Core/Services/LocalModelStorageService.cs|Asset migration]] includes GGUF models and per-plugin runtimes and leaves provider settings in the data folder. It reports files left behind. Source and destination sentinel locks remain held through commit and cleanup. Sentinel inodes are never copied over or unlinked. A foreign lease refuses migration without a settings change. External link receipts move without copying or changing their source weights.
 
 [[plugins/TypeWhisper.Plugin.TranscribeCpp/TranscribeCppPlugin.cs|The plugin]] rebinds its model store and optional CUDA paths to the current host asset directory after unload. Worker launch resolves that directory per process start. [[tests/TypeWhisper.Core.Tests/Services/LocalModelStorageServiceTests.cs|Migration tests]] cover receipts, source ownership, foreign leases, retained sentinels, settings, and failure safety. [[tests/TypeWhisper.PluginSystem.Tests/ModelManagerServiceTests.cs|Manager tests]] cover lease and operation conflicts, failed copy recovery, and runtime preparation races.
 

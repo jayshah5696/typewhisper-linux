@@ -267,10 +267,20 @@ public sealed class LocalModelStorageService
         }
         else
         {
-            // A custom location holds nothing but downloads.
-            entries.AddRange(
-                EntriesIn(source.PluginData)
-                    .Select(entry => (entry.Path, Path.Join(target.PluginData, entry.Name))));
+            foreach (var plugin in EntriesIn(source.PluginData))
+            {
+                var targetPlugin = Path.Join(target.PluginData, plugin.Name);
+                if (!Directory.Exists(plugin.Path))
+                {
+                    entries.Add((plugin.Path, targetPlugin));
+                    continue;
+                }
+
+                // Legacy custom paths can contain a plugin's settings alongside its downloads.
+                entries.AddRange(EntriesIn(plugin.Path)
+                    .Where(entry => !string.Equals(entry.Name, "settings.json", StringComparison.OrdinalIgnoreCase))
+                    .Select(entry => (entry.Path, Path.Join(targetPlugin, entry.Name))));
+            }
         }
 
         entries.Add((source.CudaRuntime, target.CudaRuntime));

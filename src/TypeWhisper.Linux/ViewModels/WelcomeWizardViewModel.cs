@@ -9,6 +9,7 @@ using TypeWhisper.Core.Models;
 using TypeWhisper.Linux.Services;
 using TypeWhisper.Linux.Services.Localization;
 using TypeWhisper.Linux.Services.Plugins;
+using TypeWhisper.Linux.ViewModels.Sections;
 using TypeWhisper.Linux.Services.Setup;
 using TypeWhisper.PluginSDK;
 using TypeWhisper.PluginSDK.Models;
@@ -201,6 +202,7 @@ public partial class WelcomeWizardViewModel : ObservableObject
 
         LoadIndustryPresets();
         LoadModels();
+        LoadExtensions();
         LoadMics();
         RefreshStepDots();
 
@@ -209,6 +211,7 @@ public partial class WelcomeWizardViewModel : ObservableObject
     }
 
     public ObservableCollection<WizardModelRow> AvailableModels { get; } = [];
+    public ObservableCollection<PluginRow> ExtensionPlugins { get; } = [];
     public ObservableCollection<SetupTaskRow> SetupItems { get; } = [];
     public ObservableCollection<WelcomeStepDot> StepDots { get; } = [];
     public ObservableCollection<AudioInputDevice> Mics { get; } = [];

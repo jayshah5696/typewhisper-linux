@@ -19,9 +19,7 @@ public sealed partial class ModelManagerService
                     throw new InvalidOperationException("Model files are in use. Finish the current operation before changing storage.");
                 _exclusiveAssetOperation = claimed = true;
             }
-            await UnloadModelCoreAsync().ConfigureAwait(false);
-            if (ActiveModelId is not null)
-                throw new InvalidOperationException("The model could not unload. Storage was not changed.");
+            await UnloadForMoveAsync().ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
             await change().ConfigureAwait(false);
         }

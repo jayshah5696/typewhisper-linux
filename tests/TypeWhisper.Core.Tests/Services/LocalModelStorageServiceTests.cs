@@ -436,7 +436,8 @@ public sealed class LocalModelStorageServiceTests : IDisposable
                 "Models",
                 "ggml-base.bin")),
             "Reset hid the model; the files are: " + string.Join(", ", FilesIn("default-round-trip")));
-        Assert.Equal(downloads, FilesIn("default-round-trip"));
+        Assert.Equal(downloads.Append("PluginData/com.typewhisper.parakeet-ctc/.ctc-assets.lock").Order(StringComparer.Ordinal),
+            FilesIn("default-round-trip"));
         Assert.Equal(["PluginData/com.typewhisper.parakeet-ctc/.ctc-assets.lock"], FilesIn("custom-round-trip"));
         Assert.Empty(stayed);
     }

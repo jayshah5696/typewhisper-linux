@@ -606,7 +606,8 @@ public sealed partial class SherpaOnnxPlugin
                     assetDirectory,
                     _httpClient,
                     msg => host.Log(PluginLogLevel.Info, msg)
-                )
+                ),
+            new SherpaMigraphxRuntimeInstaller(assetDirectory, _httpClient)
         );
     }
 

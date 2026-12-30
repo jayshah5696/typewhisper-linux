@@ -989,6 +989,7 @@ public sealed class DictationLocalModelCardsTests
     {
         public TranscriptionAccelerationPreference Acceleration => TranscriptionAccelerationPreference.Cpu;
         public int ProcessId => 1234;
+        public string? AssetDirectory => null;
         public IReadOnlyList<string> Capabilities => [TranscriptionWorkerCapabilities.HardwareSelection];
         public bool IsAlive => !Disposed;
         public bool Disposed { get; private set; }
@@ -997,7 +998,7 @@ public sealed class DictationLocalModelCardsTests
         public TranscriptionWorkerMessage? Request { get; private set; }
         public byte[]? Audio { get; private set; }
         public TranscriptionWorkerState? State { get; private set; }
-        public async Task<TranscriptionWorkerMessage> SendAsync(TranscriptionWorkerMessage request, ReadOnlyMemory<byte> payload, CancellationToken ct)
+        public async Task<TranscriptionWorkerMessage> SendAsync(TranscriptionWorkerMessage request, ReadOnlyMemory<byte> payload, CancellationToken ct, IProgress<double>? progress = null)
         {
             if (request.Command == TranscriptionWorkerCommands.DiscoverDevices) return new() { Devices = HardwareProbe.Devices.ToArray() };
             State = new(request.ModelId, request.ModelId, new(TranscriptionAccelerationBackend.Cpu, "CPU")

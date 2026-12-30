@@ -44,10 +44,11 @@ public sealed class IsolatedCudaDiscoveryTests
     {
         public TranscriptionAccelerationPreference Acceleration => preference;
         public int ProcessId => 1;
+        public string? AssetDirectory => null;
         public bool IsAlive => !Disposed;
         public TranscriptionWorkerState? State => null;
         internal bool Disposed { get; private set; }
-        public Task<TranscriptionWorkerMessage> SendAsync(TranscriptionWorkerMessage request, ReadOnlyMemory<byte> payload, CancellationToken ct)
+        public Task<TranscriptionWorkerMessage> SendAsync(TranscriptionWorkerMessage request, ReadOnlyMemory<byte> payload, CancellationToken ct, IProgress<double>? progress = null)
         {
             var cuda = preference == TranscriptionAccelerationPreference.NvidiaCuda;
             return Task.FromResult(cuda && broken
