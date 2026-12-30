@@ -41,32 +41,32 @@ public sealed class DataFolderTests : IDisposable
     [InlineData(null)]
     [InlineData("")]
     [InlineData("relative/data")]
-    public void MissingDefaultDataHomeIsCreated(string? xdgDataHome)
+    public async Task MissingDefaultDataHomeIsCreated(string? xdgDataHome)
     {
-        var (exitCode, _) = RunHelp(xdgDataHome);
+        var (exitCode, _) = await RunAppAsync("--minimized", xdgDataHome, existingGui: true);
 
         Assert.Equal("home/.local/share/TypeWhisper", CreatedDataFolders());
         Assert.Equal(0, exitCode);
     }
 
     [Fact]
-    public void MissingXdgDataHomeIsCreated()
+    public async Task MissingXdgDataHomeIsCreated()
     {
         Directory.CreateDirectory(Path.Join(Home, ".local", "share"));
 
-        var (exitCode, _) = RunHelp(Path.Join(_root, "xdg", "data"));
+        var (exitCode, _) = await RunAppAsync("--minimized", Path.Join(_root, "xdg", "data"), existingGui: true);
 
         Assert.Equal("xdg/data/TypeWhisper", CreatedDataFolders());
         Assert.Equal(0, exitCode);
     }
 
     [Fact]
-    public void DataHomeThatCannotBeCreatedIsReported()
+    public async Task DataHomeThatCannotBeCreatedIsReported()
     {
         var file = Path.Join(_root, "file");
         File.WriteAllText(file, "");
 
-        var (exitCode, output) = RunHelp(Path.Join(file, "data"));
+        var (exitCode, output) = await RunAppAsync("--minimized", Path.Join(file, "data"));
 
         Assert.Equal("", CreatedDataFolders());
         Assert.Equal(1, exitCode);
@@ -77,7 +77,7 @@ public sealed class DataFolderTests : IDisposable
     // It may run while an older version still uses the profile, and an existing data folder would
     // keep the next real start from moving it.
     [Fact]
-    public void CommandLineUseLeavesAMisplacedProfileForTheNextStart()
+    public async Task CommandLineUseLeavesAMisplacedProfileForTheNextStart()
     {
         Directory.CreateDirectory(Path.Join(Home, "TypeWhisper", "Data"));
         File.WriteAllText(
@@ -85,10 +85,20 @@ public sealed class DataFolderTests : IDisposable
             "{\"toggleHotkey\": \"F9\", \"autoPaste\": true}"
         );
 
-        var (exitCode, _) = RunHelp(null);
+        var (exitCode, _) = await RunAppAsync("--help", null);
 
         Assert.Equal("home/TypeWhisper", CreatedDataFolders());
         Assert.Equal(0, exitCode);
+    }
+
+    [Fact]
+    public async Task HelpDoesNotCreateADataFolder()
+    {
+        var (exitCode, output) = await RunAppAsync("--help", null);
+
+        Assert.Equal(0, exitCode);
+        Assert.StartsWith("Usage:", output);
+        Assert.Empty(CreatedDataFolders());
     }
 
     [Theory]
@@ -155,25 +165,51 @@ public sealed class DataFolderTests : IDisposable
                 .Select(path => Path.GetRelativePath(_root, path))
         );
 
-    private (int ExitCode, string Output) RunHelp(string? xdgDataHome)
+    private async Task<(int ExitCode, string Output)> RunAppAsync(
+        string arguments, string? xdgDataHome, bool existingGui = false)
     {
-        var start = new ProcessStartInfo(Path.Join(AppContext.BaseDirectory, "typewhisper"), "--help")
+        var runtime = Directory.CreateDirectory(Path.Join(_root, "run")).FullName;
+        using var listener = existingGui
+            ? new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified)
+            : null;
+        if (listener is not null)
+        {
+            var sockets = Directory.CreateDirectory(Path.Join(runtime, "typewhisper"));
+            listener.Bind(new UnixDomainSocketEndPoint(Path.Join(sockets.FullName, "control.sock")));
+            listener.Listen(1);
+        }
+
+        var start = new ProcessStartInfo(Path.Join(AppContext.BaseDirectory, "typewhisper"), arguments)
         {
             WorkingDirectory = WorkingDirectory,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
-            Environment = { ["HOME"] = Home },
+            Environment = { ["HOME"] = Home, ["XDG_RUNTIME_DIR"] = runtime },
         };
+        start.Environment.Remove("DISPLAY");
+        start.Environment.Remove("WAYLAND_DISPLAY");
         start.Environment.Remove("XDG_DATA_HOME");
         if (xdgDataHome is not null)
         {
             start.Environment["XDG_DATA_HOME"] = xdgDataHome;
         }
 
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         using var process = Process.Start(start)!;
-        var error = process.StandardError.ReadToEndAsync();
-        var output = process.StandardOutput.ReadToEnd();
-        process.WaitForExit();
-        return (process.ExitCode, output + error.GetAwaiter().GetResult());
+        try
+        {
+            var error = process.StandardError.ReadToEndAsync(timeout.Token);
+            var output = process.StandardOutput.ReadToEndAsync(timeout.Token);
+            await process.WaitForExitAsync(timeout.Token);
+            return (process.ExitCode, await output + await error);
+        }
+        finally
+        {
+            if (!process.HasExited)
+            {
+                process.Kill();
+                await process.WaitForExitAsync(CancellationToken.None);
+            }
+        }
     }
 }

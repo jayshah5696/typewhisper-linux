@@ -79,6 +79,8 @@ A GUI instance holds an advisory lock for its profile through shutdown. Other la
 
 [[src/TypeWhisper.Linux/Services/Ipc/GuiInstance.cs|The instance guard]] coordinates socket startup with the lock. [[src/TypeWhisper.Linux/Services/MisplacedProfile.cs|Profile migration]] checks for a legacy data folder and coordinates with the instance using it before moving it.
 
+Help, status, and recording commands bypass desktop startup. Opening the desktop app creates missing data folders and reports a creation error before trying to open a window.
+
 A full scan in name order runs at start, after a watcher error such as an event overflow, and every 5 seconds. The periodic scan also finds files that changed while they were being transcribed, and files in a folder that was removed and created again.
 
 ## Interface language changes
