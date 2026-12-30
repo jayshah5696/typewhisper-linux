@@ -1830,6 +1830,8 @@
   "Update.ReleaseNotes": "Novedades",
   "Update.SkipVersion": "Omitir",
   "Update.SkipVersionTooltip": "Omitir esta versión y no volver a avisar hasta que salga una más reciente",
+  "Wizard.ExtensionsDescription": "Activa los plugins que quieras. Los plugins de transcripción en la nube necesitan una clave de API que introducirás más tarde desde la pestaña Plugins.",
+  "Wizard.ExtensionsTitle": "Extensiones",
   "Wizard.ChooseAnotherModel": "Elegir otro modelo",
   "Wizard.ModelLabel": "El mejor para ti",
   "Wizard.RunsLocally": "Funciona en tu equipo",

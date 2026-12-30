@@ -1830,6 +1830,8 @@
   "Update.ReleaseNotes": "Что нового",
   "Update.SkipVersion": "Пропустить",
   "Update.SkipVersionTooltip": "Пропустить эту версию и не напоминать, пока не выйдет более новая",
+  "Wizard.ExtensionsDescription": "Включите нужные плагины. Облачным плагинам транскрипции нужен API-ключ, который вы введёте позже на вкладке «Плагины».",
+  "Wizard.ExtensionsTitle": "Расширения",
   "Wizard.ChooseAnotherModel": "Выбрать другую модель",
   "Wizard.ModelLabel": "Лучше всего для вас",
   "Wizard.RunsLocally": "Работает на вашем компьютере",

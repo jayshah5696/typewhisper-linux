@@ -1855,6 +1855,8 @@
   "Update.ReleaseNotes": "发行说明",
   "Update.SkipVersion": "跳过此版本",
   "Update.SkipVersionTooltip": "在更新的版本发布前不再提醒",
+  "Wizard.ExtensionsDescription": "启用你需要的插件。云转录插件需要API密钥，你可以稍后在“插件”选项卡中输入。",
+  "Wizard.ExtensionsTitle": "扩展",
   "Wizard.ChooseAnotherModel": "选择其他模型",
   "Wizard.ModelLabel": "最适合你",
   "Wizard.RunsLocally": "在你的电脑上运行",
