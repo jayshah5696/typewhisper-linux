@@ -58,7 +58,10 @@ public sealed partial class DictationOrchestrator
 
         // The new profile may use reference text that the start of the recording did not capture.
         // A source it does not use is dropped when the recording stops.
-        var needs = EvaluateReferenceCaptureNeeds(profile);
+        var websiteUnknown = IsUnidentifiedWindow(window)
+            || ActiveWindowService.IsSupportedBrowserWindow(window)
+            || _activeWindow.GetBrowserExtensionReport(window) is not null;
+        var needs = EvaluateReferenceCaptureNeeds(profile, websiteUnknown);
         return needs.Screen || needs.Clipboard
             ? CaptureReferenceContextAsync(
                 sessionId, needs.Screen, needs.Clipboard, appProcess, appTitle,

@@ -2657,7 +2657,7 @@ internal sealed class LinuxTextInsertionPlatform : ITextInsertionPlatform
                                         && await RunYdotoolAsync(YdotoolBackend.ControlKeyArgs(key)),
                 InputBackend.None or _ => false,
             },
-            undoKey is null ? InputBackend.Ydotool : null,
+            skip: undoKey is null ? InputBackend.Ydotool : null,
             preferYdotool: true,
             isPasteChord: true
         );
@@ -2688,7 +2688,8 @@ internal sealed class LinuxTextInsertionPlatform : ITextInsertionPlatform
         Func<InputBackend, Task<bool>> attempt,
         bool unicodeBackendsOnly = false,
         bool preferYdotool = false,
-        bool isPasteChord = false
+        bool isPasteChord = false,
+        InputBackend? skip = null
     )
     {
         var chain = preferYdotool ? _chain.OrderBy(b => b != InputBackend.Ydotool).ToList() : _chain;
@@ -2708,7 +2709,7 @@ internal sealed class LinuxTextInsertionPlatform : ITextInsertionPlatform
         // ReSharper disable once ForeachCanBePartlyConvertedToQueryUsingAnotherGetEnumerator -- body awaits and mutates state; the explicit disabled-backend guard is clearer than a LINQ Where
         foreach (var backend in chain)
         {
-            if (disabled.Contains(backend))
+            if (backend == skip || disabled.Contains(backend))
             {
                 continue;
             }
