@@ -1207,7 +1207,7 @@ public sealed partial class DictationOrchestrator : IDisposable
 
             startedSessionId = sessionId;
 
-            var hasUrlProfiles = ShouldRematchBrowserUrl(forcedProfileId, _profiles.Profiles);
+            var hasUrlProfiles = ShouldRematchBrowserUrl(startupForcedMatch?.Profile?.Id, _profiles.Profiles);
             _recordingHasUrlProfiles = hasUrlProfiles;
 
             var recordingSnapshotTask = Task.Run(async () =>
@@ -1249,7 +1249,7 @@ public sealed partial class DictationOrchestrator : IDisposable
                     appTitle = initialSnap?.Title;
                     if (matchedProfile is null)
                     {
-                        initialMatch = _profiles.MatchProfile(appProcess, null, forcedProfileId);
+                        initialMatch = _profiles.MatchProfile(appProcess, null);
                         matchedProfile = initialMatch.Profile;
                     }
 
@@ -1330,7 +1330,7 @@ public sealed partial class DictationOrchestrator : IDisposable
                 var matchIsFinal = !string.IsNullOrWhiteSpace(appProcess) && (!isBrowserWindow || !hasUrlProfiles);
                 ReportLiveMatch(() =>
                 {
-                    liveTarget.WindowMatched(matchedProfile, appProcess, forcedProfileId is null);
+                    liveTarget.WindowMatched(matchedProfile, appProcess, initialMatch.Kind != MatchKind.ManualOverride);
                     if (matchIsFinal)
                     {
                         liveTarget.WebsiteMatched(matchedProfile);
@@ -1396,7 +1396,8 @@ public sealed partial class DictationOrchestrator : IDisposable
                                 || !Uri.TryCreate(url, UriKind.Absolute, out var address)
                                 || address.Scheme is not ("http" or "https");
 
-                            var rematch = forcedProfileId is null ? _profiles.MatchProfile(appProcess, url) : null;
+                            var rematch = initialMatch.Kind == MatchKind.ManualOverride
+                                ? null : _profiles.MatchProfile(appProcess, url);
                             var upgrade = rematch is not null && (int)rematch.Kind < (int)initialMatch.Kind
                                 ? rematch.Profile : null;
                             lock (_recordingSessionLock)
