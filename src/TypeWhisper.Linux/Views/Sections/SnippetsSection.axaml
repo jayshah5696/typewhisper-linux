@@ -49,11 +49,11 @@
             <Grid Classes="snippet-heading" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
                 <StackPanel Margin="0,0,18,0">
                     <TextBlock Text="{loc:Str Nav.Snippets}"
-                               FontSize="16"
+                               FontSize="{DynamicResource TwFontTitle}"
                                FontWeight="SemiBold"
                                Margin="0,0,0,4" />
                     <TextBlock Text="{Binding SummaryText}" TextWrapping="Wrap"
-                               FontSize="12"
+                               FontSize="{DynamicResource TwFontCaption}"
                                Foreground="{DynamicResource TwTextSecondaryBrush}"
                                Margin="0,0,0,4" />
                     <TextBlock

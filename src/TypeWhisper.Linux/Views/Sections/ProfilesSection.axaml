@@ -257,7 +257,7 @@
                                                 <Border Classes="chip" HorizontalAlignment="Left">
                                                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
                                                         <TextBlock Text="{Binding Label}" TextWrapping="Wrap"
-                                                                   FontSize="11" />
+                                                                   FontSize="{DynamicResource TwFontCaption}" />
                                                         <!-- ReSharper disable once Xaml.PossibleNullReferenceException — compiled-binding path is null-safe at runtime; analyzer cannot prove non-null -->
                                                         <Button Grid.Column="1" Content="×"
                                                                 Classes="chip-remove"

@@ -649,7 +649,7 @@
     </ScrollViewer>
 
     <Border Grid.Row="1" Margin="28,8,28,16" MaxWidth="980" Padding="14,10"
-            Background="{DynamicResource TwWarningSubtleBrush}" CornerRadius="12"
+            Background="{DynamicResource TwWarningSubtleBrush}" CornerRadius="10"
             IsVisible="{Binding ToggleSaveWarning, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
         <ScrollViewer MaxHeight="140" HorizontalScrollBarVisibility="Disabled">
             <TextBlock Text="{Binding ToggleSaveWarning}" TextWrapping="Wrap"
