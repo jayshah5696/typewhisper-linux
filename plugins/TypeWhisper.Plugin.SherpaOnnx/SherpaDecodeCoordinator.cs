@@ -158,7 +158,10 @@ internal sealed partial class SherpaDecodeCoordinator
         {
             if (!audioSamples.AsSpan(chunk.Start, chunk.End - chunk.Start).ContainsAnyExcept(0f))
                 continue;
-            var text = DecodeChunk(audioSamples, chunk, parseCanaryPayload: false, ct, QwenTargetPeak).Text.Trim();
+            var text = DecodeChunk(audioSamples, chunk, parseCanaryPayload: false, ct, QwenTargetPeak).Text;
+            // A window may continue generating unrelated text after the end token.
+            var end = text.IndexOf("<|endoftext|>", StringComparison.Ordinal);
+            text = (end < 0 ? text : text[..end]).Trim();
             if (text.Length > 0)
                 parts.Add(text);
         }
@@ -256,7 +259,7 @@ internal sealed partial class SherpaDecodeCoordinator
     {
         var tokenTimings = KeepStartsInOrder(words.SelectMany(word => word.Tokens));
         return new SherpaDecodeResult(
-            JoinWords(words),
+            SpellAsText(words),
             null,
             AreOrdered(tokenTimings, audioSamples.Length / (double)SampleRate) ? tokenTimings : []
         );
@@ -726,9 +729,6 @@ internal sealed partial class SherpaDecodeCoordinator
 
         return true;
     }
-
-    private static string JoinWords(List<TimedWord> words) =>
-        string.Join(' ', words.Select(word => word.Text));
 
     // Spaces timed words as their chunks' texts did, so they match a chunk that has only text.
     private static string SpellAsText(List<TimedWord> words) =>

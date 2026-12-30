@@ -426,6 +426,9 @@ public sealed partial class SherpaOnnxPlugin
     private bool _cudaOrtRuntimeWired;
     private bool _webGpuOrtRuntimeWired;
 
+    // Why the host could not download the GPU files for the next load.
+    private string? _accelerationDownloadFailure;
+
     private string _canarySrcLang = "en";
     private string _canaryTgtLang = "en";
 
@@ -704,7 +707,7 @@ public sealed partial class SherpaOnnxPlugin
         await using var lease = await InterProcessFileLock
             .AcquireAsync(Path.Join(Path.GetDirectoryName(dir), $".{modelId}.download.lock"), ct)
             .ConfigureAwait(false);
-        RemoveAbandonedUniquePartials(model, dir);
+        PrepareDownloadPartials(model, dir);
 
         var totalBytes = model.Files.Sum(f => f.SizeBytes);
         long cumulativeBytesRead = 0;
@@ -762,7 +765,8 @@ public sealed partial class SherpaOnnxPlugin
                     },
                     ct,
                     // Leave room for the files after this one as well.
-                    new DownloadSpaceRequirement(spaceDescription, missingBytes, SpaceProbe)
+                    new DownloadSpaceRequirement(spaceDescription, missingBytes, SpaceProbe),
+                    resumePath: DownloadPartialPath(filePath, file)
                 );
 
                 cumulativeBytesRead += fileOnDisk;
@@ -773,7 +777,7 @@ public sealed partial class SherpaOnnxPlugin
             // A dropped connection keeps its partials to resume; a user who cancels gets the
             // space back, since the app offers no delete until a model is complete.
             foreach (var file in model.Files)
-                TryDeleteFile(Path.Join(dir, file.FileName) + ".partial");
+                TryDeleteFile(DownloadPartialPath(Path.Join(dir, file.FileName), file));
             throw;
         }
 
@@ -905,24 +909,51 @@ public sealed partial class SherpaOnnxPlugin
 
     private static long RemainingBytes(ModelFileDefinition file, string filePath)
     {
-        var partial = new FileInfo(filePath + ".partial");
+        var partial = new FileInfo(DownloadPartialPath(filePath, file));
         return Math.Max(0, file.SizeBytes - (partial.Exists ? partial.Length : 0));
     }
 
-    // Before downloads were pinned they could not resume, so each attempt staged into
-    // <file>.<guid>.partial; an interrupted one stays behind forever.
-    private static void RemoveAbandonedUniquePartials(ModelDefinition model, string dir)
+    private const string PinPrefix = "sha256-";
+
+    private static bool IsUltraEncoder(string filePath) =>
+        Path.GetFileName(filePath) == "encoder.int8.onnx"
+        && Path.GetFileName(Path.GetDirectoryName(filePath)) == "parakeet-ultra-0.6b";
+
+    internal static string DownloadPartialPath(string filePath, ModelFileDefinition file) =>
+        IsUltraEncoder(filePath) ? $"{filePath}.{PinPrefix}{file.Sha256}.partial" : filePath + ".partial";
+
+    // Under the model lock, before counting any partial toward available space.
+    private static void PrepareDownloadPartials(ModelDefinition model, string dir)
     {
         foreach (var file in model.Files)
         {
-            var fileDir = Path.GetDirectoryName(Path.Join(dir, file.FileName))!;
+            var filePath = Path.Join(dir, file.FileName);
+            var fileDir = Path.GetDirectoryName(filePath)!;
             if (!Directory.Exists(fileDir))
                 continue;
+            var ultraEncoder = IsUltraEncoder(filePath);
+            var current = DownloadPartialPath(filePath, file);
+            if (ultraEncoder)
+            {
+                // Only v1 used the unmarked encoder name. Keep its progress on the same pin.
+                const string v1 = "b42621d3c0f40fe0236a629fd6c3fad13575e5f9d22ed1a5addba14091931211";
+                var legacy = new FileInfo(filePath + ".partial");
+                if (new FileInfo(current).LinkTarget is not null)
+                    File.Delete(current);
+                if (legacy is { Exists: true, LinkTarget: null } && file.Sha256 == v1 && !File.Exists(current))
+                    File.Move(legacy.FullName, current);
+                else
+                    TryDeleteFile(legacy.FullName);
+            }
+
             var name = Path.GetFileName(file.FileName);
             foreach (var path in Directory.EnumerateFiles(fileDir, name + ".*.partial"))
             {
-                var guid = Path.GetFileName(path)[(name.Length + 1)..^".partial".Length];
-                if (Guid.TryParseExact(guid, "N", out _))
+                // Older non-resumable downloads used <file>.<guid>.partial.
+                var tag = Path.GetFileName(path)[(name.Length + 1)..^".partial".Length];
+                if (Guid.TryParseExact(tag, "N", out _)
+                    || (ultraEncoder && path != current && tag.StartsWith(PinPrefix, StringComparison.Ordinal)
+                        && tag.Length == PinPrefix.Length + 64 && tag[PinPrefix.Length..].All(char.IsAsciiHexDigitLower)))
                     TryDeleteFile(path);
             }
         }
@@ -985,6 +1016,7 @@ public sealed partial class SherpaOnnxPlugin
         {
             try
             {
+                ThrowIfAccelerationDownloadFailed();
                 await EnsureCudaRuntimeReadyAsync(progress, ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -1045,6 +1077,7 @@ public sealed partial class SherpaOnnxPlugin
         {
             try
             {
+                ThrowIfAccelerationDownloadFailed();
                 await EnsureVulkanFilesAsync(model, gpuFile, dir, progress, ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -1093,7 +1126,7 @@ public sealed partial class SherpaOnnxPlugin
                                 IParakeetGpuSession? opened = null;
                                 try
                                 {
-                                    opened = OpenGpuSession(model, file, dir);
+                                    opened = OpenGpuSession(file, dir);
                                 }
                                 catch (Exception ex)
                                 {
@@ -1183,6 +1216,49 @@ public sealed partial class SherpaOnnxPlugin
         }
 
         StartReplacingOlderDownloads(model, dir, generation);
+    }
+
+    public bool NeedsAccelerationDownload(string modelId, TranscriptionAccelerationPreference preference) =>
+        RuntimeInformation.ProcessArchitecture == Architecture.X64
+        && preference switch
+        {
+            TranscriptionAccelerationPreference.NvidiaCuda => !IsCudaRuntimeProvisioned,
+            // Models without a GGUF run on the CPU, so they need nothing for Vulkan.
+            TranscriptionAccelerationPreference.Vulkan =>
+                GetModelDefinition(modelId).GpuFile is { } gpuFile
+                && (_vulkanRuntimeInstaller?.IsInstalled != true
+                    || !IsGpuFileComplete(Path.Join(GetModelDirectory(modelId), gpuFile.FileName), gpuFile)),
+            TranscriptionAccelerationPreference.Auto or TranscriptionAccelerationPreference.Cpu
+                or TranscriptionAccelerationPreference.AmdMigraphx or TranscriptionAccelerationPreference.WebGpu => false,
+            _ => throw new ArgumentOutOfRangeException(nameof(preference), preference, null),
+        };
+
+    public Task DownloadAccelerationFilesAsync(
+        string modelId,
+        TranscriptionAccelerationPreference preference,
+        IProgress<double>? progress,
+        CancellationToken ct
+    )
+    {
+        var model = GetModelDefinition(modelId);
+        return preference switch
+        {
+            TranscriptionAccelerationPreference.NvidiaCuda => EnsureCudaRuntimeReadyAsync(progress, ct),
+            TranscriptionAccelerationPreference.Vulkan when model.GpuFile is { } gpuFile =>
+                EnsureVulkanFilesAsync(model, gpuFile, GetModelDirectory(modelId), progress, ct),
+            TranscriptionAccelerationPreference.Auto or TranscriptionAccelerationPreference.Cpu
+                or TranscriptionAccelerationPreference.AmdMigraphx or TranscriptionAccelerationPreference.WebGpu
+                or TranscriptionAccelerationPreference.Vulkan => Task.CompletedTask,
+            _ => throw new ArgumentOutOfRangeException(nameof(preference), preference, null),
+        };
+    }
+
+    public void SetAccelerationDownloadFailure(string? reason) => _accelerationDownloadFailure = reason;
+
+    private void ThrowIfAccelerationDownloadFailed()
+    {
+        if (_accelerationDownloadFailure is { } reason)
+            throw new InvalidOperationException(reason);
     }
 
     private async Task EnsureMigraphxRuntimeReadyAsync(IProgress<double>? progress, CancellationToken ct)
@@ -1439,15 +1515,16 @@ public sealed partial class SherpaOnnxPlugin
             .ConfigureAwait(false);
 
         var path = Path.Join(dir, gpuFile.FileName);
-        if (!IsGpuFileComplete(path, gpuFile))
+        if (!await MatchesGpuPinAsync(path, gpuFile, ct).ConfigureAwait(false))
         {
             // The same lock as the model's ONNX download, which may share this directory.
             await using var lease = await InterProcessFileLock
                 .AcquireAsync(Path.Join(Path.GetDirectoryName(dir), $".{model.Id}.download.lock"), ct)
                 .ConfigureAwait(false);
-            if (!IsGpuFileComplete(path, gpuFile))
+            // Another process may have repaired the file while we waited.
+            if (!await MatchesGpuPinAsync(path, gpuFile, ct).ConfigureAwait(false))
             {
-                // A wrong-size file is not a resumable partial; start it over.
+                ct.ThrowIfCancellationRequested();
                 TryDeleteFile(path);
                 _host?.Log(PluginLogLevel.Info, $"sherpa-onnx: downloading the {model.DisplayName} GPU model");
                 IProgress<double> forward = new ScaledProgress(progress, runtimeShare, 1.0);
@@ -1486,6 +1563,29 @@ public sealed partial class SherpaOnnxPlugin
         public void Report(double value) => forward?.Report(start + Math.Clamp(value, 0, 1) * (end - start));
     }
 
+    // A damaged tensor can still have the expected size, header and timestamp and
+    // open successfully. Check the pin on Vulkan load, never in the model list.
+    private static async Task<bool> MatchesGpuPinAsync(string path, ModelFileDefinition file, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (!IsGpuFileComplete(path, file))
+            return false;
+
+        try
+        {
+            await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
+                128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+            var digest = await SHA256.HashDataAsync(stream, ct).ConfigureAwait(false);
+            return string.Equals(Convert.ToHexStringLower(digest), file.Sha256, StringComparison.Ordinal);
+        }
+        catch (FileNotFoundException)
+        {
+            // A competing repair removed the damaged file. Other read errors must
+            // leave the user's copy alone and fall back to the CPU.
+            return false;
+        }
+    }
+
     private static bool IsGpuFileComplete(string path, ModelFileDefinition file) =>
         new FileInfo(path) is { Exists: true } info && info.Length == file.SizeBytes;
 
@@ -1497,53 +1597,18 @@ public sealed partial class SherpaOnnxPlugin
             throw new InvalidDataException($"{Path.GetFileName(path)} is not a GGUF file.");
     }
 
-    // Called under _sync. A GGUF that fails its structural check is deleted so the next load fetches it again;
-    // one that cannot be read is kept and the read error falls back to the CPU.
-    private IParakeetGpuSession OpenGpuSession(ModelDefinition model, ModelFileDefinition file, string dir)
+    // Called under _sync after the pin check. A device failure does not invalidate the file.
+    private IParakeetGpuSession OpenGpuSession(ModelFileDefinition file, string dir)
     {
         var path = Path.Join(dir, file.FileName);
-        try
-        {
-            if (!IsGpuFileComplete(path, file))
-                throw new InvalidDataException($"{file.FileName} is missing or incomplete.");
-            VerifyGgufHeader(path);
-        }
-        catch (InvalidDataException ex)
-        {
-            TryDeleteFile(path);
-            throw new InvalidDataException($"The {model.DisplayName} GPU model was invalid and is downloaded again on the next load.", ex);
-        }
+        if (!IsGpuFileComplete(path, file))
+            throw new InvalidDataException($"{file.FileName} is missing or incomplete.");
+        VerifyGgufHeader(path);
 
         var runtime =
             _vulkanRuntimeInstaller?.RuntimeDirectory
             ?? throw new InvalidOperationException("The transcribe.cpp runtime installer is not initialized.");
-        try
-        {
-            return (_vulkanSessionFactory ?? CreateVulkanSession)(runtime, path);
-        }
-        catch (Exception ex) when (!TranscribeCppRuntime.HasFailed && ex is not TranscribeCppNoVulkanDeviceException)
-        {
-            // A cached file can keep its size and header yet be damaged inside. Hashing every load would
-            // cost seconds, so the pin is checked only after a failed open; a matching file is kept.
-            try
-            {
-                VerifyPinnedFile(path, file);
-            }
-            catch (InvalidDataException)
-            {
-                TryDeleteFile(path);
-                throw new InvalidDataException($"The {model.DisplayName} GPU model was invalid and is downloaded again on the next load.", ex);
-            }
-            catch (Exception verify) when (verify is IOException or UnauthorizedAccessException)
-            {
-                _host?.Log(
-                    PluginLogLevel.Warning,
-                    $"sherpa-onnx could not read the {model.DisplayName} GPU model to check it ({verify.Message}); keeping it."
-                );
-            }
-
-            throw;
-        }
+        return (_vulkanSessionFactory ?? CreateVulkanSession)(runtime, path);
     }
 
     private TranscribeCppSession CreateVulkanSession(string runtimeDirectory, string modelPath)
@@ -1632,7 +1697,7 @@ public sealed partial class SherpaOnnxPlugin
 
                     ct.ThrowIfCancellationRequested();
                     return new PluginTranscriptionResult(
-                        decoded.Text,
+                        model.SupportsTranslation ? FormatCanaryText(decoded.Text, _canaryTgtLang) : decoded.Text,
                         decoded.DetectedLanguage,
                         audioDuration,
                         NoSpeechProbability: null
@@ -2635,6 +2700,14 @@ public sealed partial class SherpaOnnxPlugin
         _canarySrcLang = srcLang;
         _canaryTgtLang = tgtLang;
     }
+
+    // Canary inserts spaces before punctuation in German. Translations target English,
+    // and French deliberately keeps its spaces before some punctuation marks.
+    internal static string FormatCanaryText(string text, string target) =>
+        target == "de" ? GermanPunctuationSpacing().Replace(text, "$1") : text;
+
+    [GeneratedRegex("(?<! ) +([,.?!:;])", RegexOptions.CultureInvariant)]
+    private static partial Regex GermanPunctuationSpacing();
 
     internal static string NormalizeCanaryLanguage(string? language)
     {

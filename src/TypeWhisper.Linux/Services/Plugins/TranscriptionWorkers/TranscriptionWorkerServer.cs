@@ -359,7 +359,7 @@ internal static partial class TranscriptionWorkerServer
                     await beating.CancelAsync().ConfigureAwait(false);
                 }
 
-                // The response is the last frame for this id.
+                // No heartbeat follows the response; the host ignores a late progress frame.
                 await heartbeat.ConfigureAwait(false);
                 try
                 {
@@ -517,8 +517,19 @@ internal static partial class TranscriptionWorkerServer
                     RequireHardwareConfiguration();
                     var modelId = message.ModelId ?? throw new ArgumentException("A model is required.");
                     _loadedModelId = null;
+                    engine.SetAccelerationDownloadFailure(message.AccelerationDownloadFailure);
                     await engine.LoadModelAsync(modelId, ct).ConfigureAwait(false);
                     _loadedModelId = modelId;
+                    return null;
+                case TranscriptionWorkerCommands.DownloadAcceleration:
+                    await engine
+                        .DownloadAccelerationFilesAsync(
+                            message.ModelId ?? throw new ArgumentException("A model is required."),
+                            engine.AccelerationPreference,
+                            new ProgressReporter(connection, message.Id),
+                            ct
+                        )
+                        .ConfigureAwait(false);
                     return null;
                 case TranscriptionWorkerCommands.Transcribe:
                 {
@@ -548,6 +559,17 @@ internal static partial class TranscriptionWorkerServer
             if (engine.HardwareSelection is not null && (!_configuredHardware || _discoveredDevices))
             {
                 throw new InvalidOperationException("The model requires hardware configuration in a fresh worker.");
+            }
+        }
+
+        private sealed class ProgressReporter(Connection connection, long id) : IProgress<double>
+        {
+            public void Report(double value)
+            {
+                connection.Post(new TranscriptionWorkerMessage
+                {
+                    Type = TranscriptionWorkerMessageTypes.Progress, Id = id, Progress = value,
+                });
             }
         }
 

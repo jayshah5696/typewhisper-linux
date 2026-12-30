@@ -55,6 +55,76 @@ public sealed class DictationLocalModelCardsTests
         Assert.Equal(Loc.Instance["Dictation.ShowFewerLocalModels"], context.Sut.LocalModelsToggleText);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FailedDownloadRemainsVisibleInShortList(bool collapseBeforeFailure)
+    {
+        var local = new DownloadableEngine { DownloadGate = new TaskCompletionSource() };
+        using var context = new CardsTestContext(local);
+        context.Sut.ToggleLocalModelsCommand.Execute(null);
+        var card = context.Card("medium");
+        var download = context.Sut.DownloadLocalModelCommand.ExecuteAsync(card);
+        await local.DownloadStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        if (collapseBeforeFailure)
+            context.Sut.ToggleLocalModelsCommand.Execute(null);
+
+        local.DownloadGate.SetException(new IOException("Connection lost"));
+        await download.WaitAsync(TimeSpan.FromSeconds(5));
+        if (!collapseBeforeFailure)
+            context.Sut.ToggleLocalModelsCommand.Execute(null);
+
+        Assert.True(card.IsListed);
+        Assert.True(card.IsFailed);
+        Assert.Contains("Connection lost", card.StateText);
+        Assert.True(card is { ShowDownload: true, CanDownload: true });
+    }
+
+    [Theory]
+    [InlineData(true, "Dictation.GpuRuntimeCleared")]
+    [InlineData(false, "Dictation.CudaDownloadingShort")]
+    public async Task CudaGuidanceDoesNotSuggestHiddenDownload(bool cleared, string expected)
+    {
+        var local = new DownloadableEngine { ProvisionsCudaRuntimeOnDemand = true };
+        local.Downloaded.Add("small");
+        using var context = new CardsTestContext(local);
+        context.Commands.RaiseSnapshotChangedForTests(context.Commands.GetSnapshot() with
+        {
+            HasCudaGpu = true, HasCudaRuntimeLibraries = true,
+        });
+        context.Sut.UseLocalModelCommand.Execute(context.Card("small"));
+        await context.WaitUntilAsync(() => context.Card("small").IsActive);
+        if (cleared)
+            await context.Sut.ClearGpuRuntimeCommand.ExecuteAsync(null);
+        else
+            context.Sut.IsDownloadingCudaRuntime = true;
+
+        context.Sut.LocalModelAcceleration = AppSettings.LocalModelAccelerationNvidiaCuda;
+        await context.WaitUntilAsync(() => context.Sut.LocalModelAcceleration == AppSettings.LocalModelAccelerationCpu);
+        Assert.False(context.Sut.ShowDownloadCudaRuntimeAction);
+        Assert.Equal(Loc.Instance[expected], context.Sut.CudaSetupStatus);
+    }
+
+    [Fact]
+    public async Task EngineThatProvidesCudaOffersDownloadEvenWithASystemToolkit()
+    {
+        var local = new DownloadableEngine { ProvisionsCudaRuntimeOnDemand = true };
+        local.Downloaded.Add("small");
+        using var context = new CardsTestContext(local);
+        context.Commands.RaiseSnapshotChangedForTests(context.Commands.GetSnapshot() with
+        {
+            HasCudaGpu = true, HasCudaRuntimeLibraries = true,
+        });
+        context.Sut.UseLocalModelCommand.Execute(context.Card("small"));
+        await context.WaitUntilAsync(() => context.Card("small").IsActive);
+        context.Sut.LocalModelAcceleration = AppSettings.LocalModelAccelerationNvidiaCuda;
+        await context.WaitUntilAsync(() => context.Sut.LocalModelAcceleration == AppSettings.LocalModelAccelerationCpu);
+
+        Assert.True(context.Sut.ShowDownloadCudaRuntimeAction);
+        Assert.False(context.Sut.ShowCudaLibraryPathAction);
+        Assert.Equal(Loc.Instance["Dictation.CudaRuntimeMissing"], context.Sut.CudaSetupStatus);
+    }
+
     [Fact]
     public async Task Download_ShowsProgressAndCancelThenLeavesSelectionAlone()
     {
@@ -120,6 +190,29 @@ public sealed class DictationLocalModelCardsTests
         Assert.Equal(Loc.Instance["Dictation.ModelCardActive"], small.BadgeText);
         Assert.Equal(Loc.Instance["Dictation.ModelCardInUse"], small.UseText);
         Assert.False(small.CanUse);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FailedDeleteReturnsVisibleErrorAndPreservesDefault(bool fromCard)
+    {
+        var local = new DownloadableEngine { DenyDelete = true };
+        local.Downloaded.Add("small");
+        using var context = new CardsTestContext(local);
+        var card = context.Card("small");
+        context.Sut.UseLocalModelCommand.Execute(card);
+        await context.WaitUntilAsync(() => card.IsActive);
+
+        var message = fromCard
+            ? await context.Sut.DeleteLocalModelAsync(card)
+            : await context.Sut.DeleteSelectedModelAsync();
+
+        Assert.Equal(Loc.Instance.GetString("Dictation.ModelDeleteFailed", "Read-only folder"), message);
+        Assert.Equal(card.ModelId, context.Sut.SelectedModel?.ModelId);
+        Assert.Equal(card.ModelId, context.Settings.Object.Current.SelectedModelId);
+        Assert.True(card.ShowRemove);
+        Assert.Equal(ModelDeleteOutcome.Failed, await context.Models.TryDeleteModelAsync(card.ModelId, CancellationToken.None));
     }
 
     [Fact]
@@ -1022,7 +1115,7 @@ public sealed class DictationLocalModelCardsTests
             Settings = TestPluginManagerFactory.CreateSettings(settings);
             _pluginManager = TestPluginManagerFactory.Create();
             PluginManagerTestAccess.SetTranscriptionEngines(_pluginManager, engines);
-            var commands = new SystemCommandAvailabilityService(new FakeProcessRunner());
+            var commands = Commands = new SystemCommandAvailabilityService(new FakeProcessRunner());
             if (hasVulkanGpu is { } vulkan) commands.SetVulkanGpuForTest(vulkan);
             Models = new ModelManagerService(_pluginManager, Settings.Object, commands)
             {
@@ -1042,7 +1135,9 @@ public sealed class DictationLocalModelCardsTests
                 Settings.Object,
                 _pluginManager,
                 commands,
-                new CudaLibraryPathSetupService(),
+                new CudaLibraryPathSetupService(
+                    new TypeWhisper.Linux.Services.ManagedArtifacts.ManagedFileTransaction(),
+                    () => "", () => null, () => null, () => "/usr/local/cuda/lib64"),
                 a11yBus.Object,
                 devices.GetDevices,
                 dispatchNotification: _pending.Enqueue,
@@ -1056,6 +1151,7 @@ public sealed class DictationLocalModelCardsTests
             while (_pending.TryDequeue(out var job)) job();
         }
 
+        public SystemCommandAvailabilityService Commands { get; }
         public DictationSectionViewModel Sut { get; }
         public ModelManagerService Models { get; }
         public Mock<ISettingsService> Settings { get; }
@@ -1138,6 +1234,7 @@ public sealed class DictationLocalModelCardsTests
         public bool IsConfigured => true;
         public bool SupportsModelDownload => true;
         public ITranscriptionModelLinking? ModelLinking { get; set; }
+        public Task ClearCudaRuntimeAsync(CancellationToken ct) => Task.CompletedTask;
         public bool SupportsTranslation => false;
         public bool ProvisionsCudaRuntimeOnDemand { get; init; }
         public bool IsCudaRuntimeProvisioned { get; private set; }
@@ -1194,8 +1291,13 @@ public sealed class DictationLocalModelCardsTests
             }
         }
 
+        public bool DenyDelete { get; init; }
+
         public Task DeleteModelAsync(string modelId, CancellationToken ct)
         {
+            if (DenyDelete)
+                throw new UnauthorizedAccessException("Read-only folder");
+
             lock (Downloaded)
             {
                 Downloaded.Remove(modelId);
