@@ -1311,7 +1311,7 @@ public sealed partial class HttpApiService : IDisposable
             // ReSharper disable once AccessToDisposedClosure -- the dispatcher runs the handler
             // to completion before this method's finally disposes requestLifetime.
             var dispatch = _requestDispatcher.TryRun(group, releaseSlot =>
-                HandleRequestAsync(context, isAuthorized, releaseSlot, requestLifetime.Token)
+                HandleRequestAsync(context, isAuthorized, releaseSlot, requestLifetime.Token, connectionAborted)
             );
             // ReSharper disable once ConvertIfStatementToSwitchStatement -- the chain continues with a different kind of check; a partial switch would split it.
             if (dispatch.Status == HttpApiDispatchStatus.CapacityExceeded)
@@ -1408,7 +1408,8 @@ public sealed partial class HttpApiService : IDisposable
         HttpContext context,
         bool isAuthorized,
         Action releaseSlot,
-        CancellationToken ct
+        CancellationToken ct,
+        CancellationToken connectionAborted
     )
     {
         var response = context.Response;
@@ -1522,7 +1523,16 @@ public sealed partial class HttpApiService : IDisposable
                 _ => (404, Serialize(new { error = "Not found" })),
             };
 
-            await WriteResponseAsync(response, apiResponse, allowedOrigin, ct);
+            ct.ThrowIfCancellationRequested();
+            // Shutdown must not cut off a response that is being written.
+            await WriteResponseAsync(response, apiResponse, allowedOrigin, connectionAborted);
+        }
+        catch (Exception) when (_serviceLifetimeToken.IsCancellationRequested
+            && !connectionAborted.IsCancellationRequested && !response.HasStarted)
+        {
+            // Shutdown cancelled the handler, but the caller is still connected.
+            var closed = CreateClosedResponse();
+            await WriteJsonAsync(response, closed.StatusCode, closed.Body, GetAllowedOrigin(context.Request), connectionAborted);
         }
         catch (HttpApiRequestException ex)
         {
@@ -2281,8 +2291,7 @@ public sealed partial class HttpApiService : IDisposable
             return notConfigured;
         }
 
-        // Refuse to block on a model download unless the caller opted in via
-        // await_download=1 — otherwise the CLI's 5-min budget would be consumed.
+        // Downloads require explicit opt-in. Local files use a JSON boolean. Uploads use the URL query string.
         if (!opts.AwaitDownload)
         {
             if (
@@ -2293,7 +2302,12 @@ public sealed partial class HttpApiService : IDisposable
                 return (
                     503,
                     Serialize(
-                        new { error = "Model is not downloaded. Pass await_download=1 to wait for the download." }
+                        new
+                        {
+                            error = isLocalFile
+                                ? "Model is not downloaded. Set \"await_download\": true in the JSON body or pass --await-download to typewhisper-cli."
+                                : "Model is not downloaded. Add await_download=1 to the URL query string to wait for the download.",
+                        }
                     )
                 );
             }
@@ -2433,6 +2447,10 @@ public sealed partial class HttpApiService : IDisposable
                     prompt,
                     ct
                 );
+            }
+            catch (TimeoutException) when (!ct.IsCancellationRequested)
+            {
+                return (503, Serialize(new { error = "Transcription provider timed out", reason = "provider_unavailable" }));
             }
             catch (PluginRequestException ex) when (!ct.IsCancellationRequested)
             {
@@ -3215,7 +3233,17 @@ public sealed partial class HttpApiService : IDisposable
             return (400, Serialize(new { error = "Invalid JSON body" }));
         }
 
-        _dictionary.SetTerms(payload.Terms, payload.Replace ?? false);
+        if (payload.Terms is null)
+        {
+            return (400, Serialize(new { error = "Missing required field: terms" }));
+        }
+
+        if (payload.Terms.Any(term => term is null))
+        {
+            return (400, Serialize(new { error = "Each item in terms must be a string" }));
+        }
+
+        _dictionary.SetTerms(payload.Terms!, payload.Replace ?? false);
         var terms = _dictionary.GetEnabledTerms();
         return (200, Serialize(new { terms, count = terms.Count }));
     }
@@ -3862,4 +3890,4 @@ public sealed partial class HttpApiService : IDisposable
     }
 }
 
-internal sealed record DictionaryTermsRequest(IReadOnlyList<string> Terms, bool? Replace);
+internal sealed record DictionaryTermsRequest(IReadOnlyList<string?>? Terms, bool? Replace);

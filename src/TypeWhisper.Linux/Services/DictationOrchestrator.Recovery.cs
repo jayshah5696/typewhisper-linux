@@ -246,12 +246,24 @@ public sealed partial class DictationOrchestrator
             "translate", StringComparison.OrdinalIgnoreCase) ? "translate" : "transcribe";
 
     private static TranscriptionRecord WithRetryTimings(
-        TranscriptionRecord record, RecordingContext context, double? transcriptionSeconds)
+        TranscriptionRecord record, RecordingContext context, double? transcriptionSeconds, bool keepsFinalText = false)
     {
+        var calls = PersistedLlmCalls(context);
+        if (keepsFinalText)
+        {
+            // Keep the existing output's provider and timing. Inspect retains its original
+            // calls and appends only the calls this failed retry was allowed to store.
+            return record with
+            {
+                TranscriptionSeconds = transcriptionSeconds,
+                LlmCalls = calls.Count == 0 ? record.LlmCalls : [.. record.LlmCalls, .. calls],
+            };
+        }
+
         var llm = LlmUsageSummary.From(context.Capture?.Calls ?? []);
         return record with
         {
-            LlmCalls = PersistedLlmCalls(context),
+            LlmCalls = calls,
             TranscriptionSeconds = transcriptionSeconds,
             LlmProvider = llm.Provider,
             LlmModel = llm.Model,
@@ -280,6 +292,7 @@ public sealed partial class DictationOrchestrator
                 rawText, rawText, duration, null, wavPath, engine, model) with
             {
                 Status = status,
+                LlmCalls = PersistedLlmCalls(context),
                 FailureMessage = FailureMessageSanitizer.Sanitize(message, rawText, prompt,
                     context.StreamingFinalText, context.RecoveredPartialPreview),
             }, wavPath);
