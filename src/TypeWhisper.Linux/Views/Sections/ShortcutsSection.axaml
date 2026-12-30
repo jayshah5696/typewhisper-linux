@@ -61,8 +61,8 @@
             CornerRadius="6"
             Padding="16,10"
             Margin="28,8,28,16"
-            IsVisible="{Binding StatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-        <TextBlock Text="{Binding StatusMessage}"
+            IsVisible="{Binding PageStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+        <TextBlock Text="{Binding PageStatus}"
                    Foreground="{DynamicResource TwTextBodyBrush}"
                    AutomationProperties.LiveSetting="Polite"
                    TextWrapping="Wrap" />
@@ -652,17 +652,6 @@
                 </Border>
             </Border>
 
-            <Border Background="{DynamicResource TwSurfaceAltBrush}"
-                    BorderBrush="{DynamicResource TwBorderSubtleBrush}"
-                    BorderThickness="1"
-                    CornerRadius="10"
-                    Padding="16,12"
-                    IsVisible="{Binding PageStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-                <TextBlock Text="{Binding PageStatus}"
-                           FontSize="12"
-                           Foreground="{DynamicResource TwTextBodyBrush}"
-                           TextWrapping="Wrap" />
-            </Border>
         </StackPanel>
     </ScrollViewer>
     </DockPanel>

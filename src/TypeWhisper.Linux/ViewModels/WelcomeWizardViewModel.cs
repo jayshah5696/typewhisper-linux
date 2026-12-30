@@ -562,6 +562,27 @@ public partial class WelcomeWizardViewModel : ObservableObject
         }
     }
 
+    [RelayCommand]
+    private async Task TogglePluginEnabledAsync(PluginRow row)
+    {
+        if (IsAbandoned || row.IsToggling)
+            return;
+
+        row.IsToggling = true;
+        try
+        {
+            if (row.IsEnabled)
+                await _pluginManager.DisablePluginAsync(row.Id);
+            else
+                await _pluginManager.EnablePluginAsync(row.Id);
+        }
+        finally
+        {
+            row.IsEnabled = _pluginManager.IsEnabled(row.Id);
+            row.IsToggling = false;
+        }
+    }
+
     private void LoadMics()
     {
         Mics.Clear();

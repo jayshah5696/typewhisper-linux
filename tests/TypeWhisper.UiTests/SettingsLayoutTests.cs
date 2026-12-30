@@ -97,12 +97,16 @@ public sealed class SettingsLayoutTests(UiSession ui)
             }
 
             var dictation = Open<DictationSectionViewModel>();
+            var accelerationSection = window.GetVisualDescendants().OfType<Expander>()
+                .Single(section => Equals(section.Header, Loc.Instance["Dictation.LocalModelAcceleration"]));
+            accelerationSection.IsExpanded = true;
+            MainWindowRenderTests.Settle();
             var download = window.GetVisualDescendants().OfType<Button>().Single(b => b.Command == dictation.DownloadCudaRuntimeCommand);
             // Exercise the real template without a CUDA driver or a download.
             download.IsVisible = true;
             Capture(download, "acceleration");
             var label = window.GetVisualDescendants().OfType<TextBlock>()
-                .Single(t => t.Text == Loc.Instance["Dictation.LocalModelAcceleration"]);
+                .Single(t => t.Classes.Contains("row-label") && t.Text == Loc.Instance["Dictation.LocalModelAcceleration"]);
             CheckText(label);
             CheckWidth(download, 100);
             var acceleration = Named<ComboBox>("Dictation.LocalModelAcceleration");

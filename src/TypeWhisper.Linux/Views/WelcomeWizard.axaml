@@ -4,6 +4,7 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:vm="using:TypeWhisper.Linux.ViewModels"
+        xmlns:sections="using:TypeWhisper.Linux.ViewModels.Sections"
         xmlns:svc="using:TypeWhisper.Linux.Services"
         xmlns:models="using:TypeWhisper.Core.Models"
         xmlns:loc="using:TypeWhisper.Linux.Services.Localization"
@@ -341,6 +342,29 @@
                             </ComboBox.ItemTemplate>
                         </ComboBox>
                     </StackPanel>
+
+                    <Expander Header="{loc:Str Wizard.ExtensionsTitle}" Width="420" HorizontalAlignment="Center">
+                        <ScrollViewer MaxHeight="140">
+                            <ItemsControl ItemsSource="{Binding ExtensionPlugins}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="sections:PluginRow">
+                                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" Margin="0,4">
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Name}" TextWrapping="Wrap" />
+                                                <TextBlock Text="{Binding Description}" TextWrapping="Wrap"
+                                                           Foreground="{DynamicResource TwTextSecondaryBrush}" />
+                                            </StackPanel>
+                                            <ToggleSwitch Grid.Column="1" AutomationProperties.Name="{Binding Name}"
+                                                          IsChecked="{Binding IsEnabled, Mode=OneWay}"
+                                                          IsEnabled="{Binding !IsToggling}"
+                                                          Command="{Binding $parent[ItemsControl].((vm:WelcomeWizardViewModel)DataContext).TogglePluginEnabledCommand}"
+                                                          CommandParameter="{Binding}" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </Expander>
 
                     <!-- Shown when setup added the user to the input group: the
                          global shortcut only activates after a re-login. -->
