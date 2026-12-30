@@ -89,6 +89,7 @@ public sealed partial class DictationOrchestrator
         List<Action>? usageOnDelivery = null
     )
     {
+        string? reportedFailure = null;
         var pipelineContext = new PostProcessingContext
         {
             SourceLanguage = postProcessingLanguage,
@@ -96,6 +97,7 @@ public sealed partial class DictationOrchestrator
             ActiveAppProcessName = context.AppProcess,
             ProfileName = context.Profile?.Name,
             AudioDurationSeconds = duration,
+            ReportFailure = message => reportedFailure = message,
         };
 
         var promptAction = ResolvePromptAction(context);
@@ -174,6 +176,7 @@ public sealed partial class DictationOrchestrator
             EnglishOutputVariant = _settings.Current.EnglishOutputVariant,
             GermanOutputVariant = _settings.Current.GermanOutputVariant,
             PluginPostProcessors = pluginProcessors,
+            TakeReportedFailure = () => Interlocked.Exchange(ref reportedFailure, null),
             StepCompleted = (name, elapsed, _) => { stepTimings?.Add((name, elapsed)); },
             StatusCallback = status =>
             {
