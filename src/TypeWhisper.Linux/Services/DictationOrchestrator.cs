@@ -4871,7 +4871,10 @@ public sealed partial class DictationOrchestrator : IDisposable
                 Localization.Loc.Instance["TextInsertion.NonAsciiTypingClipboardFallback"],
             InsertionFailureReason.FocusFailed =>
                 Localization.Loc.Instance["TextInsertion.FocusFailedClipboardFallback"],
-            InsertionFailureReason.None or InsertionFailureReason.PartialTypingFailure or InsertionFailureReason.PasteRetriesExhausted or _ => Localization.Loc.Instance["TextInsertion.ClipboardFallback"],
+            InsertionFailureReason.None or InsertionFailureReason.PartialTypingFailure
+                or InsertionFailureReason.PasteRetriesExhausted or InsertionFailureReason.SessionLocked
+                => Localization.Loc.Instance["TextInsertion.ClipboardFallback"],
+            _ => throw new ArgumentOutOfRangeException(nameof(failureReason), failureReason, null),
         };
     }
 

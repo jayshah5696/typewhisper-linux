@@ -32,6 +32,8 @@ Providers defined in [[plugin-system#ASR and Transcription Providers]] process t
 
 [[src/TypeWhisper.Linux/Services/TargetAppCorrectionLearningService.cs|Correction learning]] checks focus and edits in the target field before learning a replacement. [[src/TypeWhisper.Core/Services/DictionaryService.Csv.cs|Dictionary CSV import]] reports skipped rows by reason and rejects invalid file headers before writing entries.
 
+The browser profile lookup verifies the window and tab before using an address. When the website cannot be confirmed, a matching website rule that could disable screen or clipboard context blocks capture of that source.
+
 ## Streaming preview snapshots
 
 Streaming previews replace the previous hypothesis. Polling previews retain their separate stabilization policy.
