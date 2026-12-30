@@ -48,7 +48,7 @@
                 Margin="0,0,0,18">
             <Grid Classes="snippet-heading" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
                 <StackPanel Margin="0,0,18,0">
-                    <TextBlock Text="{loc:Str Snippets.Title}"
+                    <TextBlock Text="{loc:Str Nav.Snippets}"
                                FontSize="16"
                                FontWeight="SemiBold"
                                Margin="0,0,0,4" />
