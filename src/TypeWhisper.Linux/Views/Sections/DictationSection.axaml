@@ -82,8 +82,7 @@
                             <TextBlock Text="{loc:Str Dictation.DefaultModel}"
                                        Classes="row-label"
                                        TextWrapping="Wrap" />
-                            <controls:SearchableComboBox Grid.Column="1"
-                                                         AutomationProperties.Name="{loc:Str Dictation.DefaultModel}"
+                            <controls:SearchableComboBox AutomationProperties.Name="{loc:Str Dictation.DefaultModel}"
                                                          ItemsSource="{Binding ModelOptions}"
                                                          SelectedItem="{Binding SelectedModel}"
                                                          DropDownOpened="OnModelDropDownOpened"
@@ -584,8 +583,7 @@
                               ColumnSpacing="10">
                             <TextBlock Text="{loc:Str Dictation.LocalModelAcceleration}"
                                        Classes="row-label" />
-                            <ComboBox Grid.Column="1"
-                                      AutomationProperties.Name="{loc:Str Dictation.LocalModelAcceleration}"
+                            <ComboBox AutomationProperties.Name="{loc:Str Dictation.LocalModelAcceleration}"
                                       ItemsSource="{Binding AccelerationOptions}"
                                       SelectedItem="{Binding SelectedAccelerationOption}"
                                       HorizontalAlignment="Stretch">
@@ -595,12 +593,10 @@
                                     </DataTemplate>
                                 </ComboBox.ItemTemplate>
                             </ComboBox>
-                            <Button Grid.Column="2"
-                                    Content="{Binding CudaLibraryPathActionText}"
+                            <Button Content="{Binding CudaLibraryPathActionText}"
                                     Command="{Binding AddCudaLibraryPathToShellProfileCommand}"
                                     IsVisible="{Binding ShowCudaLibraryPathAction}" />
-                            <Button Grid.Column="2"
-                                    Content="{Binding DownloadCudaRuntimeText}"
+                            <Button Content="{Binding DownloadCudaRuntimeText}"
                                     Command="{Binding DownloadCudaRuntimeCommand}"
                                     IsVisible="{Binding ShowDownloadCudaRuntimeAction}" />
                             <Button Classes="small-action"

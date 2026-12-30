@@ -205,6 +205,7 @@ public partial class WelcomeWizardViewModel : ObservableObject
         RefreshStepDots();
 
         HotkeyText = _hotkey.CurrentHotkeyString;
+        Loc.Instance.LanguageChanged += OnLanguageChanged;
     }
 
     public ObservableCollection<WizardModelRow> AvailableModels { get; } = [];
@@ -360,6 +361,7 @@ public partial class WelcomeWizardViewModel : ObservableObject
             return;
         }
 
+        Loc.Instance.LanguageChanged -= OnLanguageChanged;
         _pluginManager.PluginStateChanged -= _pluginStateChangedHandler;
         _models.PropertyChanged -= _modelStateChangedHandler;
         _audio.LevelChanged -= OnAudioLevelChanged;
@@ -528,6 +530,33 @@ public partial class WelcomeWizardViewModel : ObservableObject
             ?? (models.Count > 0 ? models[0] : null);
 
         bool Fits(WizardModelRow model) => ultraFits || model.ModelId != DefaultLocalModelId;
+    }
+
+    private void OnLanguageChanged(object? sender, EventArgs e)
+    {
+        if (!IsAbandoned)
+            LoadExtensions();
+    }
+
+    private void LoadExtensions()
+    {
+        ExtensionPlugins.Clear();
+        foreach (var p in _pluginManager.AllPlugins)
+        {
+            var (name, description) = PluginLocalization.GetManifestText(p);
+            ExtensionPlugins.Add(
+                new PluginRow(
+                    null,
+                    p.Manifest.Id,
+                    name,
+                    p.Manifest.Version,
+                    description,
+                    p.Metadata,
+                    false,
+                    _pluginManager.IsEnabled(p.Manifest.Id)
+                )
+            );
+        }
     }
 
     private void LoadMics()

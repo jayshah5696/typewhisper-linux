@@ -321,4 +321,35 @@ public partial class HistorySection : UserControl
             Trace.WriteLine($"[HistorySection] Delete selected failed: {ex.Message}");
         }
     }
+
+    // ReSharper disable once AsyncVoidEventHandlerMethod -- Avalonia UI event handler; the void return is required by the RoutedEventHandler delegate signature
+    private async void OnDeleteRecord(object? sender, RoutedEventArgs e)
+    {
+        if (
+            DataContext is not HistorySectionViewModel viewModel
+            || sender is not Button { Tag: HistoryRecordRow row }
+        )
+        {
+            return;
+        }
+
+        try
+        {
+            var dialog = new MessageDialogWindow();
+            var confirmed = await dialog.ShowConfirmationAsync(
+                Loc.Instance["History.DeleteEntryTitle"],
+                Loc.Instance["History.DeleteEntryMessage"],
+                Loc.Instance["Common.Delete"]
+            );
+
+            if (confirmed)
+            {
+                viewModel.DeleteRecordCommand.Execute(row);
+            }
+        }
+        catch (Exception ex)
+        {
+            Trace.WriteLine($"[HistorySection] Delete record failed: {ex.Message}");
+        }
+    }
 }

@@ -642,18 +642,7 @@ public partial class DictationSectionViewModel : ObservableObject
                 };
             }
 
-            var text = status.DisplayText;
-            if (!string.IsNullOrWhiteSpace(status.Detail))
-            {
-                text += " — " + status.Detail;
-            }
-
-            if (status.RequiresRestart)
-            {
-                text += " " + Loc.Instance["Dictation.RestartToApply"];
-            }
-
-            return text;
+            return FormatAccelerationStatus(status);
         }
     }
 
@@ -661,6 +650,39 @@ public partial class DictationSectionViewModel : ObservableObject
         LocalModelAcceleration == AppSettings.LocalModelAccelerationWebGpu
             ? "WebGPU runs supported model operations on the GPU. Sherpa runs unsupported operations on the CPU. On our Radeon 780M, Parakeet decode after stop took 656 ms with WebGPU and 174 ms with CPU at the median across 50 clips. Parakeet shows text only after it decodes the full recording."
             : string.Empty;
+    internal static string FormatAccelerationStatus(TranscriptionAccelerationStatus status)
+    {
+        // The SDK carries diagnostic text. Translate only exact stock messages
+        // for the matching backend. Device names and provider diagnostics pass through.
+        var text = (status.ActiveBackend, status.DisplayText) switch
+        {
+            (TranscriptionAccelerationBackend.Cpu, "Using CPU") => Loc.Instance["Dictation.AccelCpuActive"],
+            (TranscriptionAccelerationBackend.NvidiaCuda, "Using NVIDIA CUDA") => Loc.Instance["Dictation.AccelCudaActive"],
+            (TranscriptionAccelerationBackend.Vulkan, "Using Vulkan") => Loc.Instance["Dictation.AccelVulkanActive"],
+            _ => status.DisplayText,
+        };
+        if (!string.IsNullOrWhiteSpace(status.Detail))
+        {
+            const string gpuFallback =
+                "The engine stopped unexpectedly on the graphics card, so TypeWhisper switched it to the CPU. "
+                + "Change the acceleration setting to try the graphics card again.";
+            const string qwenCpuOnly = "Qwen3-ASR always runs on the CPU; a graphics card does not make it faster.";
+            var detail = (status.ActiveBackend, status.DisplayText, status.Detail) switch
+            {
+                (TranscriptionAccelerationBackend.Cpu, "Using CPU", gpuFallback) => Loc.Instance["Dictation.AccelGpuFallback"],
+                (TranscriptionAccelerationBackend.Cpu, "Using CPU", qwenCpuOnly) => Loc.Instance["Dictation.AccelQwenCpuOnly"],
+                _ => status.Detail,
+            };
+            text += " — " + detail;
+        }
+
+        if (status.RequiresRestart)
+        {
+            text += " " + Loc.Instance["Dictation.RestartToApply"];
+        }
+
+        return text;
+    }
 
     public AccelerationOption? SelectedAccelerationOption
     {
@@ -2974,8 +2996,10 @@ public partial class DictationSectionViewModel : ObservableObject
 
 /// <summary>A choice in the default model picker.</summary>
 /// <param name="IsUnlisted">The saved default, missing from its provider's model list.</param>
-public sealed record DictationModelOption(string ModelId, string DisplayName, string EngineName, bool IsUnlisted = false)
+public sealed record DictationModelOption(string ModelId, string DisplayName, string EngineName, bool IsUnlisted = false) : IKeyedChoice
 {
+    string IKeyedChoice.Value => ModelId;
+
     // A collapsed ComboBox announces its selected item through ToString().
     public override string ToString() => DisplayLabel;
 
