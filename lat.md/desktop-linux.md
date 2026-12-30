@@ -71,7 +71,7 @@ The watch folder transcribes audio files that appear in one folder. Subfolders a
 
 [[src/TypeWhisper.Linux/Services/WatchFolderService.cs|The watch folder service]] queues only the file that a create, change, or rename event names, so the cost of an event does not grow with the folder. Files are processed in the order they arrive.
 
-The watcher clears a denied path when the file is deleted or renamed, so a replacement can be considered on a subsequent event. It rescans the folder if the watcher loses events.
+The watcher clears a denied path when the file is deleted or renamed, so a replacement can be considered on a subsequent event. A periodic scan also retries a denial whose history write failed. The watcher rescans the folder if it loses events.
 
 ## Desktop startup
 

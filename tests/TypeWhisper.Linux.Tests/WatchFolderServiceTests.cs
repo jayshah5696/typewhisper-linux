@@ -259,13 +259,13 @@ public sealed class WatchFolderServiceTests : IDisposable
                 AtomicFileWrite.WriteAllText(target, contents);
             });
         var firstPass = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var secondPass = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var denialReported = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         service.FileProcessed += (_, item) =>
         {
             switch (item.FileName)
             {
                 case "b-ready.wav": firstPass.TrySetResult(); break;
-                case "c-rescan.wav": secondPass.TrySetResult(); break;
+                case "a-locked.wav": denialReported.TrySetResult(); break;
             }
         };
         try
@@ -273,8 +273,8 @@ public sealed class WatchFolderServiceTests : IDisposable
             File.SetUnixFileMode(path, UnixFileMode.None);
             service.Start(CreateOptions(folder, Path.Join(_tempDir, "out")), TranscribeAsync);
             await firstPass.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            File.WriteAllBytes(Path.Join(folder, "c-rescan.wav"), [3]);
-            await secondPass.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            // File events only queue the named file. The periodic scan retries the denied source.
+            await denialReported.Task.WaitAsync(TimeSpan.FromSeconds(15));
 
             var failure = Assert.Single(service.History, item => !item.Success);
             Assert.Equal("a-locked.wav", failure.FileName);
