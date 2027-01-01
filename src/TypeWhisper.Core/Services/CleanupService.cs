@@ -111,6 +111,9 @@ public sealed partial class CleanupService
         ProfileStylePreset? stylePreset = null
     )
     {
+        // Line breaks at the edges are spoken "new line" commands, not noise.
+        var leadingBreaks = EdgeLineBreaks.Leading(text);
+        var trailingBreaks = EdgeLineBreaks.Trailing(text);
         var cleaned = text.Trim();
         cleaned = LeadingNoiseRegex().Replace(cleaned, "");
         cleaned = TrailingNoiseRegex().Replace(cleaned, "");
@@ -139,7 +142,7 @@ public sealed partial class CleanupService
         cleaned = WhitespaceBeforePunctuationRegex().Replace(cleaned, "$1");
         cleaned = DuplicateCommaRegex().Replace(cleaned, ",");
         cleaned = RepeatedInlineWhitespaceRegex().Replace(cleaned, " ").Trim();
-        return ApplyBasicSentenceCasing(cleaned);
+        return leadingBreaks + ApplyBasicSentenceCasing(cleaned) + trailingBreaks;
     }
 
     private static string ApplyBacktrack(string text)

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
+using TypeWhisper.Core.Services;
 using TypeWhisper.PluginSDK;
 using TypeWhisper.PluginSDK.WebSockets;
 
@@ -303,10 +304,13 @@ internal sealed class MetaRealtimeTranscriptCollector
         {
             var joined = string.Join(" ", _reported);
             var lines = string.Join("\n", _reported);
+            var hostJoined = JoinTurns(_reported);
             if (IsSegmentPrefix(transcript, joined))
                 remaining = transcript[joined.Length..];
             else if (IsSegmentPrefix(transcript, lines))
                 remaining = transcript[lines.Length..];
+            else if (IsSegmentPrefix(transcript, hostJoined))
+                remaining = transcript[hostJoined.Length..];
             else
             {
                 Trace.WriteLine($"Meta terminal transcript mismatch: revised reported final text; reported segments={_reported.Count}; reported length={joined.Length}; terminal length={transcript.Length}.");
@@ -315,7 +319,7 @@ internal sealed class MetaRealtimeTranscriptCollector
         }
         else if (string.IsNullOrWhiteSpace(transcript))
         {
-            remaining = string.Join("\n", _turns.Values
+            remaining = JoinTurns(_turns.Values
                 .Where(turn => turn is { Complete: true, Reported: false }
                     && !string.IsNullOrWhiteSpace(turn.Transcript))
                 .OrderBy(turn => turn.Id)
@@ -361,8 +365,11 @@ internal sealed class MetaRealtimeTranscriptCollector
             parts.Add(UsesDiarization ? FormatTurn(turn) : turn.Transcript);
         }
 
-        return string.Join("\n", parts);
+        return JoinTurns(parts);
     }
+
+    private string JoinTurns(IEnumerable<string> turns) =>
+        UsesDiarization ? string.Join("\n", turns) : turns.Aggregate("", TranscriptSegmentJoiner.Append);
 
     private string BuildSnapshot()
     {
@@ -377,7 +384,7 @@ internal sealed class MetaRealtimeTranscriptCollector
             if (!string.IsNullOrWhiteSpace(_interim))
                 parts.Add(FormatInterim());
 
-            return string.Join(UsesDiarization ? "\n" : " ", parts);
+            return JoinTurns(parts);
         }
 
         if (!UsesDiarization)

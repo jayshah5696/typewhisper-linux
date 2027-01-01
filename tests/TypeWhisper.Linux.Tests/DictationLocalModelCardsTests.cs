@@ -16,6 +16,7 @@ using Xunit;
 
 namespace TypeWhisper.Linux.Tests;
 
+// ReSharper disable AccessToDisposedClosure -- every lambda has run before its test disposes the context.
 public sealed class DictationLocalModelCardsTests
 {
     [Fact]
@@ -92,14 +93,14 @@ public sealed class DictationLocalModelCardsTests
         {
             HasCudaGpu = true, HasCudaRuntimeLibraries = true,
         });
-        context.Sut.UseLocalModelCommand.Execute(context.Card("small"));
+        context.OnUi(() => context.Sut.UseLocalModelCommand.Execute(context.Card("small")));
         await context.WaitUntilAsync(() => context.Card("small").IsActive);
         if (cleared)
-            await context.Sut.ClearGpuRuntimeCommand.ExecuteAsync(null);
+            await context.OnUiAsync(() => context.Sut.ClearGpuRuntimeCommand.ExecuteAsync(null));
         else
             context.Sut.IsDownloadingCudaRuntime = true;
 
-        context.Sut.LocalModelAcceleration = AppSettings.LocalModelAccelerationNvidiaCuda;
+        context.OnUi(() => context.Sut.LocalModelAcceleration = AppSettings.LocalModelAccelerationNvidiaCuda);
         await context.WaitUntilAsync(() => context.Sut.LocalModelAcceleration == AppSettings.LocalModelAccelerationCpu);
         Assert.False(context.Sut.ShowDownloadCudaRuntimeAction);
         Assert.Equal(Loc.Instance[expected], context.Sut.CudaSetupStatus);
@@ -115,14 +116,76 @@ public sealed class DictationLocalModelCardsTests
         {
             HasCudaGpu = true, HasCudaRuntimeLibraries = true,
         });
-        context.Sut.UseLocalModelCommand.Execute(context.Card("small"));
+        context.OnUi(() => context.Sut.UseLocalModelCommand.Execute(context.Card("small")));
         await context.WaitUntilAsync(() => context.Card("small").IsActive);
-        context.Sut.LocalModelAcceleration = AppSettings.LocalModelAccelerationNvidiaCuda;
+        context.OnUi(() => context.Sut.LocalModelAcceleration = AppSettings.LocalModelAccelerationNvidiaCuda);
         await context.WaitUntilAsync(() => context.Sut.LocalModelAcceleration == AppSettings.LocalModelAccelerationCpu);
 
         Assert.True(context.Sut.ShowDownloadCudaRuntimeAction);
         Assert.False(context.Sut.ShowCudaLibraryPathAction);
         Assert.Equal(Loc.Instance["Dictation.CudaRuntimeMissing"], context.Sut.CudaSetupStatus);
+    }
+
+    [Fact]
+    public async Task CanceledGpuFileDownload_IsNotShownAsActiveAndCanBeTriedAgain()
+    {
+        var local = new DownloadableEngine { DownloadGate = new TaskCompletionSource(), GpuFilesMissing = true };
+        local.Downloaded.Add("small");
+        using var context = new CardsTestContext(local);
+        context.Settings.Object.Update(s => s with { LocalModelAcceleration = AppSettings.LocalModelAccelerationVulkan });
+        var small = context.Card("small");
+        context.OnUi(() => context.Sut.UseLocalModelCommand.Execute(small));
+        await context.WaitUntilAsync(() => local.DownloadStarted.Task.IsCompleted && small.ShowCancel);
+        Assert.Equal(Loc.Instance["Dictation.ModelCardStateDownloadingGpu"], small.StateText);
+
+        context.OnUi(() => context.Sut.CancelLocalModelDownloadCommand.Execute(small));
+        await context.WaitUntilAsync(() => local.LoadCount == 1 && !small.ShowProgress);
+
+        Assert.False(small.IsActive);
+        Assert.Equal(Loc.Instance["Dictation.ModelCardGpuCanceled"], small.BadgeText);
+        Assert.Equal(Loc.Instance["Dictation.ModelCardStateGpuCanceled"], small.StateText);
+        Assert.Equal(Loc.Instance["Dictation.ModelCardRetry"], small.UseText);
+        Assert.True(small is { ShowUse: true, CanUse: true });
+
+        // Without a graphics card in use there is nothing to try again.
+        context.OnUi(() => context.Sut.LocalModelAcceleration = AppSettings.LocalModelAccelerationCpu);
+        await context.WaitUntilAsync(() => small is { IsActive: true, CanUse: false });
+        context.Settings.Object.Update(s => s with { LocalModelAcceleration = AppSettings.LocalModelAccelerationVulkan });
+
+        local.DownloadGate.SetResult();
+        await context.Models.EnsureModelLoadedAsync(small.ModelId);
+        await context.WaitUntilAsync(() => small is { IsActive: false, CanUse: true });
+        Assert.True(local.GpuFilesMissing);
+        context.OnUi(() => context.Sut.UseLocalModelCommand.Execute(small));
+        await context.WaitUntilAsync(() => !local.GpuFilesMissing && small is { IsActive: true, CanUse: false });
+    }
+
+    [Fact]
+    public async Task DownloadCudaRuntime_AlsoMovesAModelWhoseOwnDownloadWasCanceled()
+    {
+        var local = new DownloadableEngine
+        {
+            ProvisionsCudaRuntimeOnDemand = true, IsCudaRuntimeProvisioned = true, DownloadGate = new TaskCompletionSource(),
+        };
+        local.Downloaded.Add("small");
+        using var context = new CardsTestContext(local);
+        context.Commands.RaiseSnapshotChangedForTests(context.Commands.GetSnapshot() with { HasCudaGpu = true });
+        var small = context.Card("small");
+        context.OnUi(() => context.Sut.UseLocalModelCommand.Execute(small));
+        await context.WaitUntilAsync(() => context.Models.ActiveTranscriptionPlugin is not null && context.Sut.CanUseCuda);
+        context.OnUi(() => context.Sut.LocalModelAcceleration = AppSettings.LocalModelAccelerationNvidiaCuda);
+        await context.WaitUntilAsync(() => local.LoadCount == 2 && small.IsActive);
+
+        local.GpuFilesMissing = true;
+        local.IsCudaRuntimeProvisioned = false;
+        var reload = context.Models.DownloadAndLoadModelAsync(small.ModelId);
+        await context.WaitUntilAsync(() => local.DownloadStarted.Task.IsCompleted && small.ShowCancel);
+        context.OnUi(() => context.Sut.CancelLocalModelDownloadCommand.Execute(small));
+        await reload.WaitAsync(TimeSpan.FromSeconds(5));
+        await context.WaitUntilAsync(() => local.LoadCount == 3 && small is { IsActive: false, CanUse: true });
+
+        context.OnUi(() => context.Sut.DownloadCudaRuntimeCommand.Execute(null));
+        await context.WaitUntilAsync(() => local.LoadCount == 4 && small.IsActive);
     }
 
     [Fact]
@@ -182,7 +245,7 @@ public sealed class DictationLocalModelCardsTests
         using var context = new CardsTestContext(local);
         var small = context.Card("small");
 
-        context.Sut.UseLocalModelCommand.Execute(small);
+        context.OnUi(() => context.Sut.UseLocalModelCommand.Execute(small));
         await context.WaitUntilAsync(() => local.LoadCount == 1 && small.IsActive);
 
         Assert.Equal(small.ModelId, context.Sut.SelectedModel?.ModelId);
@@ -201,12 +264,13 @@ public sealed class DictationLocalModelCardsTests
         local.Downloaded.Add("small");
         using var context = new CardsTestContext(local);
         var card = context.Card("small");
-        context.Sut.UseLocalModelCommand.Execute(card);
+        context.OnUi(() => context.Sut.UseLocalModelCommand.Execute(card));
         await context.WaitUntilAsync(() => card.IsActive);
 
-        var message = fromCard
+        string? message = null;
+        await context.OnUiAsync(async () => message = fromCard
             ? await context.Sut.DeleteLocalModelAsync(card)
-            : await context.Sut.DeleteSelectedModelAsync();
+            : await context.Sut.DeleteSelectedModelAsync());
 
         Assert.Equal(Loc.Instance.GetString("Dictation.ModelDeleteFailed", "Read-only folder"), message);
         Assert.Equal(card.ModelId, context.Sut.SelectedModel?.ModelId);
@@ -221,11 +285,11 @@ public sealed class DictationLocalModelCardsTests
         var local = new DownloadableEngine();
         local.Downloaded.UnionWith(["small", "large"]);
         using var context = new CardsTestContext(local);
-        context.Sut.UseLocalModelCommand.Execute(context.Card("small"));
+        context.OnUi(() => context.Sut.UseLocalModelCommand.Execute(context.Card("small")));
         await context.WaitUntilAsync(() => context.Card("small").IsActive);
         var large = context.Card("large");
 
-        await context.Sut.DeleteLocalModelAsync(large);
+        await context.OnUiAsync(() => context.Sut.DeleteLocalModelAsync(large));
 
         Assert.DoesNotContain("large", local.Downloaded);
         Assert.True(large.ShowDownload);
@@ -238,14 +302,13 @@ public sealed class DictationLocalModelCardsTests
         var local = new DownloadableEngine { DownloadGate = new TaskCompletionSource() };
         using var context = new CardsTestContext(local);
         var large = context.Card("large");
-        context.Sut.SelectedModel = context.Sut.ModelOptions.Single(option => option.ModelId == large.ModelId);
-        await local.DownloadStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        await context.WaitUntilAsync(() => large.ShowCancel);
-        context.Sut.CancelLocalModelDownloadCommand.Execute(large);
+        context.OnUi(() => context.Sut.SelectedModel = context.Sut.ModelOptions.Single(option => option.ModelId == large.ModelId));
+        await context.WaitUntilAsync(() => local.DownloadStarted.Task.IsCompleted && large.ShowCancel);
+        context.OnUi(() => context.Sut.CancelLocalModelDownloadCommand.Execute(large));
         await context.WaitUntilAsync(() => large.ShowDownload);
         local.DownloadGate.SetResult();
 
-        await context.Sut.DownloadLocalModelCommand.ExecuteAsync(large);
+        await context.OnUiAsync(() => context.Sut.DownloadLocalModelCommand.ExecuteAsync(large));
         await context.WaitUntilAsync(() => large.IsActive);
 
         Assert.Equal(1, local.LoadCount);
@@ -838,7 +901,10 @@ public sealed class DictationLocalModelCardsTests
     [Fact]
     public async Task RawTest_LegacyAutoCpuProviderDoesNotProbeOrRequestCuda()
     {
-        var local = new DownloadableEngine();
+        var local = new DownloadableEngine
+        {
+            SupportedAccelerationBackends = [TranscriptionAccelerationBackend.Cpu, TranscriptionAccelerationBackend.Vulkan],
+        };
         local.Downloaded.Add("small");
         TranscriptionAccelerationPreference? started = null;
         await using var isolated = new IsolatedTranscriptionEngine(local,
@@ -1164,16 +1230,44 @@ public sealed class DictationLocalModelCardsTests
         public LocalModelCard Card(string modelId) =>
             Sut.LocalModelCards.Single(card => card.ModelId.EndsWith(":" + modelId, StringComparison.Ordinal));
 
+        /// <summary>Runs like a click: what the view model awaits here resumes only in <see cref="WaitUntilAsync" />.</summary>
+        public void OnUi(Action action)
+        {
+            var previous = SynchronizationContext.Current;
+            SynchronizationContext.SetSynchronizationContext(new QueueContext(_pending));
+            try
+            {
+                action();
+            }
+            finally
+            {
+                SynchronizationContext.SetSynchronizationContext(previous);
+            }
+        }
+
+        public async Task OnUiAsync(Func<Task> action)
+        {
+            var task = Task.CompletedTask;
+            OnUi(() => task = action());
+            await WaitUntilAsync(() => task.IsCompleted);
+            await task;
+        }
+
         public async Task WaitUntilAsync(Func<bool> predicate)
         {
             for (var attempt = 0; attempt < 500; attempt++)
             {
-                while (_pending.TryDequeue(out var job))
+                var reached = false;
+                OnUi(() =>
                 {
-                    job();
-                }
+                    while (_pending.TryDequeue(out var job))
+                    {
+                        job();
+                    }
 
-                if (predicate())
+                    reached = predicate();
+                });
+                if (reached)
                 {
                     return;
                 }
@@ -1221,6 +1315,11 @@ public sealed class DictationLocalModelCardsTests
         Assert.Contains("cancel", context.Sut.CudaSetupStatus, StringComparison.OrdinalIgnoreCase);
     }
 
+    private sealed class QueueContext(ConcurrentQueue<Action> queue) : SynchronizationContext
+    {
+        public override void Post(SendOrPostCallback d, object? state) => queue.Enqueue(() => d(state));
+    }
+
     private sealed class DownloadableEngine : ITranscriptionEngineRole
     {
         public HashSet<string> Downloaded { get; } = [];
@@ -1238,13 +1337,14 @@ public sealed class DictationLocalModelCardsTests
         public Task ClearCudaRuntimeAsync(CancellationToken ct) => Task.CompletedTask;
         public bool SupportsTranslation => false;
         public bool ProvisionsCudaRuntimeOnDemand { get; init; }
-        public bool IsCudaRuntimeProvisioned { get; private set; }
+        public bool IsCudaRuntimeProvisioned { get; set; }
         public int CudaPrepareCalls { get; private set; }
         public TaskCompletionSource? CudaPreparation { get; set; }
         public async Task EnsureCudaRuntimeReadyAsync(IProgress<double>? progress, CancellationToken ct)
         {
             CudaPrepareCalls++;
             if (CudaPreparation is not null) await CudaPreparation.Task.WaitAsync(ct);
+            GpuFilesMissing = false;
             IsCudaRuntimeProvisioned = true;
         }
         public string? SelectedModelId { get; private set; }
@@ -1261,8 +1361,6 @@ public sealed class DictationLocalModelCardsTests
         public bool StorageUnavailable { get; init; }
         public ITranscriptionHardwareSelection? HardwareSelection { get; init; }
         public TranscriptionAccelerationStatus AccelerationStatus { get; set; } = new(TranscriptionAccelerationBackend.Cpu, "CPU") { IsModelLoaded = false };
-        public IReadOnlyList<TranscriptionAccelerationBackend> SupportedAccelerationBackends =>
-            [TranscriptionAccelerationBackend.Cpu, TranscriptionAccelerationBackend.Vulkan];
 
         public bool IsModelDownloaded(string modelId)
         {
@@ -1290,6 +1388,25 @@ public sealed class DictationLocalModelCardsTests
             {
                 Downloaded.Add(modelId);
             }
+        }
+
+        public bool GpuFilesMissing { get; set; }
+
+        public IReadOnlyList<TranscriptionAccelerationBackend> SupportedAccelerationBackends { get; init; } =
+        [
+            TranscriptionAccelerationBackend.Cpu, TranscriptionAccelerationBackend.NvidiaCuda,
+            TranscriptionAccelerationBackend.Vulkan,
+        ];
+
+        public bool NeedsAccelerationDownload(string modelId, TranscriptionAccelerationPreference preference) =>
+            GpuFilesMissing;
+
+        public async Task DownloadAccelerationFilesAsync(
+            string modelId, TranscriptionAccelerationPreference preference, IProgress<double>? progress, CancellationToken ct)
+        {
+            DownloadStarted.TrySetResult();
+            await DownloadGate!.Task.WaitAsync(ct);
+            GpuFilesMissing = false;
         }
 
         public bool DenyDelete { get; init; }

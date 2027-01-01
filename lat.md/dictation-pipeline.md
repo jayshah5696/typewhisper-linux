@@ -38,7 +38,7 @@ The browser profile lookup verifies the window and tab before using an address. 
 
 Streaming previews replace the previous hypothesis. Polling previews retain their separate stabilization policy.
 
-[[src/TypeWhisper.Linux/Services/StreamingTranscriptionCoordinator.cs|The coordinator]] joins completed segments with the current hypothesis. [[src/TypeWhisper.Linux/Services/StreamingTranscriptState.cs|The transcript state]] accepts that complete snapshot without splicing an obsolete prefix into a correction. Empty snapshots clear a retracted preview. Session versions and commit revisions reject stale correction work in both modes. [[tests/TypeWhisper.Linux.Tests/StreamingTranscriptStateTests.cs|Focused tests]] cover corrections, retractions and concurrent callbacks.
+[[src/TypeWhisper.Linux/Services/StreamingTranscriptionCoordinator.cs|The coordinator]] joins completed segments with a space via [[src/TypeWhisper.Core/Services/TranscriptSegmentJoiner.cs|TranscriptSegmentJoiner]] (or newlines for speaker-labeled engines) plus the current hypothesis. [[src/TypeWhisper.Linux/Services/StreamingTranscriptState.cs|The transcript state]] accepts that complete snapshot without splicing an obsolete prefix into a correction; empty snapshots clear a retracted preview while ignoring an initial blank event when nothing has been shown. Session versions and commit revisions reject stale correction work in both modes. [[tests/TypeWhisper.Linux.Tests/StreamingTranscriptStateTests.cs|Focused tests]] cover corrections, retractions and concurrent callbacks.
 
 ## Streaming completion and close
 
@@ -64,9 +64,9 @@ On Linux desktops, input delivery interacts with the active display server:
 - In [[src/TypeWhisper.Linux/Services/TextInsertionService.cs]], non-ASCII text falls back to clipboard paste when no Unicode-capable typing backend (`xdotool` or `wtype`) is available, avoiding dropped glyphs in `ydotool`.
 - The Preserve clipboard content setting controls whether paste restores the prior clipboard payload or leaves the dictated text on the clipboard.
 
-A clipboard write returns as soon as `wl-copy` or `xclip` exits. The daemon each tool leaves behind keeps the output pipes open, so [[src/TypeWhisper.Linux/Services/ProcessRunner.cs|the process runner]] does not wait for them after a successful exit. A failed exit still gets the normal drain, which keeps the tool's whole error message. Paste reads the clipboard back before it sends the shortcut, so the write itself needs no settling delay.
+A clipboard write returns as soon as `wl-copy` or `xclip` exits, and retries `wl-copy` once if the first attempt times out. The daemon each tool leaves behind keeps the output pipes open, so [[src/TypeWhisper.Linux/Services/ProcessRunner.cs|the process runner]] does not wait for them after a successful exit. A failed exit still gets the normal drain, which keeps the tool's whole error message. Paste reads the clipboard back before it sends the shortcut, so the write itself needs no settling delay.
 
-When accessibility confirms that the text arrived, the old clipboard is restored at once. Otherwise the dictated text stays for 750 ms after the paste shortcut, or 850 ms on KDE, because a busy target can read the clipboard late and would then paste the old content.
+When accessibility confirms that the text arrived, the old clipboard is restored at once. Otherwise the dictated text stays for 750 ms after the paste shortcut, or 850 ms on KDE, because a busy target can read the clipboard late and would then paste the old content. For auto-Enter into an app that has never confirmed a paste, Enter waits only that floor delay while clipboard restoration still waits the full 2 s confirmation window.
 
 [[src/TypeWhisper.Linux/Services/Insertion/RichClipboardWriter.cs|Rich clipboard restoration]] republishes captured X11 MIME payloads after Auto or Clipboard paste. On Wayland, [[src/TypeWhisper.Linux/Services/Insertion/WaylandDataControlClipboard.cs|clipboard restoration]] uses the compositor's data control protocol when available and checks that the app still owns the clipboard before restoring it. [[src/TypeWhisper.Linux/Services/Insertion/CompoundTextDecoder.cs|COMPOUND_TEXT decoding]] preserves clipboards whose X11 or Xwayland owner offers text only as `COMPOUND_TEXT`.
 
@@ -80,7 +80,7 @@ At dictation start, [[src/TypeWhisper.Linux/Services/DictationOrchestrator.cs|th
 
 The prompt palette runs a saved prompt or a typed one-off instruction on the selected text and shows the result before it replaces anything.
 
-[[src/TypeWhisper.Linux/Services/PromptPaletteService.cs|The palette service]] captures the selection, streams the reply into the preview, and inserts it only when the user accepts. Escape leaves the original text. Prompts that hand their result to a plugin action skip the preview. [[src/TypeWhisper.Linux/Services/PromptPaletteChoices.cs|The choices]] put the prompt used last on top and add the typed words as a one-off instruction.
+[[src/TypeWhisper.Linux/Services/PromptPaletteService.cs|The palette service]] captures the selection, streams the reply into the preview, and inserts it only when the user accepts. Escape leaves the original text. Prompts that hand their result to a plugin action skip the preview. [[src/TypeWhisper.Linux/Services/PaletteTargetFocus.cs|Target focus restoration]] activates the originating window when the user accepts from an active palette; if the user switched away, the palette skips focus theft and copies the answer to the clipboard instead, keeping failed deliveries in [[src/TypeWhisper.Core/Services/RecentTranscriptionStore.cs|recent transcriptions]]. [[src/TypeWhisper.Linux/Services/PromptPaletteChoices.cs|The choices]] put the prompt used last on top and add the typed words as a one-off instruction.
 
 ## Dictation Recovery and History
 

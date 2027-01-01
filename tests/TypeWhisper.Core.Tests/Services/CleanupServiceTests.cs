@@ -339,4 +339,14 @@ public sealed class CleanupServiceTests
 
         Assert.Contains(expectedSuffixFragment, prompt);
     }
+
+    [Theory]
+    [InlineData("umm hello there\n", "Hello there\n")]
+    [InlineData("hello there,\n\n", "Hello there\n\n")]
+    [InlineData("\nhello there", "\nHello there")]
+    [InlineData("bullet list apples bananas\n", "- Apples\n- bananas\n")]
+    public void Clean_Light_KeepsLineBreaksAtTheEdges(string input, string expected)
+    {
+        Assert.Equal(expected, _sut.Clean(input, CleanupLevel.Light));
+    }
 }

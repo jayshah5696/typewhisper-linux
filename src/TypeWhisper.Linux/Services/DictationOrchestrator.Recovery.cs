@@ -37,7 +37,7 @@ public sealed partial class DictationOrchestrator
                         ? timeout.Value : TimeSpan.FromSeconds(5));
                     try
                     {
-                        var reused = await draft.ReuseAsync(text.Trim(), capture, budget.Token, sourceLanguage, stylePreset);
+                        var reused = await draft.ReuseAsync(text, capture, budget.Token, sourceLanguage, stylePreset);
                         if (reused is not null)
                         {
                             Trace.WriteLine("[LiveCleanup] Reused matching draft for final cleanup.");
@@ -75,7 +75,8 @@ public sealed partial class DictationOrchestrator
     private PipelineOptions BuildPipelineOptions(
         RecordingContext context,
         double duration,
-        string? postProcessingLanguage,
+        string? formattingLanguage,
+        string? translationSourceLanguage,
         string? configuredLanguage,
         IReadOnlyList<string> languageHints,
         bool translate,
@@ -92,7 +93,7 @@ public sealed partial class DictationOrchestrator
         string? reportedFailure = null;
         var pipelineContext = new PostProcessingContext
         {
-            SourceLanguage = postProcessingLanguage,
+            SourceLanguage = formattingLanguage,
             ActiveAppName = context.AppTitle,
             ActiveAppProcessName = context.AppProcess,
             ProfileName = context.Profile?.Name,
@@ -128,7 +129,7 @@ public sealed partial class DictationOrchestrator
             ))
             .ToList();
 
-        return BuildPreCleanupOptions(context, postProcessingLanguage, configuredLanguage,
+        return BuildPreCleanupOptions(context, formattingLanguage, configuredLanguage,
             languageHints, translate, engineSupportsTranslation, engineProviderId, engineModelId) with
         {
             DictionaryCorrector = SelectFinalDictionaryCorrector(
@@ -139,6 +140,7 @@ public sealed partial class DictationOrchestrator
                     return _dictionary.PreviewCorrections(text);
                 }
             ),
+            VoiceCommandParser = CreateVoiceCommandParser(context, usedPreviewFallback, skipVocabularyBooster),
             VocabularyBooster = !skipVocabularyBooster && _settings.Current.VocabularyBoostingEnabled
                 ? _vocabularyBoosting.Apply
                 : null,
@@ -154,7 +156,7 @@ public sealed partial class DictationOrchestrator
                             },
                             token,
                             timeout: TimeSpan.FromSeconds(context.CleanupTimeoutSeconds),
-                            sourceLanguage: postProcessingLanguage,
+                            sourceLanguage: formattingLanguage,
                             stylePreset: context.Profile?.StylePreset,
                             outcome: result => context.CleanupOutcome = result,
                             referenceContext: referenceContext,
@@ -172,6 +174,7 @@ public sealed partial class DictationOrchestrator
                 ? (text, source, target, token) =>
                     _translation.TranslateAsync(text, source, target, context.Capture, token)
                 : null,
+            TranslationSourceLanguage = translationSourceLanguage ?? "auto",
             TranslationTarget = string.IsNullOrWhiteSpace(translationTarget)
                 ? null
                 : translationTarget,
@@ -196,6 +199,23 @@ public sealed partial class DictationOrchestrator
                 return Task.CompletedTask;
             },
         };
+    }
+
+    private Func<string, VoiceCommandParseResult> CreateVoiceCommandParser(
+        RecordingContext context, bool alreadyCorrected, bool skipVocabularyBooster)
+    {
+        var clean = ResolveCleanupLevel(context, ResolvePromptAction(context)) != CleanupLevel.None;
+        var boost = !skipVocabularyBooster && _settings.Current.VocabularyBoostingEnabled;
+        return text => VoiceCommandParser.ParseSpoken(
+            text,
+            context.Profile?.AutoEnterMode != ProfileAutoEnterMode.Never,
+            words =>
+            {
+                words = boost ? _vocabularyBoosting.Apply(words) : words;
+                return alreadyCorrected ? words : _dictionary.PreviewCorrections(words);
+            },
+            words => clean ? _cleanup.PrepareLiveInput(words) : words,
+            (words, start) => _snippets.IsTriggerAt(words, start, context.Profile?.Id));
     }
 
     private PipelineOptions BuildPreCleanupOptions(RecordingContext context,
@@ -485,7 +505,9 @@ public sealed partial class DictationOrchestrator
         bool Translate,
         bool SupportsTranslation,
         string ProviderId,
-        string? ModelId);
+        string? ModelId,
+        bool SeveralLanguagesSent,
+        string? SentLanguage);
 
     /// <summary>Transcribes a saved capture with the model, task, and languages of the context's profile.</summary>
     private async Task<CaptureTranscription> TranscribeCaptureAsync(
@@ -503,6 +525,9 @@ public sealed partial class DictationOrchestrator
         await using var lease = await _models.AcquireTranscriptionAsync(modelId, cancellationToken: ct);
         var plugin = lease.Plugin;
         (selection, languageHints) = plugin.ResolveEffectiveLanguage(selection, languageHints);
+        var severalLanguagesSent = plugin.SendsSeveralLanguages(selection, languageHints);
+        var sentLanguage = severalLanguagesSent || TranscriptionLanguageSelectionInvoker.KeepsTextLanguage(plugin)
+            ? null : selection.LanguageTag;
         // The saved audio of a dictation is transcribed as the dictation it was.
         PluginTranscriptionResult result;
         using (TranscriptionRequestContext.Begin(TranscriptionPurpose.Dictation))
@@ -517,7 +542,7 @@ public sealed partial class DictationOrchestrator
             );
         }
         return new CaptureTranscription(result, selection, languageHints, translate, plugin.SupportsTranslation,
-            plugin.ProviderId, plugin.SelectedModelId);
+            plugin.ProviderId, plugin.SelectedModelId, severalLanguagesSent, sentLanguage);
     }
 
     private async Task<TranscriptionRecord> RetryRecordAsync(string recordId, CancellationToken ct)
@@ -556,7 +581,24 @@ public sealed partial class DictationOrchestrator
             var capture = await TranscribeCaptureAsync(context, wav, ct);
             transcriptionSeconds = Stopwatch.GetElapsedTime(transcriptionStarted).TotalSeconds;
             record = record with { EngineUsed = capture.ProviderId, ModelUsed = capture.ModelId };
-            var (result, selection, languageHints, translate, supportsTranslation, _, _) = capture;
+            var (result, selection, languageHints, translate, supportsTranslation, _, _, severalLanguagesSent, sentLanguage) = capture;
+            // Formatting still trusts the first chosen language; only translation and History need a known one.
+            var formattingLanguage = ResolvePostProcessingSourceLanguage(result.DetectedLanguage,
+                selection.LanguageTag, translate, supportsTranslation);
+            result = WithoutBlankLanguage(result);
+            context = context with
+            {
+                SpokenLanguageUnknown = severalLanguagesSent && result.DetectedLanguage is null,
+            };
+            // Entries saved by older versions can name a guessed language here.
+            record = record with
+            {
+                Language = result.DetectedLanguage
+                    ?? sentLanguage
+                    ?? (context.SpokenLanguageUnknown ? null : record.Language),
+            };
+            var translationSourceLanguage = ResolvePostProcessingSourceLanguage(result.DetectedLanguage,
+                context.SpokenLanguageUnknown ? null : selection.LanguageTag, translate, supportsTranslation);
             rawText = SelectRawTextWithPreviewFallback(result.Text, "", out _);
             if (string.IsNullOrWhiteSpace(rawText))
                 throw new InvalidOperationException(Loc.Instance["History.RetryEmpty"]);
@@ -565,17 +607,15 @@ public sealed partial class DictationOrchestrator
             var promptAction = ResolvePromptAction(context);
             prompt = promptAction?.SystemPrompt;
             var duration = LinuxDictationShortSpeechPolicy.ComputeDurationSeconds(wav);
-            var language = ResolvePostProcessingSourceLanguage(result.DetectedLanguage,
-                selection.LanguageTag, translate, supportsTranslation);
             // If the action became unavailable during transcription, the catch records ProcessingFailed
             // with the localized message and new raw text, preserving the previous final text.
             if (IsPromptActionUnavailable(profile?.PromptActionId, ResolvePromptAction(context) is not null))
                 throw new InvalidOperationException(Loc.Instance["History.RetryPromptActionUnavailable"]);
             // Recovery has no audio timing snapshot, so it keeps the text vocabulary booster.
             var processed = await _pipeline.ProcessAsync(rawText,
-                BuildPipelineOptions(context, duration, language, selection.LanguageTag,
+                BuildPipelineOptions(context, duration, formattingLanguage, translationSourceLanguage, selection.LanguageTag,
                     languageHints, translate, supportsTranslation, false, false, record.EngineUsed, record.ModelUsed), ct);
-            finalText = ApplyProfileStyleFormatting(context, ParseVoiceCommands(context, processed.Text).Text);
+            finalText = ApplyProfileStyleFormatting(context, ReadVoiceCommands(processed).Text);
             if (string.IsNullOrWhiteSpace(finalText))
                 throw new InvalidOperationException(Loc.Instance["History.RetryEmpty"]);
 
@@ -591,11 +631,7 @@ public sealed partial class DictationOrchestrator
                 RawText = rawText,
                 FinalText = finalText,
                 DurationSeconds = duration,
-                Language = result.DetectedLanguage
-                    ?? record.Language
-                    ?? LanguageSelectionResolver
-                        .ResolveOrAutomatic(profile?.InputLanguage, _settings.Current.Language)
-                        .LanguageTag,
+                Language = record.Language ?? ChosenSpokenLanguage(context),
                 InsertionStatus = TextInsertionStatus.CopiedToClipboard,
                 InsertionFailureReason = null,
                 CleanupLevelUsed = context.CleanupOutcome?.AppliedLevel ?? ResolveCleanupLevel(context, promptAction),

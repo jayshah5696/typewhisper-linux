@@ -23,13 +23,14 @@ public sealed class StreamingTranscriptionCoordinatorTests
         session.RaisePartial("On Monday", "en");
         session.RaisePartial("On Tuesday", "en");
         session.RaiseFinal("On Tuesday.", "en");
-        Assert.Equal(new[] { "Send the report.", "Send the report.\nOn Monday",
-            "Send the report.\nOn Tuesday", "Send the report.\nOn Tuesday." }, previews);
-        Assert.Equal("Send the report.\nOn Tuesday.", await coord.FinalizeAsync(default));
+        Assert.Equal(new[] { "Send the report.", "Send the report. On Monday",
+            "Send the report. On Tuesday", "Send the report. On Tuesday." }, previews);
+        Assert.Equal("Send the report. On Tuesday.", await coord.FinalizeAsync(default));
     }
     [Theory]
     [InlineData("de")]
     [InlineData("DE")]
+    [InlineData("German")]
     public async Task DetectedLanguage_IsLatchedFromAgreeingFinalSegments(string secondLanguage)
     {
         var session = new FakeStreamingSession();
@@ -43,7 +44,7 @@ public sealed class StreamingTranscriptionCoordinatorTests
         session.RaisePartial("Hello", "en");
         session.RaiseFinal(" ", "en");
 
-        Assert.Equal("Hallo\nWelt", await coord.FinalizeAsync(CancellationToken.None));
+        Assert.Equal("Hallo Welt", await coord.FinalizeAsync(CancellationToken.None));
         Assert.Equal("de", coord.DetectedLanguage);
     }
 
@@ -128,7 +129,7 @@ public sealed class StreamingTranscriptionCoordinatorTests
         session.RaiseFinal("world", "en");
         session.RaiseFinal("Ende", "de");
 
-        Assert.Equal("Hallo\nworld\nEnde", await coord.FinalizeAsync(CancellationToken.None));
+        Assert.Equal("Hallo world Ende", await coord.FinalizeAsync(CancellationToken.None));
         Assert.Null(coord.DetectedLanguage);
     }
 
@@ -146,7 +147,7 @@ public sealed class StreamingTranscriptionCoordinatorTests
         // stand for the whole transcript — that would let translation skip the other language.
         session.RaiseFinal("but not this part", null);
 
-        Assert.Equal("Hallo\nbut not this part", await coord.FinalizeAsync(CancellationToken.None));
+        Assert.Equal("Hallo but not this part", await coord.FinalizeAsync(CancellationToken.None));
         Assert.Null(coord.DetectedLanguage);
     }
 
@@ -164,7 +165,7 @@ public sealed class StreamingTranscriptionCoordinatorTests
         session.RaiseFinal("Hallo", null);
         session.RaiseFinal("Welt", " ");
 
-        Assert.Equal("Hallo\nWelt", await coord.FinalizeAsync(CancellationToken.None));
+        Assert.Equal("Hallo Welt", await coord.FinalizeAsync(CancellationToken.None));
         Assert.Null(coord.DetectedLanguage);
     }
 
@@ -1152,8 +1153,36 @@ public sealed class StreamingTranscriptionCoordinatorTests
         session.RaiseFinal("world");
 
         var result = await coord.FinalizeAsync(CancellationToken.None);
-        Assert.Equal("hello\nworld", result);
+        Assert.Equal("hello world", result);
         Assert.False(coord.Faulted);
+    }
+
+    [Theory]
+    [InlineData(true, "First line\nsecond line, then more. 你好，世界！")]
+    // Speaker labels: each segment is a speaker's turn.
+    [InlineData(false, "First line\nsecond line\n, then more.\n你好，\n世界！")]
+    public async Task FinalizeAsync_StartsANewLinePerSegmentOnlyForEnginesThatLabelSpeakers(
+        bool supportsHostSplitting,
+        string expected)
+    {
+        var session = new FakeStreamingSession();
+        var plugin = new FakePlugin
+        {
+            OnStartStreaming = _ => Task.FromResult<IStreamingSession>(session),
+            SupportsHostSplitting = supportsHostSplitting,
+        };
+        await using var coord = new StreamingTranscriptionCoordinator(
+            plugin, LanguageSelection.Automatic, [], 1, (_, _) => { }, _ => { });
+        await coord.StartAsync(CancellationToken.None);
+
+        session.RaiseFinal("First line\nsecond line ");
+        session.RaiseFinal("");
+        session.RaiseFinal(" \n");
+        session.RaiseFinal("\n, then more.");
+        session.RaiseFinal("你好，");
+        session.RaiseFinal("世界！");
+
+        Assert.Equal(expected, await coord.FinalizeAsync(CancellationToken.None));
     }
 
     [Fact]
@@ -1211,7 +1240,7 @@ public sealed class StreamingTranscriptionCoordinatorTests
         session.RaiseFinal("world");
 
         var result = await finalizeTask.WaitAsync(TimeSpan.FromSeconds(2));
-        Assert.Equal("hello\nworld", result);
+        Assert.Equal("hello world", result);
     }
 
     [Fact]
@@ -1272,7 +1301,7 @@ public sealed class StreamingTranscriptionCoordinatorTests
             plugin, LanguageSelection.Automatic, [], 1, (_, _) => { }, _ => { });
         await coord.StartAsync(CancellationToken.None);
 
-        Assert.Equal("hello\nworld", await coord.FinalizeAsync(CancellationToken.None));
+        Assert.Equal("hello world", await coord.FinalizeAsync(CancellationToken.None));
     }
 
     [Fact]
@@ -1816,6 +1845,7 @@ public sealed class StreamingTranscriptionCoordinatorTests
         public string? SelectedModelId => null;
         public bool SupportsTranslation => false;
         public bool SupportsStreaming => true;
+        public bool SupportsHostSplitting { get; init; } = true;
 
         public Task ActivateAsync(IPluginHostServices host) => Task.CompletedTask;
         public Task DeactivateAsync() => Task.CompletedTask;

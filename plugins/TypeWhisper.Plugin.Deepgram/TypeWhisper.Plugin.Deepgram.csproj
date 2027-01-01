@@ -13,6 +13,7 @@
         <!-- Shared connection setup for cloud requests, compiled into the plugin assembly. -->
         <Compile Include="..\Shared\Net\ProviderHttp.cs"
                  Link="Shared\Net\ProviderHttp.cs" />
+        <Compile Include="..\Shared\Net\ApiKeyValidation.cs" Link="Net\ApiKeyValidation.cs" />
     </ItemGroup>
     <ItemGroup>
         <ProjectReference Include="..\..\src\TypeWhisper.PluginSDK\TypeWhisper.PluginSDK.csproj" />

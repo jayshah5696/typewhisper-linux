@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -253,6 +254,9 @@ public sealed class DefaultDeviceChangeDispatcher : IDisposable
 /// </summary>
 public sealed class PactlDefaultDeviceWatcher : IDefaultDeviceChangeWatcher
 {
+    // Every started watcher, some of which live only as long as one recording.
+    private static readonly ConcurrentDictionary<PactlDefaultDeviceWatcher, byte> s_started = new();
+
     private readonly Func<bool> _isPactlAvailable;
     private readonly Func<PactlSubscription> _subscriptionFactory;
     private readonly Func<string?, bool> _isRelevant;
@@ -503,6 +507,7 @@ public sealed class PactlDefaultDeviceWatcher : IDefaultDeviceChangeWatcher
             // A new session retires any retry worker still sleeping from the previous one, so
             // the one scheduled below is the only one that can exist for it.
             _session++;
+            s_started.TryAdd(this, 0);
             TryRegisterSigtermHandlerLocked();
             if (SpawnLocked() is null)
             {
@@ -897,6 +902,7 @@ public sealed class PactlDefaultDeviceWatcher : IDefaultDeviceChangeWatcher
 
             Volatile.Write(ref _disposed, 1);
             Stop();
+            s_started.TryRemove(this, out _);
 
             // Only after the kill, so a second SIGTERM still runs this handler and waits above.
             IDisposable? sigtermRegistration;
@@ -907,6 +913,17 @@ public sealed class PactlDefaultDeviceWatcher : IDefaultDeviceChangeWatcher
             }
 
             sigtermRegistration?.Dispose();
+        }
+    }
+
+    /// <summary>
+    ///     Ends the <c>pactl</c> of every watcher, for a process end that skips their owners' disposal.
+    /// </summary>
+    internal static void DisposeAll()
+    {
+        foreach (var watcher in s_started.Keys)
+        {
+            watcher.Dispose();
         }
     }
 

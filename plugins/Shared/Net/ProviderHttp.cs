@@ -18,19 +18,25 @@ internal static class ProviderHttp
     private static readonly TimeSpan s_nextAddressDelay = TimeSpan.FromMilliseconds(250);
 
     /// <summary>A handler with <see cref="HttpClient" />'s defaults, including the system proxy.</summary>
-    internal static SocketsHttpHandler CreateHandler(bool allowAutoRedirect = true) => new()
+    internal static SocketsHttpHandler CreateHandler(bool allowAutoRedirect = true, IWebProxy? proxy = null)
     {
-        AllowAutoRedirect = allowAutoRedirect,
-        ConnectTimeout = s_connectTimeout,
-        ConnectCallback = static async (context, ct) =>
+        var handler = new SocketsHttpHandler
         {
-            // The proxy's endpoint when one applies.
-            var endpoint = context.DnsEndPoint;
-            var addresses = await Dns.GetHostAddressesAsync(endpoint.Host, endpoint.AddressFamily, ct);
-            var socket = await ConnectAsync(AlternateFamilies(addresses), endpoint.Port, ct);
-            return new NetworkStream(socket, ownsSocket: true);
-        },
-    };
+            AllowAutoRedirect = allowAutoRedirect,
+            ConnectTimeout = s_connectTimeout,
+            ConnectCallback = static async (context, ct) =>
+            {
+                // The proxy's endpoint when one applies.
+                var endpoint = context.DnsEndPoint;
+                var addresses = await Dns.GetHostAddressesAsync(endpoint.Host, endpoint.AddressFamily, ct);
+                var socket = await ConnectAsync(AlternateFamilies(addresses), endpoint.Port, ct);
+                return new NetworkStream(socket, ownsSocket: true);
+            },
+        };
+        if (proxy is not null)
+            handler.Proxy = proxy;
+        return handler;
+    }
 
     /// <summary>Keeps the resolver's order within each family and alternates, starting with its first choice.</summary>
     internal static IPAddress[] AlternateFamilies(IPAddress[] addresses) =>

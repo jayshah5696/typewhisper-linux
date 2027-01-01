@@ -59,7 +59,7 @@ public class App : Application
     /// <summary>
     ///     While teardown runs, the Closing handler cancels closes (see the race
     ///     note there); ShutdownAndExitAsync sets this just before its final
-    ///     desktop.Shutdown(). Access is UI-thread-only.
+    ///     desktop.Shutdown(). Only the UI thread sets it.
     /// </summary>
     private static bool ClosePermitted { get; set; }
 
@@ -96,6 +96,7 @@ public class App : Application
         AvaloniaXamlLoader.Load(this);
         ScrollBarAccessibleNames.Register();
         DropDownWheel.Register();
+        X11OpenWindows.Register();
         BootTrace.Stage("App.Initialize end");
     }
 
@@ -356,6 +357,7 @@ public class App : Application
                 _ = ShutdownAndExitAsync(services, desktop);
             };
             RegisterSigtermShutdown(services, desktop);
+            XConnectionLoss.SetCleanUp(() => CleanUpAfterXConnectionLoss(services));
 
             var dictation = services.GetRequiredService<DictationOrchestrator>();
             dictation.Initialize();
@@ -1254,17 +1256,23 @@ public class App : Application
     {
         try
         {
+            X11OpenWindows.WarmUp();
             s_sigtermShutdown ??= SigtermShutdown.Register(
-                () => Dispatcher.UIThread.Post(() =>
+                () =>
                 {
-                    if (ShuttingDown)
+                    X11OpenWindows.UnmapAll();
+                    X11OpenWindows.KeepUnmapping(() => ClosePermitted);
+                    Dispatcher.UIThread.Post(() =>
                     {
-                        return;
-                    }
+                        if (ShuttingDown)
+                        {
+                            return;
+                        }
 
-                    ShuttingDown = true;
-                    _ = ShutdownAndExitAsync(services, desktop);
-                }),
+                        ShuttingDown = true;
+                        _ = ShutdownAndExitAsync(services, desktop);
+                    });
+                },
                 () => ForceExitAfterSigterm(services));
         }
         catch (Exception ex)
@@ -1283,8 +1291,43 @@ public class App : Application
             ["[App] Quit after SIGTERM did not finish in time; forcing exit.", .. failures]
         );
 
+        XConnectionLoss.ClaimExit();
         // 128 + SIGTERM, the status of a process the signal ended.
         SigtermShutdown.ExitImmediately(143);
+    }
+
+    // The parts of TearDownAsync whose effects outlast the process, most important first. A normal quit can
+    // be running at the same time.
+    private static void CleanUpAfterXConnectionLoss(IServiceProvider services)
+    {
+        // New launches then wait for this process to end instead of handing off to it.
+        ShuttingDown = true;
+        List<string> failures = [];
+        Try("History", () => services.GetService<HistoryRetentionCoordinator>()?.HandleShutdown());
+        // After History, so the text it dropped leaves the index too.
+        Try("History search", () => services.GetService<HistorySearchIndexer>()?.StopAsync().Wait());
+        Try(
+            "Session audio",
+            () => services.GetService<SessionAudioFileService>()
+                ?.ApplyRetention(services.GetRequiredService<ISettingsService>().Current)
+        );
+        // Their pactl children would outlive the process.
+        Try("pactl", PactlDefaultDeviceWatcher.DisposeAll);
+        failures.AddRange(TryRestoreAudioAndMedia(services));
+        TraceWithin(s_forcedExitTraceBudget, ["[App] The X connection was lost; exiting.", .. failures]);
+        return;
+
+        void Try(string part, Action action)
+        {
+            try
+            {
+                action();
+            }
+            catch (Exception ex)
+            {
+                failures.Add($"[App] {part} clean-up after losing X failed: {ex.Message}");
+            }
+        }
     }
 
     // _exit drops whatever is still unwritten, so a blocked listener cannot hold the process.

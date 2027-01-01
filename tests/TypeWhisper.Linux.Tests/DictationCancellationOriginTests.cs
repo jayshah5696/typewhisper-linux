@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using TypeWhisper.Linux.Services;
+using TypeWhisper.PluginSDK;
 using Xunit;
 
 namespace TypeWhisper.Linux.Tests;
@@ -169,6 +170,30 @@ public sealed class DictationCancellationOriginTests
 
         Assert.False(faulted);
         Assert.Equal(1, batchCalls);
+    }
+
+    [Theory]
+    [InlineData(PluginRequestFailureKind.Timeout, null)]
+    [InlineData(PluginRequestFailureKind.RateLimit, 429)]
+    public async Task SpokenCommand_FinalFailureBeforeTyping_DoesNotRetryBatch(PluginRequestFailureKind kind, int? status)
+    {
+        var batchCalls = 0;
+        var failure = new PluginRequestException("final", kind, status, isTransient: false);
+
+        var error = await Assert.ThrowsAsync<PluginRequestException>(() =>
+            DictationOrchestrator.RecoverSpokenCommandStreamFaultAsync(
+                failure,
+                typedAnything: false,
+                () =>
+                {
+                    batchCalls++;
+                    return Task.FromResult(true);
+                },
+                CancellationToken.None
+            ));
+
+        Assert.Same(failure, error);
+        Assert.Equal(0, batchCalls);
     }
 
     [Fact]

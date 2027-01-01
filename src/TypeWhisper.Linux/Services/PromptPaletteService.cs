@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using System.Diagnostics;
 using TypeWhisper.Core.Interfaces;
 using TypeWhisper.Core.Models;
+using TypeWhisper.Core.Services;
 using TypeWhisper.Linux.Services.Localization;
 using TypeWhisper.Linux.Services.Plugins;
 using TypeWhisper.Linux.Views;
@@ -16,10 +17,11 @@ public sealed class PromptPaletteService
     private readonly ActiveWindowService _activeWindow;
     private readonly ActionPluginExecutionHost _actionPluginExecutionHost;
     private readonly DictationOrchestrator _dictation;
-    private readonly SystemCommandAvailabilityService _commands;
+    private readonly PaletteTargetFocus _focus;
     private readonly PluginManager _pluginManager;
     private readonly PromptProcessingService _processing;
     private readonly IPromptActionService _promptActions;
+    private readonly RecentTranscriptionStore _recentTranscriptions;
     private readonly IServiceProvider _services;
     private readonly ISettingsService _settings;
     private readonly TextInsertionService _textInsertion;
@@ -38,24 +40,25 @@ public sealed class PromptPaletteService
         IPromptActionService promptActions,
         PromptProcessingService processing,
         TextInsertionService textInsertion,
+        RecentTranscriptionStore recentTranscriptions,
         PluginManager pluginManager,
         ActiveWindowService activeWindow,
         ActionPluginExecutionHost actionPluginExecutionHost,
         DictationOrchestrator dictation,
-        SystemCommandAvailabilityService commands,
-        ISettingsService settings
+        ISettingsService? settings = null
     )
     {
         _services = services;
         _promptActions = promptActions;
         _processing = processing;
         _textInsertion = textInsertion;
+        _recentTranscriptions = recentTranscriptions;
         _pluginManager = pluginManager;
         _activeWindow = activeWindow;
         _actionPluginExecutionHost = actionPluginExecutionHost;
         _dictation = dictation;
-        _commands = commands;
-        _settings = settings;
+        _focus = new PaletteTargetFocus(activeWindow);
+        _settings = settings ?? services.GetRequiredService<ISettingsService>();
     }
 
     /// <summary>True from selection capture until the result is delivered: the clipboard is in use.</summary>
@@ -97,13 +100,18 @@ public sealed class PromptPaletteService
             return;
         }
 
-        var targetSnapshot = await CaptureWindowSnapshotAsync(_activeWindow.GetActiveWindowSnapshotAsync);
+        var targetWindowId = _activeWindow.GetActiveWindowId();
+        var targetWindow = await CaptureWindowSnapshotAsync(_activeWindow.GetActiveWindowSnapshotAsync);
+        if (WaylandSessionDetector.IsWaylandSession() && targetWindow is { Source: "xdotool" })
+        {
+            targetWindow = null;
+        }
 
         Interlocked.Increment(ref _activeRuns);
         try
         {
             var captured = await _textInsertion.CaptureSelectedTextAsync(
-                TextInsertionService.IsTerminalApp(targetSnapshot?.ProcessName)
+                TextInsertionService.IsTerminalApp(targetWindow?.ProcessName)
             );
             if (string.IsNullOrWhiteSpace(captured))
             {
@@ -113,7 +121,7 @@ public sealed class PromptPaletteService
 
             // No palette window: streaming has no UI sink (null → no-op renders),
             // but the result still streams + falls back to batch before configured delivery.
-            await ExecuteActionAsync(action, captured, null, targetSnapshot, memorySourceId);
+            await ExecuteActionAsync(action, captured, null, targetWindowId, targetWindow, memorySourceId);
         }
         finally
         {
@@ -128,9 +136,16 @@ public sealed class PromptPaletteService
 
         // Capture the target window before the palette steals focus, so the paste
         // can re-activate it and land in the editor even while the palette streamed.
-        var targetSnapshot = await CaptureWindowSnapshotAsync(_activeWindow.GetActiveWindowSnapshotAsync);
+        var targetWindowId = _activeWindow.GetActiveWindowId();
+        var targetWindow = await CaptureWindowSnapshotAsync(_activeWindow.GetActiveWindowSnapshotAsync);
+        if (WaylandSessionDetector.IsWaylandSession() && targetWindow is { Source: "xdotool" })
+        {
+            // xdotool can't see native Wayland windows, so its answer may be some other app.
+            targetWindow = null;
+        }
+
         var capturedText = await _textInsertion.CaptureSelectedTextAsync(
-            TextInsertionService.IsTerminalApp(targetSnapshot?.ProcessName)
+            TextInsertionService.IsTerminalApp(targetWindow?.ProcessName)
         );
 
         if (string.IsNullOrWhiteSpace(capturedText))
@@ -161,14 +176,15 @@ public sealed class PromptPaletteService
             _settings.Update(settings => settings with { LastPromptActionId = selectedAction.Id });
         }
 
-        await ExecuteActionAsync(selectedAction, capturedText, window, targetSnapshot, null);
+        await ExecuteActionAsync(selectedAction, capturedText, window, targetWindowId, targetWindow, null);
     }
 
     private async Task ExecuteActionAsync(
         PromptAction action,
         string capturedText,
         PromptPaletteWindow? window,
-        ActiveWindowSnapshot? targetSnapshot,
+        string? targetWindowId,
+        ActiveWindowSnapshot? targetWindow,
         string? memorySourceId
     )
     {
@@ -193,18 +209,37 @@ public sealed class PromptPaletteService
 
         string result;
         var choice = PromptResultChoice.Replace;
+        var focusReturned = false;
         try
         {
             result = await RunActionAsync(action, capturedText, window, memorySourceId, userCts.Token);
 
             // A prompt that hands its result to a plugin has nothing to replace, so it needs no review.
-            if (window is not null && string.IsNullOrWhiteSpace(action.TargetActionPluginId))
+            // If the user already switched to another app while the prompt ran, skip review so the
+            // answer is copied without stealing focus or stranding the palette in the background.
+            if (window is not null
+                && string.IsNullOrWhiteSpace(action.TargetActionPluginId)
+                && await Dispatcher.UIThread.InvokeAsync(() => window.IsActive))
             {
                 choice = await Dispatcher.UIThread.InvokeAsync(() => window.ReviewAsync(result));
             }
 
+            // Only while the palette still has the focus: a user who moved on keeps the app they went to.
+            if (choice == PromptResultChoice.Replace
+                && window is not null
+                && await Dispatcher.UIThread.InvokeAsync(() => window.IsActive))
+            {
+                await _focus.ActivateAsync(targetWindow);
+                focusReturned = true;
+            }
+
             // Don't paste a result the user aborted while it was being finalized or reviewed.
             userCts.Token.ThrowIfCancellationRequested();
+            if (choice == PromptResultChoice.Discard)
+            {
+                await CloseWindowAsync(window);
+                return;
+            }
         }
         catch (Exception ex) when (
             ClassifyCancellationOrigin(ex, userCts.Token, CancellationToken.None)
@@ -253,7 +288,7 @@ public sealed class PromptPaletteService
             await RouteActionDeliveryAsync(
                 action.TargetActionPluginId,
                 actionPlugin,
-                () => InsertResultAsync(result, targetSnapshot),
+                () => InsertResultAsync(result, targetWindowId, targetWindow, focusReturned),
                 async resolvedActionPlugin =>
                 {
                     // Unlinked: userCts is dead once the palette closed; the plugin's
@@ -300,32 +335,86 @@ public sealed class PromptPaletteService
         }
     }
 
-    private async Task InsertResultAsync(string result, ActiveWindowSnapshot? targetSnapshot)
+    private async Task InsertResultAsync(
+        string result,
+        string? targetWindowId,
+        ActiveWindowSnapshot? targetWindow,
+        bool focusReturned
+    )
     {
-        var currentSnapshot = await CaptureWindowSnapshotAsync(_activeWindow.GetActiveWindowSnapshotAsync);
-        if (TransformSelectionService.HasSelectionTargetChanged(targetSnapshot, currentSnapshot))
+        var isWayland = WaylandSessionDetector.IsWaylandSession();
+        var hasTargetWindow = !string.IsNullOrWhiteSpace(targetWindow?.WindowId);
+        if (isWayland && hasTargetWindow)
         {
-            var copyResult = await _textInsertion.InsertTextAsync(result, autoPaste: false);
-            await ShowWarningAsync(
-                "TypeWhisper",
-                GetBlockedReplacementMessage(targetSnapshot, currentSnapshot, copyResult),
-                result
-            );
-            return;
+            // The compositor's window decides here; xdotool's may be a stale XWayland one.
+            targetWindowId = null;
         }
 
-        var targetWindowId = GetReplacementTargetWindowId(targetSnapshot!, _commands.IsWaylandSession);
-        var insertion = await _textInsertion.InsertTextAsync(
-            result,
-            targetWindowId: targetWindowId,
-            targetProcessName: targetSnapshot!.ProcessName,
-            targetWindowTitle: targetSnapshot.Title,
-            strategy: TextInsertionStrategy.ClipboardPaste
-        );
-        if (GetInsertionFeedbackMessage(insertion) is { } message)
+        bool focused;
+        if (!hasTargetWindow && (isWayland || string.IsNullOrEmpty(targetWindowId)) && _activeWindow.CanActivateWindows())
         {
-            await ShowWarningAsync("TypeWhisper", message, result);
+            // KWin could not name the original window, so the focused one may be any app.
+            focused = false;
         }
+        else if (focusReturned && hasTargetWindow && string.IsNullOrEmpty(targetWindowId))
+        {
+            // Nothing re-activates the window later, so a closing palette's focus change has to settle first.
+            focused = await _focus.WaitForRestorationAsync(targetWindow!);
+        }
+        else
+        {
+            focused = await IsTargetWindowStillFocusedAsync(
+                _activeWindow.GetActiveWindowSnapshotAsync,
+                targetWindow,
+                targetWindowId,
+                isWayland
+            );
+        }
+
+        var left = !focused;
+        InsertionResult insertion;
+        if (focused)
+        {
+            var check = _focus.StillFocusedCheck(isWayland ? null : targetWindowId, hasTargetWindow ? targetWindow : null);
+            insertion = await _textInsertion.InsertTextAsync(
+                new TextInsertionRequest(
+                    result,
+                    TargetWindowId: targetWindowId,
+                    TargetStillFocused: check is null ? null : async () => !(left = !await check())
+                )
+            );
+        }
+        else
+        {
+            insertion = await _textInsertion.InsertTextAsync(result, autoPaste: false);
+        }
+
+        if (left)
+        {
+            Trace.WriteLine("[PromptPalette] Auto paste fell back to clipboard: focus moved off the prompt's window.");
+        }
+
+        if (insertion is InsertionResult.Failed or InsertionResult.MissingClipboardTool or InsertionResult.MissingPasteTool)
+        {
+            await ReportLostResultAsync(
+                result,
+                left ? "PromptPalette.FocusChangedNotCopied" : "RecentTranscriptions.InsertionFailed"
+            );
+        }
+        else if (left && insertion is InsertionResult.CopiedToClipboard)
+        {
+            await ShowWarningAsync("TypeWhisper", Loc.Instance["PromptPalette.FocusChangedCopied"]);
+        }
+    }
+
+    // Kept in memory like a dictation, so "Copy last transcription" still finds the answer.
+    private Task ReportLostResultAsync(string result, string messageKey)
+    {
+        _recentTranscriptions.RecordTranscription(Guid.NewGuid().ToString(), result, DateTime.UtcNow, null, null);
+        return ShowWarningAsync(
+            "TypeWhisper",
+            $"{Loc.Instance[messageKey]}\n\n{Loc.Instance["PromptPalette.ResultKept"]}"
+        );
     }
 
     internal static string GetBlockedReplacementMessage(

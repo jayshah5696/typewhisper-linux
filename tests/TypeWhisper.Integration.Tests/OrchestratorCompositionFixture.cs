@@ -38,7 +38,9 @@ internal sealed class OrchestratorCompositionFixture : IAsyncDisposable
     internal OrchestratorCompositionFixture(
         bool soundFeedbackEnabled = false,
         (string Process, string? Title)? focusedApp = null,
+        Func<IServiceProvider, ITranslationService>? translation = null,
         IPostProcessingPipeline? pipeline = null,
+        IAtSpiEventClient? atSpiClient = null,
         string? focusedWindowId = null,
         Func<string, string?>? browserUrlWalk = null,
         TimeSpan? microphoneCheckInterval = null,
@@ -52,6 +54,8 @@ internal sealed class OrchestratorCompositionFixture : IAsyncDisposable
         ServiceRegistrations.Register(services);
         if (pipeline is not null)
             services.Replace(ServiceDescriptor.Singleton(pipeline));
+        if (translation is not null)
+            services.Replace(ServiceDescriptor.Singleton(translation));
 
         Settings = (SettingsService)(services
             .Single(descriptor => descriptor.ServiceType == typeof(ISettingsService))
@@ -106,6 +110,9 @@ internal sealed class OrchestratorCompositionFixture : IAsyncDisposable
             AtSpi,
             InsertionPlatform
         );
+        if (atSpiClient is not null)
+            services.Replace(ServiceDescriptor.Singleton(atSpiClient));
+
         services.Replace(
             ServiceDescriptor.Singleton(
                 new SoundFeedbackService(CueProcessRunner, "integration-player", soundsDirectory)
@@ -266,7 +273,7 @@ internal sealed class OrchestratorCompositionFixture : IAsyncDisposable
     }
 
     /// <summary>Offers a second engine beside <see cref="Plugin" />.</summary>
-    internal void AddTranscriptionEngine(RecordingTranscriptionPlugin plugin) =>
+    internal void AddTranscriptionEngine(ITranscriptionEngineRole plugin) =>
         InjectTranscriptionEngine(PluginManager, Plugin, plugin);
 
     internal void FeedNonSilentAudio()

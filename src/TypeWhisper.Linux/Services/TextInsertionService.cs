@@ -111,6 +111,7 @@ public sealed class TextInsertionService
     // KDE Plasma's Klipper races us when restoring the clipboard — the
     // ~600 ms delay matches what OpenWhispr landed after the same race, plus the 250 ms above.
     private static readonly TimeSpan s_clipboardRestoreDelayKde = TimeSpan.FromMilliseconds(850);
+    private static readonly TimeSpan s_pasteConfirmTimeout = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan s_pasteRetryDelay = TimeSpan.FromMilliseconds(75);
 
     // Pre-paste readiness: wl-copy forks a child to own the selection, and until that
@@ -676,7 +677,7 @@ public sealed class TextInsertionService
         // Arm the confirmation watch BEFORE the keystroke: the target's text-changed
         // fires while the paste chord is being processed, so a subscription made in the restore
         // step (after the paste) misses it every time and waits out the full timeout.
-        var pasteWatch = _pasteConfirmation?.BeginWatch(text);
+        var pasteWatch = _pasteConfirmation?.BeginWatch(text, request.TargetProcessName);
 
         // Until the watch is handed to RestorePreviousClipboardAsync (which owns its disposal),
         // any throw from the paste/enter path must still release the AT-SPI subscription.
@@ -719,7 +720,11 @@ public sealed class TextInsertionService
                 // must not overtake that read and submit an empty or stale field. The gate result
                 // is passed to restore so it does not start a second full timeout.
                 var stopwatch = s_pasteDiagEnabled ? Stopwatch.StartNew() : null;
-                deliveryConfirmed = await AwaitPasteDeliveryAsync(pasteWatch);
+                // An app that never confirmed a paste probably can't, so Enter gets only the floor delay there.
+                var shortWait = pasteWatch is { TargetHasConfirmed: false };
+                deliveryConfirmed = shortWait
+                    ? await pasteWatch!.WaitAsync(PasteFloorDelay, CancellationToken.None) == true
+                    : await AwaitPasteDeliveryAsync(pasteWatch);
                 PasteDiag(
                     $"enter gate: {(deliveryConfirmed.Value ? "confirmed" : "floor")} after {stopwatch?.ElapsedMilliseconds ?? 0} ms"
                 );
@@ -733,6 +738,14 @@ public sealed class TextInsertionService
                     LogInsertionFallback(
                         $"Auto paste sent {pasteShortcut}, but Enter could not be sent."
                     );
+                }
+
+                if (shortWait && deliveryConfirmed is false)
+                {
+                    // The restore still gets the full time, so a slow app doesn't paste the old clipboard.
+                    // The watch can't end this wait: Enter changes the text too, and the field may already
+                    // have held the same words.
+                    await _platform.DelayAsync(s_pasteConfirmTimeout);
                 }
             }
 
@@ -1256,9 +1269,7 @@ public sealed class TextInsertionService
 
     private async Task<bool> AwaitPasteDeliveryAsync(IPasteWatch? watch)
     {
-        var floor = _platform.IsKdePlasma
-            ? s_clipboardRestoreDelayKde
-            : s_clipboardRestoreDelayDefault;
+        var floor = PasteFloorDelay;
         var confirmation = watch?.WaitAsync(floor, CancellationToken.None);
         if (confirmation is { IsCompletedSuccessfully: true } && confirmation.Result == true)
         {
@@ -1276,6 +1287,9 @@ public sealed class TextInsertionService
 
         return confirmed;
     }
+
+    private TimeSpan PasteFloorDelay =>
+        _platform.IsKdePlasma ? s_clipboardRestoreDelayKde : s_clipboardRestoreDelayDefault;
 
     private async Task<bool> TrySendPasteAsync(
         bool useTerminalShortcut,
@@ -1784,6 +1798,7 @@ internal interface ITextInsertionPlatform
 internal sealed class LinuxTextInsertionPlatform : ITextInsertionPlatform
 {
     private static readonly TimeSpan s_clipboardOperationTimeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan s_clipboardFirstTryTimeout = TimeSpan.FromSeconds(1);
     private const int MaxRichClipboardBytes = 16 * 1024 * 1024;
     private static readonly TimeSpan s_injectorProcessTimeout = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan s_focusedWindowProbeTimeout = TimeSpan.FromSeconds(1);
@@ -2024,11 +2039,10 @@ internal sealed class LinuxTextInsertionPlatform : ITextInsertionPlatform
                     : text;
             }
 
-            var result = await _ioRunner.RunAsync(
+            var result = await RunClipboardToolAsync(
                 fileName,
-                args,
-                timeout: s_clipboardOperationTimeout,
-                ct: ct
+                timeout => _ioRunner.RunAsync(fileName, args, timeout: timeout, ct: ct),
+                static run => run.TimedOut
             ).ConfigureAwait(false);
             if (result.TimedOut)
             {
@@ -2085,8 +2099,8 @@ internal sealed class LinuxTextInsertionPlatform : ITextInsertionPlatform
     // Returns the decoded COMPOUND_TEXT when the clipboard offers no text type, otherwise the default read.
     private async Task<string?> ReadWaylandCompoundTextOrAsync(string defaultRead, CancellationToken ct)
     {
-        var listing = await RunClipboardToolReadAsync("wl-paste", ["--list-types"], MaxRichClipboardBytes, ct)
-            .ConfigureAwait(false);
+        var listing = await RunClipboardToolReadAsync(
+            "wl-paste", ["--list-types"], MaxRichClipboardBytes, ct, retryHang: true).ConfigureAwait(false);
         if (listing is null || !ListingOffersOnlyCompoundText(Encoding.UTF8.GetString(listing)))
         {
             return defaultRead;
@@ -2096,7 +2110,8 @@ internal sealed class LinuxTextInsertionPlatform : ITextInsertionPlatform
             "wl-paste",
             ["--no-newline", "-t", "COMPOUND_TEXT"],
             MaxRichClipboardBytes,
-            ct
+            ct,
+            retryHang: true
         ).ConfigureAwait(false);
         return data is null ? null : CompoundTextDecoder.TryDecode(data);
     }
@@ -2144,10 +2159,10 @@ internal sealed class LinuxTextInsertionPlatform : ITextInsertionPlatform
 
         try
         {
-            var result = await _ioRunner.RunAsync(
+            var result = await RunClipboardToolAsync(
                 fileName,
-                args,
-                timeout: s_clipboardOperationTimeout
+                timeout => _ioRunner.RunAsync(fileName, args, timeout: timeout),
+                static run => run.TimedOut
             ).ConfigureAwait(false);
             if (result.TimedOut)
             {
@@ -2297,13 +2312,19 @@ internal sealed class LinuxTextInsertionPlatform : ITextInsertionPlatform
         string fileName,
         IReadOnlyList<string> args,
         int maxBytes,
-        CancellationToken ct
+        CancellationToken ct,
+        bool retryHang = false
     )
     {
-        var result = await _ioRunner.RunOneShotAsync(
+        var result = await (retryHang
+            ? RunClipboardToolAsync(fileName, Run, static run => run.Status == ProcessRunStatus.TimedOut)
+            : Run(s_clipboardOperationTimeout)).ConfigureAwait(false);
+        return result.Succeeded ? result.StandardOutput : null;
+
+        Task<ProcessRunOutcome> Run(TimeSpan timeout) => _ioRunner.RunOneShotAsync(
             new ProcessCommand(fileName, args),
             new ProcessOneShotOptions(
-                Timeout: s_clipboardOperationTimeout,
+                Timeout: timeout,
                 StandardOutput: ProcessCaptureMode.Binary,
                 StandardError: ProcessCaptureMode.Discard
             )
@@ -2311,8 +2332,30 @@ internal sealed class LinuxTextInsertionPlatform : ITextInsertionPlatform
                 MaximumStandardOutputBytes = maxBytes,
             },
             ct
-        ).ConfigureAwait(false);
-        return result.Succeeded ? result.StandardOutput : null;
+        );
+    }
+
+    // Without data-control (GNOME) wl-copy and wl-paste wait for keyboard focus, and hang if another
+    // window takes it at that moment. A second try works, and gets the full timeout for slow systems.
+    private static async Task<T> RunClipboardToolAsync<T>(
+        string fileName,
+        Func<TimeSpan, Task<T>> run,
+        Func<T, bool> timedOut
+    )
+    {
+        if (fileName == "xclip")
+        {
+            return await run(s_clipboardOperationTimeout).ConfigureAwait(false);
+        }
+
+        var first = await run(s_clipboardFirstTryTimeout).ConfigureAwait(false);
+        if (!timedOut(first))
+        {
+            return first;
+        }
+
+        Trace.WriteLine($"[TextInsertionService] {fileName} hung and was killed; trying once more.");
+        return await run(s_clipboardOperationTimeout).ConfigureAwait(false);
     }
 
     internal static IEnumerable<string> RichTargets(string listing) =>
@@ -2351,17 +2394,21 @@ internal sealed class LinuxTextInsertionPlatform : ITextInsertionPlatform
 
         try
         {
-            var result = await _ioRunner.RunOneShotAsync(
-                new ProcessCommand(fileName, args),
-                new ProcessOneShotOptions(
-                    Timeout: s_clipboardOperationTimeout,
-                    StandardInput: new Utf8ProcessInput(text),
-                    StandardOutput: ProcessCaptureMode.Discard,
-                    // wl-copy/xclip leave a selection-serving daemon holding our pipes, so they
-                    // never reach EOF. The tool's exit is the answer; do not wait past it.
-                    PostExitPipePolicy: ProcessPostExitPipePolicy.AbandonAfterGrace,
-                    PostExitDrainGrace: TimeSpan.Zero
-                )
+            var result = await RunClipboardToolAsync(
+                fileName,
+                timeout => _ioRunner.RunOneShotAsync(
+                    new ProcessCommand(fileName, args),
+                    new ProcessOneShotOptions(
+                        Timeout: timeout,
+                        StandardInput: new Utf8ProcessInput(text),
+                        StandardOutput: ProcessCaptureMode.Discard,
+                        // wl-copy/xclip leave a selection-serving daemon holding our pipes, so they
+                        // never reach EOF. The tool's exit is the answer; do not wait past it.
+                        PostExitPipePolicy: ProcessPostExitPipePolicy.AbandonAfterGrace,
+                        PostExitDrainGrace: TimeSpan.Zero
+                    )
+                ),
+                static run => run.Status == ProcessRunStatus.TimedOut
             ).ConfigureAwait(false);
             if (result.Status == ProcessRunStatus.TimedOut)
             {

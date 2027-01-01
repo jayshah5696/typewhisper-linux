@@ -6,9 +6,11 @@
 
 using System.Buffers.Binary;
 using System.Diagnostics;
+using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using TypeWhisper.Plugins.Shared.Net;
 using TypeWhisper.PluginSDK;
 using TypeWhisper.PluginSDK.Helpers;
 using TypeWhisper.PluginSDK.Models;
@@ -30,12 +32,19 @@ public sealed class AssemblyAiPlugin
     internal const string SpeakerLabelsSettingName = "speakerLabels";
     internal const string TranscriptionModeSettingName = "transcriptionMode";
     internal const string LiveModelSettingName = "liveModel";
+    private const string PromptTooLong = "prompt is too long";
 
     // Streaming counts terms, not words; it ignores longer keyterms and rejects more than 100.
     private static readonly DictionaryTermsBudget s_streamingBudget =
         new(MaxTerms: 100, MaxCharsPerTerm: 50, MaxWordsPerTerm: 6);
     // Streaming keyterms go in the WebSocket URL; this keeps it inside common request-line limits.
     internal const int MaxStreamingKeytermsQueryLength = 6000;
+
+    private static readonly TimeSpan s_pollLimit = TimeSpan.FromMinutes(5);
+    // AssemblyAI allows 60 checks a minute per transcript; the first ones stay fast for short dictations.
+    private const int FastPolls = 5;
+    private static readonly TimeSpan s_fastPollDelay = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan s_pollDelay = TimeSpan.FromSeconds(2);
 
     private readonly HttpClient _httpClient;
     private IPluginHostServices? _host;
@@ -57,6 +66,8 @@ public sealed class AssemblyAiPlugin
     {
         _httpClient = httpClient;
     }
+
+    internal TimeProvider Clock { get; init; } = TimeProvider.System;
 
     public string PluginId => "com.typewhisper.assemblyai";
     public string PluginName => "AssemblyAI";
@@ -199,13 +210,34 @@ public sealed class AssemblyAiPlugin
         }
 
         var started = Stopwatch.StartNew();
-        var uploadUrl = await UploadAudioAsync(wavAudio, ct);
-        var transcriptId = await SubmitTranscriptionAsync(
-            new SubmitOptions(uploadUrl, AssemblyAiModels.Resolve(modelId).AsyncModels, normalizedLanguage, keyterms, speakerLabels),
-            ct);
-        var result = await PollForResultAsync(transcriptId, speakerLabels, ct);
+        var model = AssemblyAiModels.Resolve(modelId);
+        var asyncKeyterms = LimitCharacters(keyterms, model.AsyncMaxTermCharacters);
+        PluginTranscriptionResult result;
+        try
+        {
+            result = await RunAsyncJobAsync(asyncKeyterms);
+        }
+        catch (PluginRequestException ex) when (asyncKeyterms.Count > 0
+            && ex.Message.Contains(PromptTooLong, StringComparison.OrdinalIgnoreCase))
+        {
+            _host?.Log(
+                PluginLogLevel.Warning,
+                $"AssemblyAI rejected {asyncKeyterms.Count} dictionary terms as too long; transcribing without them.");
+            result = await RunAsyncJobAsync([]);
+        }
+
         _host?.Log(PluginLogLevel.Info, $"AssemblyAI async API returned the transcript after {started.ElapsedMilliseconds} ms.");
         return result;
+
+        // Uploads for every job: AssemblyAI does not guarantee that an upload URL works for a second one.
+        async Task<PluginTranscriptionResult> RunAsyncJobAsync(IReadOnlyList<string> jobKeyterms)
+        {
+            var uploadUrl = await UploadAudioAsync(wavAudio, ct);
+            var transcriptId = await SubmitTranscriptionAsync(
+                new SubmitOptions(uploadUrl, model.AsyncModels, normalizedLanguage, jobKeyterms, speakerLabels),
+                ct);
+            return await PollForResultAsync(transcriptId, speakerLabels, ct);
+        }
     }
 
     internal sealed record SyncRequest(string ModelId, string Language, IReadOnlyList<string> Keyterms);
@@ -254,7 +286,7 @@ public sealed class AssemblyAiPlugin
 
         using var response = await OpenAiApiHelper.SendWithErrorHandlingAsync(
             _httpClient, request, HttpCompletionOption.ResponseContentRead, deadline.Token,
-            (errorResponse, errorBody) => $"AssemblyAI Sync error {(int)errorResponse.StatusCode}: {errorBody}");
+            (errorResponse, errorBody) => ErrorMessage("Sync", errorResponse.StatusCode, errorBody));
         using var doc = await ReadObjectAsync(response, deadline.Token);
         var root = doc.RootElement;
         // A recording without speech has a null text.
@@ -262,7 +294,7 @@ public sealed class AssemblyAiPlugin
             || textElement.ValueKind is not (JsonValueKind.String or JsonValueKind.Null))
             throw InvalidResponse();
 
-        var segments = SyncSegments(root);
+        var (segments, timings) = AssemblyAiSubtitles.Build(root);
         var seconds = Number(root, "audio_duration_ms") is { } ms ? ms / 1000 : duration?.TotalSeconds ?? 0;
         if (segments.Count > 0)
             seconds = Math.Max(seconds, segments.Max(static segment => segment.End));
@@ -270,6 +302,7 @@ public sealed class AssemblyAiPlugin
         return new PluginTranscriptionResult(textElement.GetString() ?? "", sync.Language, seconds, NoSpeechProbability: null)
         {
             Segments = segments,
+            TokenTimings = timings,
         };
     }
 
@@ -291,43 +324,6 @@ public sealed class AssemblyAiPlugin
         json.Headers.ContentType = new MediaTypeHeaderValue("application/json");
         content.Add(json, "config");
         return content;
-    }
-
-    // One segment per word. A word the Sync API could not align, or timed with no length, joins the word
-    // before it (or the first timed word), so subtitles keep all text and every segment has a duration.
-    internal static List<PluginTranscriptionSegment> SyncSegments(JsonElement root)
-    {
-        var segments = new List<PluginTranscriptionSegment>();
-        if (!root.TryGetProperty("words", out var words) || words.ValueKind != JsonValueKind.Array)
-            return segments;
-
-        var leading = new List<string>();
-        foreach (var word in words.EnumerateArray())
-        {
-            if (OptionalString(word, "text")?.Trim() is not { Length: > 0 } text)
-                continue;
-
-            if (Number(word, "start") is { } start
-                && Number(word, "end") is { } end
-                && end > start
-                && (segments.Count == 0 || start / 1000 >= segments[^1].Start))
-            {
-                if (leading.Count > 0)
-                {
-                    text = string.Join(" ", leading) + " " + text;
-                    leading.Clear();
-                }
-
-                // AssemblyAI times words in milliseconds.
-                segments.Add(new PluginTranscriptionSegment(text, start / 1000, end / 1000));
-            }
-            else if (segments.Count == 0)
-                leading.Add(text);
-            else
-                segments[^1] = segments[^1] with { Text = segments[^1].Text + " " + text };
-        }
-
-        return segments;
     }
 
     // The length of a RIFF/WAVE recording, or null when its header cannot be read.
@@ -363,7 +359,7 @@ public sealed class AssemblyAiPlugin
 
         using var response = await OpenAiApiHelper.SendWithErrorHandlingAsync(
             _httpClient, request, HttpCompletionOption.ResponseContentRead, ct,
-            (errorResponse, errorBody) => $"AssemblyAI upload error {(int)errorResponse.StatusCode}: {errorBody}");
+            (errorResponse, errorBody) => ErrorMessage("upload", errorResponse.StatusCode, errorBody));
         using var doc = await ReadObjectAsync(response, ct);
         var uploadUrl = RequiredString(doc.RootElement, "upload_url");
         return Uri.TryCreate(uploadUrl, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps
@@ -385,7 +381,7 @@ public sealed class AssemblyAiPlugin
 
         using var response = await OpenAiApiHelper.SendWithErrorHandlingAsync(
             _httpClient, request, HttpCompletionOption.ResponseContentRead, ct,
-            (errorResponse, errorBody) => $"AssemblyAI submit error {(int)errorResponse.StatusCode}: {errorBody}");
+            (errorResponse, errorBody) => ErrorMessage("submit", errorResponse.StatusCode, errorBody));
         using var doc = await ReadObjectAsync(response, ct);
         return RequiredString(doc.RootElement, "id");
     }
@@ -449,6 +445,15 @@ public sealed class AssemblyAiPlugin
         return limited;
     }
 
+    private static IReadOnlyList<string> LimitCharacters(IReadOnlyList<string> terms, int? maxCharacters)
+    {
+        if (maxCharacters is not { } max)
+            return terms;
+
+        var total = 0;
+        return [.. terms.TakeWhile(term => (total += term.Length) <= max)];
+    }
+
     internal static IReadOnlyList<string> StreamingKeytermsFor(string? prompt, bool useDictionaryTerms)
     {
         if (!useDictionaryTerms)
@@ -475,21 +480,27 @@ public sealed class AssemblyAiPlugin
         CancellationToken ct
     )
     {
-        for (var i = 0; i < 300; i++)
+        using var polling = new ProviderJobPolling(
+            "AssemblyAI", s_pollLimit, "AssemblyAI transcription timed out after 5 minutes", Clock, ct);
+
+        for (var i = 0; ; i++)
         {
-            ct.ThrowIfCancellationRequested();
-            await Task.Delay(TimeSpan.FromSeconds(1), ct);
+            await polling.DelayAsync(i < FastPolls ? s_fastPollDelay : s_pollDelay);
 
-            using var request = new HttpRequestMessage(
-                HttpMethod.Get,
-                $"{BaseUrl}/v2/transcript/{Uri.EscapeDataString(transcriptId)}"
-            );
-            request.Headers.Add("Authorization", ApiKey);
+            var json = await polling.GetJsonAsync(async token =>
+            {
+                using var request = new HttpRequestMessage(
+                    HttpMethod.Get,
+                    $"{BaseUrl}/v2/transcript/{Uri.EscapeDataString(transcriptId)}"
+                );
+                request.Headers.Add("Authorization", ApiKey);
 
-            using var response = await OpenAiApiHelper.SendWithErrorHandlingAsync(
-                _httpClient, request, HttpCompletionOption.ResponseContentRead, ct,
-                (errorResponse, errorBody) => $"AssemblyAI poll error {(int)errorResponse.StatusCode}: {errorBody}");
-            using var doc = await ReadObjectAsync(response, ct);
+                using var response = await OpenAiApiHelper.SendWithErrorHandlingAsync(
+                    _httpClient, request, HttpCompletionOption.ResponseContentRead, token,
+                    (errorResponse, errorBody) => ErrorMessage("poll", errorResponse.StatusCode, errorBody));
+                return await response.Content.ReadAsStringAsync(token);
+            });
+            using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
 
             switch (RequiredString(root, "status"))
@@ -506,8 +517,6 @@ public sealed class AssemblyAiPlugin
                     throw InvalidResponse();
             }
         }
-
-        throw new TimeoutException("AssemblyAI transcription timed out after 5 minutes");
     }
 
     internal static PluginTranscriptionResult ParseCompleted(JsonElement root, bool speakerLabels)
@@ -519,14 +528,15 @@ public sealed class AssemblyAiPlugin
 
         var text = textElement.GetString() ?? "";
         var duration = Number(root, "audio_duration") ?? 0;
-        // Without usable utterances, labelled transcripts keep the plain text.
         var segments = speakerLabels ? ReadUtterances(root) : [];
-        // ReSharper disable once InvertIf -- inverting would duplicate the result construction below.
+        List<VocabularyTokenTiming> timings = [];
+        // Without usable utterances, labelled transcripts keep the plain text.
         if (segments.Count > 0)
-        {
             text = string.Join("\n", segments.Select(static segment => segment.Text));
+        else
+            (segments, timings) = AssemblyAiSubtitles.Build(root);
+        if (segments.Count > 0)
             duration = Math.Max(duration, segments.Max(static segment => segment.End));
-        }
 
         return new PluginTranscriptionResult(
             text,
@@ -536,6 +546,7 @@ public sealed class AssemblyAiPlugin
         )
         {
             Segments = segments,
+            TokenTimings = timings,
         };
     }
 
@@ -584,10 +595,38 @@ public sealed class AssemblyAiPlugin
         throw InvalidResponse();
     }
 
+    // Passes on AssemblyAI's own sentence, never the raw body.
+    private string ErrorMessage(string step, HttpStatusCode status, string body)
+    {
+        if (status == HttpStatusCode.Unauthorized)
+            return Loc.L("Errors.ApiKeyRejected");
+
+        var prefix = $"AssemblyAI {step} error {(int)status}";
+        return ErrorSentence(body) is { } sentence ? $"{prefix}: {sentence}" : prefix;
+    }
+
+    private static string? ErrorSentence(string body)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            var root = doc.RootElement;
+            string?[] fields = [OptionalString(root, "error"), OptionalString(root, "detail"), OptionalString(root, "message")];
+            // The retry without dictionary terms looks for this sentence, whichever field carries it.
+            return Array.Find(fields, static text => text?.Contains(PromptTooLong, StringComparison.OrdinalIgnoreCase) == true)
+                ?? Array.Find(fields, static text => !string.IsNullOrWhiteSpace(text));
+        }
+        // GetString throws InvalidOperationException for text that is not valid Unicode.
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
     private static PluginRequestException InvalidResponse() =>
         new("AssemblyAI returned an invalid or incomplete response.", PluginRequestFailureKind.OutputIncomplete);
 
-    private static string? OptionalString(JsonElement element, string name) =>
+    internal static string? OptionalString(JsonElement element, string name) =>
         element.ValueKind == JsonValueKind.Object
         && element.TryGetProperty(name, out var property)
         && property.ValueKind == JsonValueKind.String
@@ -597,7 +636,7 @@ public sealed class AssemblyAiPlugin
     private static string RequiredString(JsonElement element, string name) =>
         OptionalString(element, name) is { } value && !string.IsNullOrWhiteSpace(value) ? value : throw InvalidResponse();
 
-    private static double? Number(JsonElement element, string name) =>
+    internal static double? Number(JsonElement element, string name) =>
         element.ValueKind == JsonValueKind.Object
         && element.TryGetProperty(name, out var property)
         && property.ValueKind == JsonValueKind.Number
@@ -637,22 +676,18 @@ public sealed class AssemblyAiPlugin
         }
     }
 
-    internal async Task<bool> ValidateApiKeyAsync(string apiKey, CancellationToken ct = default)
+    internal async Task<bool?> ValidateApiKeyAsync(string apiKey, CancellationToken ct = default)
     {
         using var request = new HttpRequestMessage(
             HttpMethod.Get,
             $"{BaseUrl}/v2/transcript?limit=1"
         );
         request.Headers.Add("Authorization", apiKey);
-        try
-        {
-            using var response = await _httpClient.SendAsync(request, ct);
-            return response.IsSuccessStatusCode;
-        }
-        catch
-        {
-            return false;
-        }
+        using var response = await ApiKeyValidation.TrySendAsync(_httpClient, request, ct);
+        // AssemblyAI answers 409 for a key that was disabled or deleted.
+        return response?.StatusCode == HttpStatusCode.Conflict
+            ? false
+            : ApiKeyValidation.Classify(response);
     }
 
     public void Dispose()
@@ -773,8 +808,8 @@ public sealed class AssemblyAiPlugin
             return new PluginSettingsValidationResult(false, Loc.L("Settings.EnterApiKey"));
 
         var valid = await ValidateApiKeyAsync(ApiKey, ct);
-        return valid
+        return valid == true
             ? new PluginSettingsValidationResult(true, Loc.L("Settings.ApiKeyValid"))
-            : new PluginSettingsValidationResult(false, Loc.L("Settings.ApiKeyInvalid"));
+            : ApiKeyValidation.Failure(Loc, valid);
     }
 }

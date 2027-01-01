@@ -247,6 +247,7 @@
                                                     </StackPanel>
                                                 </Grid>
                                                 <TextBox Text="{Binding CopyCommand}"
+                                                         AutomationProperties.Name="{Binding Title}"
                                                          IsReadOnly="True"
                                                          FontFamily="monospace"
                                                          FontSize="{DynamicResource TwFontCaption}"
@@ -275,6 +276,7 @@
                                         Click="RunPasteSmokeButton_OnClick" />
                             </Grid>
                             <TextBox x:Name="PasteSmokeBox"
+                                     AutomationProperties.Name="{loc:Str Wizard.PasteTestOutputPlaceholder}"
                                      Text="{Binding PasteSmokeText}"
                                      PlaceholderText="{loc:Str Wizard.PasteTestOutputPlaceholder}" />
                             <TextBlock Text="{Binding PasteTestStatus}"
@@ -326,7 +328,8 @@
                         <TextBlock TextWrapping="Wrap" FontSize="{DynamicResource TwFontCaption}"
                                    Foreground="{DynamicResource TwTextSecondaryBrush}"
                                    Text="{loc:Str Wizard.WritingFocusHint}" />
-                        <ComboBox ItemsSource="{Binding IndustryPresets}"
+                        <ComboBox AutomationProperties.Name="{loc:Str Wizard.WritingFocus}"
+                                  ItemsSource="{Binding IndustryPresets}"
                                   SelectedValueBinding="{Binding Id}"
                                   SelectedValue="{Binding SelectedIndustryPresetId}"
                                   HorizontalAlignment="Stretch">

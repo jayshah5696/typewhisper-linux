@@ -44,6 +44,8 @@ There is no limit on unacknowledged upload data. `TCP_USER_TIMEOUT` would also c
 
 [[tests/TypeWhisper.Core.Tests/ProviderHttpTests.cs|Connection tests]] cover silent and refusing addresses, error reporting, unobserved failures, keepalive, proxies and redirect policy.
 
+Local-capable plugins (Reson8, Qwen3 STT, and Webhook) pair HTTP handlers with [[plugins/Shared/Net/LoopbackBypassProxy.cs|LoopbackBypassProxy]] so loopback hosts bypass system proxies. Cloud plugins also share [[plugins/Shared/Net/ApiKeyValidation.cs|ApiKeyValidation]], [[plugins/Shared/Net/ProviderJobPolling.cs|ProviderJobPolling]], and [[plugins/Shared/Transcription/WordCues.cs|WordCues]] for key checks, async job polling, and timed-word subtitles.
+
 ## LLM and Processing Providers
 
 Text processing plugins enhance raw transcripts through grammar correction, filler-word stripping, tone adaptation, or arbitrary prompt execution.

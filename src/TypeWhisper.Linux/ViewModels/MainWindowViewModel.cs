@@ -317,7 +317,7 @@ public partial class MainWindowViewModel : ObservableObject
     [RelayCommand]
     private void DismissUpdate()
     {
-        _updateCheck.DismissUpdate(_updateCheck.LastResult.LatestVersion);
+        _updateCheck.DismissUpdate(_updateVersion);
         UpdateBannerVisible = false;
     }
 
