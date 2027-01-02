@@ -67,6 +67,7 @@ public sealed class XaiPlugin
     ];
 
     private readonly HttpClient _httpClient;
+    private readonly HttpClient _textClient;
     private readonly ModelCatalogAutoRefresh _catalogRefresh;
     private readonly Lock _catalogLock = new();
     // Bumped on key change or deactivation so an in-flight refresh cannot commit.
@@ -81,14 +82,19 @@ public sealed class XaiPlugin
     private bool _streamResponses = true;
 
     public XaiPlugin()
-        : this(CreateHttpClient(), refreshCatalogsAutomatically: ModelCatalogAutoRefresh.AllowedInThisProcess)
+        : this(
+            CreateHttpClient(),
+            refreshCatalogsAutomatically: ModelCatalogAutoRefresh.AllowedInThisProcess,
+            textClient: NoRedirectHttp.CreateTextClient())
     {
     }
 
     // Tests keep the background refresh off unless they opt in, so they never reach xAI.
-    internal XaiPlugin(HttpClient httpClient, bool refreshCatalogsAutomatically = false, TimeProvider? clock = null)
+    internal XaiPlugin(
+        HttpClient httpClient, bool refreshCatalogsAutomatically = false, TimeProvider? clock = null, HttpClient? textClient = null)
     {
         _httpClient = httpClient;
+        _textClient = textClient ?? httpClient;
         _catalogRefresh = new ModelCatalogAutoRefresh(refreshCatalogsAutomatically, clock);
     }
 
@@ -150,6 +156,8 @@ public sealed class XaiPlugin
     public bool IsConfigured => !string.IsNullOrEmpty(ApiKey);
     public IReadOnlyList<PluginModelInfo> TranscriptionModels => s_sttModels;
     public string? SelectedModelId { get; private set; }
+
+    public string TranscriptionModelForUnlistedSelection(string modelId) => NormalizeSttModelId(modelId);
 
     public bool SupportsTranslation => false;
     public bool SupportsStreaming => true;
@@ -266,7 +274,7 @@ public sealed class XaiPlugin
         var modelId = string.IsNullOrWhiteSpace(model)
             ? SelectedLlmModelId
             : model;
-        var client = new XaiResponsesClient(_httpClient, BaseUrl, ApiKey!);
+        var client = new XaiResponsesClient(_textClient, BaseUrl, ApiKey!);
         return await client.ProcessAsync(systemPrompt, userText, modelId, ct);
     }
 
@@ -290,7 +298,7 @@ public sealed class XaiPlugin
         var modelId = string.IsNullOrWhiteSpace(model)
             ? SelectedLlmModelId
             : model;
-        var client = new XaiResponsesClient(_httpClient, BaseUrl, ApiKey!);
+        var client = new XaiResponsesClient(_textClient, BaseUrl, ApiKey!);
         var source = client.ProcessStreamingAsync(systemPrompt, userText, modelId, ct);
         await foreach (var delta in source)
             yield return delta;
@@ -572,7 +580,7 @@ public sealed class XaiPlugin
 
         try
         {
-            using var response = await _httpClient.SendAsync(request, ct);
+            using var response = await ProviderResponse.SendAsync(_httpClient, request, ct);
             if (!response.IsSuccessStatusCode)
                 return [];
 
@@ -592,7 +600,7 @@ public sealed class XaiPlugin
                 .OrderBy(model => model.Id, StringComparer.OrdinalIgnoreCase)
                 .ToList();
         }
-        catch (TaskCanceledException) when (!ct.IsCancellationRequested)
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
             return [];
         }
@@ -627,6 +635,7 @@ public sealed class XaiPlugin
         if (response.StatusCode != HttpStatusCode.Forbidden)
             return ApiKeyCheck.Unavailable;
 
+        await ProviderResponse.BufferErrorBodyAsync(response, ct, _httpClient);
         try
         {
             var body = await response.Content.ReadAsStringAsync(ct);
@@ -650,7 +659,7 @@ public sealed class XaiPlugin
 
         try
         {
-            using var response = await _httpClient.SendAsync(request, ct);
+            using var response = await ProviderResponse.SendAsync(_httpClient, request, ct);
             if (!response.IsSuccessStatusCode)
                 return [];
 
@@ -671,7 +680,7 @@ public sealed class XaiPlugin
                 .OrderBy(v => v.DisplayName, StringComparer.OrdinalIgnoreCase)
                 .ToList();
         }
-        catch (TaskCanceledException) when (!ct.IsCancellationRequested)
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
             return [];
         }
@@ -828,12 +837,13 @@ public sealed class XaiPlugin
         return false;
     }
 
-    private static HttpClient CreateHttpClient() => new(ProviderHttp.CreateHandler()) { Timeout = TimeSpan.FromSeconds(120) };
+    private static HttpClient CreateHttpClient() => NoRedirectHttp.CreateClient(TimeSpan.FromSeconds(120));
 
     public void Dispose()
     {
         _catalogRefresh.Dispose();
         _httpClient.Dispose();
+        _textClient.Dispose();
     }
 
     // IPluginSettingsProvider

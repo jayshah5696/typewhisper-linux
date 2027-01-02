@@ -134,6 +134,10 @@ public sealed partial class DictationOrchestrator
         };
     }
 
+    /// <summary>Adds a notice as its own sentence; results such as "2 words inserted" end without a full stop.</summary>
+    private static string AddNotice(string message, string notice) =>
+        message is [.., var last] && !char.IsPunctuation(last) ? $"{message}. {notice}" : $"{message} {notice}";
+
     private static string DescribeInsertedWords(string text)
     {
         var words = LiveTextSplit.CountWords(text);

@@ -59,6 +59,8 @@ Live text refinement runs speculatively during speech, while final cleanup appli
 
 Completed text is delivered to target applications using synthetic keypress simulation or clipboard paste operations.
 
+Dictations are inserted in the order they were recorded. [[src/TypeWhisper.Linux/Services/DictationOrchestrator.Cancellation.cs|The orchestrator]] frees the insertion slot as soon as a text is delivered or never will be, so a slow History save or a failed dictation does not hold up the next one. A finished dictation that waits in the queue says so, and keeps its text in History if the user cancels it. Failures that plugins report while the text is kept are added to the result message.
+
 On Linux desktops, input delivery interacts with the active display server:
 - On X11, the app places text onto the system clipboard and dispatches paste shortcuts via tools such as `xdotool` or `xclip`.
 - In [[src/TypeWhisper.Linux/Services/TextInsertionService.cs]], non-ASCII text falls back to clipboard paste when no Unicode-capable typing backend (`xdotool` or `wtype`) is available, avoiding dropped glyphs in `ydotool`.

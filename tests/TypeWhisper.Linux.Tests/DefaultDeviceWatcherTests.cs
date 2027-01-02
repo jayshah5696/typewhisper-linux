@@ -625,7 +625,8 @@ public sealed class DefaultDeviceWatcherFallbackTests
             {
                 onSigterm = callback;
                 return registration;
-            });
+            },
+            unmapWindows: () => { });
 
         sut.Start(() => { });
         Assert.NotNull(onSigterm);
@@ -636,6 +637,37 @@ public sealed class DefaultDeviceWatcherFallbackTests
         Assert.True(killed);
         Assert.False(sut.IsRunningForTest);
         Assert.True(registration.Disposed);
+    }
+
+    [Fact]
+    public void PactlWatcher_StartsUnmapBeforeKillingPactl_OnSigterm()
+    {
+        // Killing pactl takes too long at a GNOME logout: gnome-shell hangs if a window is
+        // still on the screen when XWayland stops.
+        Action? onSigterm = null;
+        List<string> steps = [];
+        var reader = new BlockingSubscriptionReader();
+        using var sut = new PactlDefaultDeviceWatcher(
+            isPactlAvailable: () => true,
+            subscriptionFactory: () => PactlSubscription.ForTest(
+                reader,
+                onKill: () =>
+                {
+                    steps.Add("kill");
+                    reader.Release();
+                }),
+            registerSigtermHandler: callback =>
+            {
+                onSigterm = callback;
+                return new TrackingDisposable();
+            },
+            unmapWindows: () => steps.Add("unmap"));
+
+        sut.Start(() => { });
+        Assert.NotNull(onSigterm);
+        onSigterm();
+
+        Assert.Equal(["unmap", "kill"], steps);
     }
 
     [Fact]
@@ -666,7 +698,8 @@ public sealed class DefaultDeviceWatcherFallbackTests
             {
                 onSigterm = callback;
                 return registration;
-            });
+            },
+            unmapWindows: () => { });
         sut.Start(() => { });
         Assert.NotNull(onSigterm);
 

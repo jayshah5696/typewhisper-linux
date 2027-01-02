@@ -440,7 +440,7 @@ public partial class AboutSectionViewModel : ObservableObject
     ///     Records the reset and restarts the app, which deletes the data at startup. Nothing is
     ///     deleted when recording it fails.
     /// </summary>
-    public async Task ResetAllDataAsync()
+    public async Task ResetAllDataAsync(bool deleteModels)
     {
         if (IsBackupBusy)
         {
@@ -451,7 +451,7 @@ public partial class AboutSectionViewModel : ObservableObject
         SetBackupStatus("About.ResettingData");
         try
         {
-            await Task.Run(() => _dataReset.RequestReset(new LocalDataResetOptions(DeleteModelsOnReset)));
+            await Task.Run(() => _dataReset.RequestReset(new LocalDataResetOptions(deleteModels)));
         }
         catch
         {

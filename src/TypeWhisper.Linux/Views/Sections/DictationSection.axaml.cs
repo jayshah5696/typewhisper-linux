@@ -49,7 +49,7 @@ public partial class DictationSection : UserControl
             return;
         }
 
-        await ConfirmAndDeleteModelAsync(selected.DisplayLabel, viewModel.DeleteSelectedModelAsync,
+        await ConfirmAndDeleteModelAsync(selected.DisplayLabel, () => viewModel.DeleteModelAsync(selected),
             viewModel.IsLocalModelLinked(selected.ModelId));
     }
 

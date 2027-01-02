@@ -8,6 +8,7 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using TypeWhisper.Plugins.Shared.Net;
 using TypeWhisper.PluginSDK;
 using TypeWhisper.PluginSDK.Helpers;
 using TypeWhisper.PluginSDK.Models;
@@ -80,7 +81,7 @@ public sealed class FireworksPlugin
 
     public FireworksPlugin()
         : this(
-            new HttpClient(ProviderHttp.CreateHandler()) { Timeout = TimeSpan.FromSeconds(30) },
+            NoRedirectHttp.CreateTextClient(),
             refreshModelsAutomatically: ModelCatalogAutoRefresh.AllowedInThisProcess)
     {
     }
@@ -146,6 +147,9 @@ public sealed class FireworksPlugin
 
     // Discovery is bounded as a whole, not only by the HTTP client timeout.
     internal TimeSpan ModelDiscoveryDeadline { get; init; } = TimeSpan.FromSeconds(60);
+
+    // A key check loads the same list while the user waits.
+    internal TimeSpan KeyCheckDeadline { get; init; } = TimeSpan.FromSeconds(30);
 
     public async Task<string> ProcessAsync(
         string systemPrompt,
@@ -320,10 +324,10 @@ public sealed class FireworksPlugin
     ///     Lists the chat models available to the key across every page. An empty, malformed or
     ///     oversized catalog is rejected whole, so a partial list is never saved.
     /// </summary>
-    internal async Task<List<string>> FetchModelsAsync(string apiKey, CancellationToken ct)
+    internal async Task<List<string>> FetchModelsAsync(string apiKey, CancellationToken ct, TimeSpan? limit = null)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        deadline.CancelAfter(ModelDiscoveryDeadline);
+        deadline.CancelAfter(limit ?? ModelDiscoveryDeadline);
         try
         {
             var models = new List<string>();
@@ -613,7 +617,7 @@ public sealed class FireworksPlugin
         List<string> models;
         try
         {
-            models = await FetchModelsAsync(apiKey, ct);
+            models = await FetchModelsAsync(apiKey, ct, KeyCheckDeadline);
         }
         catch (PluginRequestException ex) when (ex.FailureKind is PluginRequestFailureKind.Authentication
                                                     or PluginRequestFailureKind.Permission)

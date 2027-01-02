@@ -38,6 +38,8 @@ TCP keepalive closes an idle connection about nine seconds after its path dies, 
 
 [[plugins/Shared/Net/ProviderHttp.cs|Connecting]] alternates IPv6 and IPv4 addresses and starts the next one after a short delay, so one unreachable address does not block a reachable one. Connecting has its own time limit, separate from each plugin's request limit. Attempts that lose are closed and their failures observed, because the app reports every unobserved task exception as a diagnostic.
 
+[[plugins/Shared/Net/NoRedirectHttp.cs|The redirect guard]] wraps this connection setup for plugins that send an API key. It refuses a redirect instead of following it, because .NET removes only the `Authorization` header on the way to another host. Text requests get a longer request limit, because a thinking model can work for minutes before it answers.
+
 Keepalive also runs while a request waits for its reply. If the path stays silent that long, the request fails with a network error and [[src/TypeWhisper.Linux/Services/TranscriptionRequestRetry.cs|the existing retry policy]] decides whether to send it again.
 
 There is no limit on unacknowledged upload data. `TCP_USER_TIMEOUT` would also cut off a server that is alive but has paused reading, which would fail and resend the audio. A connection that dies during an upload therefore still waits for the plugin's request limit.

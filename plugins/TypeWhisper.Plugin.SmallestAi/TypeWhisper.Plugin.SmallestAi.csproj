@@ -10,9 +10,13 @@
         <InternalsVisibleTo Include="TypeWhisper.PluginSystem.Tests" />
     </ItemGroup>
     <ItemGroup>
-        <!-- Shared connection setup and daily list refresh, compiled into the plugin assembly. -->
+        <!-- Shared connection setup for cloud requests, compiled into the plugin assembly. -->
         <Compile Include="..\Shared\Net\ProviderHttp.cs"
                  Link="Shared\Net\ProviderHttp.cs" />
+        <Compile Include="..\Shared\Net\NoRedirectHttp.cs" Link="Shared\Net\NoRedirectHttp.cs" />
+    </ItemGroup>
+    <ItemGroup>
+        <!-- Shared daily list refresh, compiled into the plugin assembly. -->
         <Compile Include="..\Shared\Catalog\ModelCatalogAutoRefresh.cs"
                  Link="Shared\Catalog\ModelCatalogAutoRefresh.cs" />
     </ItemGroup>

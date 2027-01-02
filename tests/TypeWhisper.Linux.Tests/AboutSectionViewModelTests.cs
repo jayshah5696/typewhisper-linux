@@ -236,9 +236,8 @@ public sealed class AboutSectionViewModelTests : IDisposable
         var restarts = 0;
         var reset = new LocalDataResetService(dataDir);
         var sut = CreateViewModel(new FakeProcessRunner(), dataReset: reset, requestRestart: () => ++restarts > 0);
-        sut.DeleteModelsOnReset = true;
 
-        await sut.ResetAllDataAsync();
+        await sut.ResetAllDataAsync(deleteModels: true);
 
         Assert.True(reset.IsResetPending);
         Assert.Equal(1, restarts);
@@ -259,7 +258,7 @@ public sealed class AboutSectionViewModelTests : IDisposable
             requestRestart: () => ++restarts > 0
         );
 
-        await Assert.ThrowsAnyAsync<IOException>(sut.ResetAllDataAsync);
+        await Assert.ThrowsAnyAsync<IOException>(() => sut.ResetAllDataAsync(deleteModels: false));
 
         Assert.Equal(0, restarts);
         Assert.False(sut.IsBackupBusy);
@@ -275,7 +274,7 @@ public sealed class AboutSectionViewModelTests : IDisposable
             requestRestart: () => false
         );
 
-        await sut.ResetAllDataAsync();
+        await sut.ResetAllDataAsync(deleteModels: false);
 
         Assert.Equal(Loc.Instance["About.ResetAtNextLaunch"], sut.BackupStatusText);
     }

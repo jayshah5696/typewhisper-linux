@@ -1344,6 +1344,7 @@ public partial class WelcomeWizardViewModel : ObservableObject
                     "Wizard.Transcribing",
                     plugin.ProviderDisplayName
                 );
+                using var dictation = TranscriptionRequestContext.Begin(TranscriptionPurpose.Dictation);
                 var result = await plugin.TranscribeAsync(
                     wav,
                     LanguageSelection.Automatic,

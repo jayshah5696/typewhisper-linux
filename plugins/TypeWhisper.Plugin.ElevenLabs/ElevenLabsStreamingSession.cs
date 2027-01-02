@@ -6,6 +6,7 @@ using System.Net.WebSockets;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
+using TypeWhisper.Plugins.Shared.Net;
 using TypeWhisper.PluginSDK;
 using TypeWhisper.PluginSDK.WebSockets;
 
@@ -19,6 +20,8 @@ internal sealed class ElevenLabsStreamingSession : IStreamingSession, IStreaming
     internal const int QuietBytesForCommit = 6400; // 200 ms at 32,000 B/s.
     internal const int QuietSampleAmplitude = 250; // PCM16 amplitude ceiling for the 200 ms quiet run.
     internal const int MaximumUncommittedBytes = 1024000; // 32 s at 32,000 B/s.
+
+    internal const string UnexplainedError = "The live transcription failed.";
 
     private readonly WebSocketSessionPump _pump;
 
@@ -159,7 +162,7 @@ internal sealed class ElevenLabsStreamingSession : IStreamingSession, IStreaming
 
             if (IsErrorMessageType(messageType))
             {
-                error = ExtractErrorMessage(root) ?? json;
+                error = ExtractErrorMessage(root) ?? UnexplainedError;
                 return false;
             }
 
@@ -213,9 +216,9 @@ internal sealed class ElevenLabsStreamingSession : IStreamingSession, IStreaming
                 return true;
             }
         }
-        catch (JsonException ex)
+        catch (JsonException)
         {
-            error = $"ElevenLabs sent malformed JSON: {ex.Message}";
+            error = "ElevenLabs sent malformed JSON.";
         }
 
         return false;
@@ -274,14 +277,8 @@ internal sealed class ElevenLabsStreamingSession : IStreamingSession, IStreaming
     {
         foreach (var propertyName in new[] { "error", "message", "details" })
         {
-            if (
-                root.TryGetProperty(propertyName, out var property)
-                && property.ValueKind == JsonValueKind.String
-                && !string.IsNullOrWhiteSpace(property.GetString())
-            )
-            {
-                return property.GetString();
-            }
+            if (ProviderAnswer.Text(root, propertyName) is { } text && !string.IsNullOrWhiteSpace(text))
+                return text;
         }
 
         return null;
@@ -458,10 +455,11 @@ internal sealed class ElevenLabsWebSocketAdapter(
         );
         if (!string.IsNullOrWhiteSpace(error))
         {
+            var sentence = ProviderAnswer.Clean(error, [apiKey]) ?? ElevenLabsStreamingSession.UnexplainedError;
             return new WebSocketInboundResult(
                 [],
                 Fault: new InvalidOperationException(
-                    $"ElevenLabs streaming provider error: {error}"
+                    $"ElevenLabs streaming provider error: {sentence}"
                 )
             );
         }

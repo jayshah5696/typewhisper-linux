@@ -1,8 +1,6 @@
 // ReSharper disable ArrangeObjectCreationWhenTypeNotEvident -- target-typed `new(...)` inside collection
 // expressions and record construction is the prevailing style across this codebase.
-using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -909,14 +907,27 @@ public partial class ProfilesSectionViewModel : ObservableObject
                 UiFailureKind.Window,
                 async () =>
                 {
-                    var confirmed = await new MessageDialogWindow().ShowConfirmationAsync(
-                        Loc.Instance["Profiles.DiscardTitle"],
-                        Loc.Instance.GetString("Profiles.DiscardMessage", edited.Name),
-                        Loc.Instance["Profiles.DiscardConfirm"],
-                        Loc.Instance["Profiles.DiscardKeepEditing"]
-                    );
-                    if (confirmed)
-                        proceed();
+                    // The page can change while the question waits; changed edits are asked about again.
+                    while (SelectedProfile?.Id == edited.Id && HasUnsavedEdits)
+                    {
+                        var draft = ApplyEdits(edited);
+                        var confirmed = await new MessageDialogWindow().ShowConfirmationAsync(
+                            Loc.Instance["Profiles.DiscardTitle"],
+                            Loc.Instance.GetString("Profiles.DiscardMessage", edited.Name),
+                            Loc.Instance["Profiles.DiscardConfirm"],
+                            Loc.Instance["Profiles.DiscardKeepEditing"]
+                        );
+                        if (!confirmed)
+                            return;
+
+                        if (SelectedProfile?.Id == edited.Id
+                            && HasUnsavedEdits
+                            && HasSameSettings(ApplyEdits(edited), draft))
+                        {
+                            proceed();
+                            return;
+                        }
+                    }
                 }
             );
         }
@@ -1172,14 +1183,13 @@ public partial class ProfilesSectionViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void DeleteSelectedProfile()
+    private void DeleteProfile(Profile? profile)
     {
-        if (SelectedProfile is null)
+        if (profile is null || _profiles.Profiles.All(existing => existing.Id != profile.Id))
         {
             return;
         }
 
-        var profile = SelectedProfile;
         _uiOperations.Run(
             "delete profile",
             Loc.Instance["Common.Delete"],
@@ -1188,7 +1198,6 @@ public partial class ProfilesSectionViewModel : ObservableObject
             {
                 _profiles.DeleteProfile(profile.Id);
                 RefreshProfiles();
-                SelectedProfile = null;
                 _undoBar?.OfferDeleted(profile.Name, () => RestoreProfile(profile));
             },
             ResyncProfilesAfterFailure
@@ -1380,9 +1389,7 @@ public partial class ProfilesSectionViewModel : ObservableObject
             }
         };
 
-        if (
-            Application.Current?.ApplicationLifetime
-            is IClassicDesktopStyleApplicationLifetime { MainWindow: { } owner })
+        if (MessageDialogWindow.AvailableOwner is { } owner)
         {
             contextWindow.WindowStartupLocation = WindowStartupLocation.CenterOwner;
             contextWindow.Show(owner);
@@ -1966,6 +1973,12 @@ public partial class ProfilesSectionViewModel : ObservableObject
             return;
         }
 
+        if (!_browserSetup.DescribePendingActions().SequenceEqual(actions))
+        {
+            RefreshBrowserAccessibilityStatus();
+            return;
+        }
+
         var result = await _browserSetup.SetUpAsync(CancellationToken.None).ConfigureAwait(true);
         // Re-evaluate panel state: Enable should disappear and Revert should appear together.
         RefreshBrowserAccessibilityStatus();
@@ -2083,6 +2096,12 @@ public partial class ProfilesSectionViewModel : ObservableObject
 
         if (!confirmed)
         {
+            return;
+        }
+
+        if (!BrowserAccessibilitySetupHelper.DescribeRevertActions().SequenceEqual(actions))
+        {
+            RefreshBrowserAccessibilityStatus();
             return;
         }
 

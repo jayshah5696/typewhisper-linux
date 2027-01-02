@@ -791,7 +791,8 @@
                                    ItemSpacing="10"
                                    LineSpacing="10">
                         <Button Content="{loc:Str Common.Delete}"
-                                Command="{Binding DeleteSelectedProfileCommand}"
+                                Command="{Binding DeleteProfileCommand}"
+                                CommandParameter="{Binding SelectedProfile}"
                                 Padding="12,8" />
                         <Button Content="{loc:Str Profiles.OpenLiveContext}"
                                 Command="{Binding OpenLiveContextWindowCommand}"

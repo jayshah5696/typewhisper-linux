@@ -15,7 +15,14 @@
                  Link="Shared\Net\ProviderHttp.cs" />
     </ItemGroup>
     <ItemGroup>
+        <Compile Include="..\Shared\Net\NoRedirectHttp.cs" Link="Shared\Net\NoRedirectHttp.cs" />
+        <Compile Include="..\Shared\Net\ProviderAnswer.cs" Link="Shared\Net\ProviderAnswer.cs" />
+    </ItemGroup>
+    <ItemGroup>
         <ProjectReference Include="..\..\src\TypeWhisper.PluginSDK\TypeWhisper.PluginSDK.csproj" />
+    </ItemGroup>
+    <ItemGroup>
+        <Compile Include="..\..\src\TypeWhisper.PluginSDK\Helpers\ProviderResponse.cs" Link="Net\ProviderResponse.cs" />
     </ItemGroup>
     <ItemGroup>
         <Content Include="manifest.json">

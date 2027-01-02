@@ -270,7 +270,7 @@ public sealed class DictationLocalModelCardsTests
         string? message = null;
         await context.OnUiAsync(async () => message = fromCard
             ? await context.Sut.DeleteLocalModelAsync(card)
-            : await context.Sut.DeleteSelectedModelAsync());
+            : await context.Sut.DeleteModelAsync(context.Sut.SelectedModel!));
 
         Assert.Equal(Loc.Instance.GetString("Dictation.ModelDeleteFailed", "Read-only folder"), message);
         Assert.Equal(card.ModelId, context.Sut.SelectedModel?.ModelId);
@@ -294,6 +294,44 @@ public sealed class DictationLocalModelCardsTests
         Assert.DoesNotContain("large", local.Downloaded);
         Assert.True(large.ShowDownload);
         Assert.Equal(context.Card("small").ModelId, context.Sut.SelectedModel?.ModelId);
+    }
+
+    [Fact]
+    public async Task DeleteModel_DeletesTheNamedModelAfterAnotherWasSelected()
+    {
+        var local = new DownloadableEngine();
+        local.Downloaded.UnionWith(["small", "large"]);
+        using var context = new CardsTestContext(local);
+        context.OnUi(() => context.Sut.UseLocalModelCommand.Execute(context.Card("small")));
+        await context.WaitUntilAsync(() => context.Card("small").IsActive);
+        var named = context.Sut.SelectedModel!;
+        context.OnUi(() => context.Sut.UseLocalModelCommand.Execute(context.Card("large")));
+        await context.WaitUntilAsync(() => context.Card("large").IsActive);
+
+        await context.OnUiAsync(() => context.Sut.DeleteModelAsync(named));
+
+        Assert.Equal(["large"], local.Downloaded);
+        Assert.Equal(context.Card("large").ModelId, context.Sut.SelectedModel?.ModelId);
+    }
+
+    [Fact]
+    public async Task DeleteModel_DeletesTheNamedModelAfterItWasRenamed()
+    {
+        var local = new DownloadableEngine { TranscriptionModels = [new PluginModelInfo("small-v1", "Small")] };
+        local.Downloaded.Add("small-v1");
+        using var context = new CardsTestContext(FormerSmall, local);
+        var named = context.Sut.SelectedModel!;
+        local.Downloaded.Remove("small-v1");
+        local.Downloaded.Add("small");
+        local.TranscriptionModels = [new PluginModelInfo("small", "Small") { FormerIds = ["small-v1"] }];
+        await RefreshModelListAsync(context);
+        Assert.Equal(context.Card("small").ModelId, context.Sut.SelectedModel?.ModelId);
+
+        await context.OnUiAsync(() => context.Sut.DeleteModelAsync(named));
+
+        Assert.Empty(local.Downloaded);
+        Assert.Null(context.Settings.Object.Current.SelectedModelId);
+        Assert.Null(context.Sut.SelectedModel);
     }
 
     [Fact]
@@ -1129,6 +1167,15 @@ public sealed class DictationLocalModelCardsTests
         Assert.Equal(FormerSmall, context.Sut.SelectedModel?.ModelId);
 
         local.TranscriptionModels = [new PluginModelInfo("small", "Small") { FormerIds = ["small-v1"] }];
+        await RefreshModelListAsync(context);
+
+        Assert.Equal(context.Card("small").ModelId, context.Sut.SelectedModel?.ModelId);
+        Assert.True(context.Card("small").IsActive);
+    }
+
+    // A language change rebuilds the model list in the background.
+    private static async Task RefreshModelListAsync(CardsTestContext context)
+    {
         var language = Loc.Instance.CurrentLanguage;
         try
         {
@@ -1141,9 +1188,6 @@ public sealed class DictationLocalModelCardsTests
 
         await context.WaitUntilAsync(() =>
             context.Sut.LocalModelCards.Any(card => card.ModelId.EndsWith(":small", StringComparison.Ordinal)));
-
-        Assert.Equal(context.Card("small").ModelId, context.Sut.SelectedModel?.ModelId);
-        Assert.True(context.Card("small").IsActive);
     }
 
     [Fact]
